@@ -1,0 +1,157 @@
+import AppKit
+import HakuCore
+import SwiftUI
+
+struct LaunchDiagnosticSheet: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+    let report: LaunchDiagnosticReport
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .frame(width: 36, height: 36)
+                    .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(report.title)
+                        .font(.headline.weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 8) {
+                        Text(report.game.title)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Text(report.backend.shortBadgeName)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.08), in: Capsule())
+                        if let code = report.exitCode {
+                            Text("Exit \(code)")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.red.opacity(0.18), in: Capsule())
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                Button("Close") {
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut(.escape, modifiers: [])
+            }
+            .padding(16)
+
+            Divider().opacity(0.35)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Cause explanation
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("ROOT CAUSE ANALYSIS")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                        Text(report.explanation)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    )
+
+                    // Filtered log evidence
+                    if !report.evidenceExcerpt.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("KEY LOG EVIDENCE")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Copy") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(report.evidenceExcerpt, forType: .string)
+                                    appState.showToast("Copied diagnostic log excerpt")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+
+                            Text(report.evidenceExcerpt)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                    }
+
+                    // Suggestions
+                    if !report.suggestions.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("RECOMMENDED FIXES")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.secondary)
+                            ForEach(report.suggestions, id: \.self) { step in
+                                HStack(alignment: .top, spacing: 6) {
+                                    Text("•")
+                                        .foregroundStyle(Color.accentColor)
+                                    Text(step)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                    }
+                }
+                .padding(16)
+            }
+
+            Divider().opacity(0.35)
+
+            // Action Bar
+            HStack(spacing: 8) {
+                ForEach(report.quickActions) { action in
+                    if action.isPrimary {
+                        Button {
+                            Task { await appState.performDiagnosticAction(action, for: report) }
+                        } label: {
+                            Label(action.title, systemImage: action.symbolName)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    } else {
+                        Button {
+                            Task { await appState.performDiagnosticAction(action, for: report) }
+                        } label: {
+                            Label(action.title, systemImage: action.symbolName)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+        }
+        .frame(width: 620, height: 500)
+        .preferredColorScheme(.dark)
+    }
+}

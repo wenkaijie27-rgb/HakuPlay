@@ -1,0 +1,398 @@
+import AppKit
+import HakuCore
+import SwiftUI
+
+@MainActor
+@Observable
+public final class OCROverlayState {
+    public var preset: OCRLanguagePreset = .japanese
+    public var recognizedText: String = ""
+    public var translatedText: String = ""
+    public var statusText: String = "Drag the translucent viewfinder over any game dialogue box."
+    public var isScanning: Bool = false
+    public var autoWatch: Bool = false
+    public var hasScreenPermission: Bool = true
+    public var lastElapsedMs: Int = 0
+}
+
+@MainActor
+public final class OCROverlayWindowController: NSWindowController {
+    public let state = OCROverlayState()
+
+    private let ocrEngine = LocalOCREngine()
+    private let capturer = ScreenRegionCapturer()
+    private let mtoolDictionary: MToolDictionary
+    private var translator: OpenAICompatibleTranslator
+    private var translationSettings: TranslationSettings
+    private var watchTask: Task<Void, Never>?
+    private var lastRecognizedHash: String = ""
+    private var lastFrameFingerprint: UInt64 = 0
+    private var viewfinderFrameInWindow: CGRect = .zero
+
+    public init(
+        mtoolDictionary: MToolDictionary,
+        translationSettings: TranslationSettings
+    ) {
+        self.mtoolDictionary = mtoolDictionary
+        self.translationSettings = translationSettings
+        self.translator = OpenAICompatibleTranslator(settings: translationSettings)
+
+        let panel = NSPanel(
+            contentRect: NSRect(x: 240, y: 180, width: 640, height: 350),
+            styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "HakuPlay Local OCR & Live Translator"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.sharingType = .none // Exclude overlay from ScreenCaptureKit screenshots
+        panel.isReleasedWhenClosed = false
+        panel.minSize = NSSize(width: 480, height: 260)
+
+        super.init(window: panel)
+
+        state.hasScreenPermission = capturer.hasPermission()
+
+        let rootView = OCROverlayView(
+            state: state,
+            onViewfinderFrameChange: { [weak self] frame in
+                self?.viewfinderFrameInWindow = frame
+            },
+            onScanOnce: { [weak self] in
+                Task { await self?.scanOnce(force: true) }
+            },
+            onToggleAutoWatch: { [weak self] enabled in
+                self?.setAutoWatch(enabled)
+            },
+            onCopy: { [weak self] in
+                self?.copyOutput()
+            },
+            onRequestPermission: { [weak self] in
+                self?.requestPermission()
+            }
+        )
+        panel.contentView = NSHostingView(rootView: rootView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public func updateTranslationSettings(_ newSettings: TranslationSettings) {
+        self.translationSettings = newSettings
+        Task {
+            await translator.updateSettings(newSettings)
+        }
+    }
+
+    public func toggleVisibility(relativeTo anchorWindow: NSWindow? = nil) {
+        guard let window else { return }
+        if window.isVisible {
+            setAutoWatch(false)
+            window.orderOut(nil)
+        } else {
+            state.hasScreenPermission = capturer.hasPermission()
+            positionWindowOnActiveScreen(window, anchorWindow: anchorWindow)
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func positionWindowOnActiveScreen(_ panel: NSWindow, anchorWindow: NSWindow?) {
+        let anchor = anchorWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let targetScreen = anchor?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        guard let visible = targetScreen?.visibleFrame else { return }
+
+        var frame = panel.frame
+        if let anchor, anchor.screen == targetScreen {
+            frame.origin.x = anchor.frame.midX - (frame.width / 2)
+            frame.origin.y = anchor.frame.minY + 36
+        } else {
+            frame.origin.x = visible.midX - (frame.width / 2)
+            frame.origin.y = visible.midY - (frame.height / 2)
+        }
+
+        frame.origin.x = max(visible.minX + 12, min(frame.origin.x, visible.maxX - frame.width - 12))
+        frame.origin.y = max(visible.minY + 12, min(frame.origin.y, visible.maxY - frame.height - 12))
+        panel.setFrame(frame, display: true)
+    }
+
+    private func setAutoWatch(_ enabled: Bool) {
+        state.autoWatch = enabled
+        watchTask?.cancel()
+        watchTask = nil
+        if enabled {
+            watchTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.scanOnce(force: false)
+                    try? await Task.sleep(for: .milliseconds(1200))
+                }
+            }
+        }
+    }
+
+    private func requestPermission() {
+        let granted = capturer.requestPermission()
+        state.hasScreenPermission = granted
+        if !granted {
+            capturer.openSystemSettings()
+        }
+    }
+
+    private func copyOutput() {
+        let text = state.translatedText.isEmpty ? state.recognizedText : state.translatedText
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        state.statusText = "Copied to clipboard"
+    }
+
+    public func scanOnce(force: Bool) async {
+        guard let window, !state.isScanning else { return }
+        state.isScanning = true
+        defer { state.isScanning = false }
+
+        let contentFrame = window.contentView?.frame ?? window.frame
+        let vf = viewfinderFrameInWindow
+        let captureRectInContent: CGRect
+        if vf.width > 20 && vf.height > 20 {
+            captureRectInContent = CGRect(
+                x: vf.minX,
+                y: contentFrame.height - vf.maxY,
+                width: vf.width,
+                height: vf.height
+            )
+        } else {
+            captureRectInContent = CGRect(
+                x: 0,
+                y: contentFrame.height * 0.45,
+                width: contentFrame.width,
+                height: contentFrame.height * 0.55
+            )
+        }
+        let screenRect = window.convertToScreen(captureRectInContent)
+
+        do {
+            let image = try await capturer.capture(
+                appKitScreenRect: screenRect,
+                excludingWindowNumber: window.windowNumber
+            )
+            state.hasScreenPermission = true
+
+            // Skip Vision OCR & translation inference entirely when static dialogue pixels haven't changed
+            let frameFingerprint = Self.computeImageFingerprint(image)
+            if !force && frameFingerprint != 0 && frameFingerprint == lastFrameFingerprint {
+                return
+            }
+            lastFrameFingerprint = frameFingerprint
+
+            let result = try await ocrEngine.recognizeText(in: image, preset: state.preset)
+            state.lastElapsedMs = result.elapsedMilliseconds
+
+            if result.text.isEmpty {
+                if force {
+                    state.recognizedText = ""
+                    state.translatedText = ""
+                    state.statusText = "No text detected (\(result.elapsedMilliseconds) ms)"
+                }
+                return
+            }
+
+            if !force && result.text == lastRecognizedHash {
+                return
+            }
+            lastRecognizedHash = result.text
+            state.recognizedText = result.text
+            state.statusText = "Vision OCR · \(result.elapsedMilliseconds) ms"
+
+            if let dictHit = await mtoolDictionary.lookup(result.text) {
+                state.translatedText = dictHit
+                state.statusText = "Vision OCR \(result.elapsedMilliseconds) ms · MTool Dictionary Hit"
+                return
+            }
+
+            if translationSettings.enableLiveFallback {
+                state.statusText = "Vision OCR \(result.elapsedMilliseconds) ms · Translating..."
+                let translated = try await translator.translate(result.text, context: "Visual novel / RPG dialogue")
+                state.translatedText = translated
+                state.statusText = "Vision OCR \(result.elapsedMilliseconds) ms · Live AI Translated"
+            } else {
+                state.translatedText = ""
+            }
+        } catch {
+            if let scError = error as? ScreenCaptureError, case .permissionDenied = scError {
+                state.hasScreenPermission = false
+            }
+            state.statusText = error.localizedDescription
+        }
+    }
+
+    private static func computeImageFingerprint(_ image: CGImage) -> UInt64 {
+        let width = 16
+        let height = 8
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else {
+            return 0
+        }
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        // FNV-1a 64-bit hash over 128 luminance samples
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in pixels {
+            hash ^= UInt64(byte)
+            hash &*= 1_099_511_628_211
+        }
+        return hash
+    }
+}
+
+private struct OCROverlayView: View {
+    @Bindable var state: OCROverlayState
+    let onViewfinderFrameChange: (CGRect) -> Void
+    let onScanOnce: () -> Void
+    let onToggleAutoWatch: (Bool) -> Void
+    let onCopy: () -> Void
+    let onRequestPermission: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.black.opacity(0.05))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(
+                                    state.autoWatch ? Color.accentColor : Color.white.opacity(0.7),
+                                    style: StrokeStyle(lineWidth: 2, dash: [7, 4])
+                                )
+                        )
+
+                    Text(state.autoWatch ? "AUTO WATCH · OCR" : "CAPTURE ZONE")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(10)
+                }
+                .onAppear {
+                    onViewfinderFrameChange(geo.frame(in: .named("overlayRoot")))
+                }
+                .onChange(of: geo.size) { _, _ in
+                    onViewfinderFrameChange(geo.frame(in: .named("overlayRoot")))
+                }
+            }
+            .frame(minHeight: 100)
+            .padding(.horizontal, 8)
+            .padding(.top, 8)
+
+            GlassEffectContainer(spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Picker("", selection: $state.preset) {
+                            ForEach(OCRLanguagePreset.allCases) { preset in
+                                Text(preset.displayName).tag(preset)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 158)
+                        .controlSize(.small)
+
+                        Button {
+                            onScanOnce()
+                        } label: {
+                            Label("Scan", systemImage: "text.viewfinder")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.small)
+                        .disabled(state.isScanning)
+
+                        Toggle("Auto", isOn: Binding(
+                            get: { state.autoWatch },
+                            set: { onToggleAutoWatch($0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                        Spacer()
+
+                        if !state.hasScreenPermission {
+                            Button("Screen Permission") {
+                                onRequestPermission()
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                            .tint(.orange)
+                        }
+
+                        Button {
+                            onCopy()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help("Copy recognized/translated text")
+                    }
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !state.recognizedText.isEmpty {
+                                Text(state.recognizedText)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            } else {
+                                Text("Original OCR text appears here...")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+
+                            if !state.translatedText.isEmpty {
+                                Text(state.translatedText)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                    .textSelection(.enabled)
+                            } else {
+                                Text("Translated output appears here...")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: 82)
+
+                    Text(state.statusText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                .padding(14)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+        }
+        .coordinateSpace(name: "overlayRoot")
+        .preferredColorScheme(.dark)
+    }
+}

@@ -1,0 +1,446 @@
+import AppKit
+import HakuCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+private final class LibraryViewModel: ObservableObject {
+    @Published var isDropTargeted = false
+}
+
+@MainActor
+private final class GameCardHoverModel: ObservableObject {
+    @Published var isHovered = false
+}
+
+struct LibraryView: View {
+    @Environment(AppState.self) private var appState
+    @StateObject private var viewModel = LibraryViewModel()
+
+    private let columns = [
+        GridItem(.adaptive(minimum: 300, maximum: 400), spacing: 14)
+    ]
+
+    var body: some View {
+        @Bindable var state = appState
+        let visibleGames = appState.filteredGames
+
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Search games or engines...", text: $state.searchText)
+                        .textFieldStyle(.plain)
+                    if !state.searchText.isEmpty {
+                        Button {
+                            state.searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+                .frame(maxWidth: 320)
+
+                Spacer()
+
+                Button {
+                    Task { await appState.createAndImportDemoGame() }
+                } label: {
+                    Label("Try Built-in Demo", systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+
+            Divider().opacity(0.45)
+
+            if visibleGames.isEmpty {
+                EmptyLibraryDropView(isDropTargeted: viewModel.isDropTargeted)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(visibleGames) { game in
+                            GameCardView(game: game)
+                                .frame(maxHeight: .infinity, alignment: .top)
+                        }
+                    }
+                    .padding(20)
+                }
+            }
+        }
+        .overlay {
+            if viewModel.isDropTargeted && !visibleGames.isEmpty {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(14)
+                    .overlay {
+                        VStack(spacing: 8) {
+                            Image(systemName: "arrow.down.doc.fill")
+                                .font(.system(size: 34))
+                            Text("Drop Game Folder, .exe, .zip, .7z, .rar, or .swf")
+                                .font(.headline)
+                        }
+                        .padding(22)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: Binding(
+            get: { viewModel.isDropTargeted },
+            set: { viewModel.isDropTargeted = $0 }
+        )) { providers in
+            handleDrop(providers: providers)
+        }
+    }
+
+    private func handleDrop(providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            accepted = true
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                guard let data = item as? Data,
+                      let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
+                Task { @MainActor in
+                    await appState.importURL(url)
+                }
+            }
+        }
+        return accepted
+    }
+}
+
+private struct EmptyLibraryDropView: View {
+    @Environment(AppState.self) private var appState
+    let isDropTargeted: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 78, height: 78)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                VStack(spacing: 6) {
+                    Text("Drop Any Classic PC Game Here")
+                        .font(.title3.weight(.bold))
+                    Text("Supports RPG Maker (2000~MZ), KiriKiri2/Z, ONScripter, TyranoScript, Ren'Py, Flash (.swf), HTML5, Windows .exe (Micro-Wine), and Shift-JIS / GBK ZIP archives.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 500)
+                }
+
+                HStack(spacing: 10) {
+                    Button("Import Folder...") {
+                        appState.pickAndImportFolder()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Import Archive (.zip/.7z/.rar)...") {
+                        appState.pickAndImportArchive()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Launch Built-in Demo RPG") {
+                        Task { await appState.createAndImportDemoGame() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 56)
+            .padding(.horizontal, 24)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    isDropTargeted ? Color.accentColor : Color.primary.opacity(0.14),
+                    style: StrokeStyle(lineWidth: 1.5, dash: [7, 5])
+                )
+                .background(
+                    (isDropTargeted ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.025)),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .padding(20)
+        )
+    }
+}
+
+private struct GameCardView: View {
+    @Environment(AppState.self) private var appState
+    let game: GameEntry
+    @StateObject private var hoverModel = GameCardHoverModel()
+
+    private var runtimeAvailable: Bool {
+        appState.resolvedRuntime(for: game.preferredBackend)?.isAvailable ?? false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                GameIconThumbnail(game: game)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(game.title)
+                            .font(.headline)
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        if game.isFavorite {
+                            Image(systemName: "star.fill")
+                                .font(.caption)
+                                .foregroundStyle(.yellow)
+                        }
+                    }
+
+                    Text(game.subEngineDetail ?? game.engine.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    HStack(spacing: 6) {
+                        BadgePill(text: game.engine.shortBadge, color: .accentColor)
+                        BadgePill(
+                            text: runtimeAvailable ? game.preferredBackend.shortBadgeName : "Runtime Missing",
+                            color: runtimeAvailable ? .green : .orange
+                        )
+                    }
+                }
+            }
+
+            let activeWarnings = game.activeWarnings
+            if !activeWarnings.isEmpty {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Text(activeWarnings[0])
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            let cardInstallState = appState.installManager.state(for: game.preferredBackend)
+            if case .downloading(let progress, let detail) = cardInstallState {
+                VStack(alignment: .leading, spacing: 3) {
+                    ProgressView(value: progress).progressViewStyle(.linear)
+                    Text("Installing \(game.preferredBackend.shortBadgeName): \(detail)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } else if case .fetchingMetadata = cardInstallState {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Fetching \(game.preferredBackend.shortBadgeName) release...")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else if case .extracting = cardInstallState {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Extracting \(game.preferredBackend.shortBadgeName)...")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            HStack {
+                Text(formattedPlayTime(game.playTimeSeconds))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+
+                Spacer()
+
+                Button {
+                    appState.inspectingGame = game
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Configure backend, encoding, and MTool dictionary")
+
+                let installState = appState.installManager.state(for: game.preferredBackend)
+                if runtimeAvailable {
+                    Button {
+                        Task { await appState.launch(game) }
+                    } label: {
+                        Label("Play", systemImage: "play.fill")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else if installState.isInProgress {
+                    Button {
+                        appState.cancelRuntimeInstall(game.preferredBackend)
+                    } label: {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("Cancel")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.red)
+                } else if RuntimeInstallCatalog.canAutoInstall(game.preferredBackend) {
+                    Button {
+                        appState.installRuntime(game.preferredBackend, autoLaunchGame: game)
+                    } label: {
+                        Label("Install \(game.preferredBackend.shortBadgeName)", systemImage: "arrow.down.circle.fill")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        appState.selectedSidebar = .runtimes
+                    } label: {
+                        Label("Setup", systemImage: "cpu")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            Color.primary.opacity(hoverModel.isHovered ? 0.08 : 0.045),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    hoverModel.isHovered ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                    lineWidth: 1
+                )
+        )
+        .onHover { hovering in
+            hoverModel.isHovered = hovering
+        }
+        .contextMenu {
+            Button("Play") {
+                Task { await appState.launch(game) }
+            }
+            Button(game.isFavorite ? "Unfavorite" : "Favorite") {
+                Task { await appState.toggleFavorite(game) }
+            }
+            Button("Game Settings...") {
+                appState.inspectingGame = game
+            }
+            Button("Reveal Game Folder in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([game.rootURL])
+            }
+            Divider()
+            Button("Remove from Library", role: .destructive) {
+                Task { await appState.removeGame(game) }
+            }
+        }
+    }
+
+    private func formattedPlayTime(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "Never played" }
+        let mins = Int(seconds / 60)
+        if mins < 60 { return "\(mins)m played" }
+        return "\(mins / 60)h \(mins % 60)m played"
+    }
+}
+
+@MainActor
+private final class GameIconCache {
+    static let shared = GameIconCache()
+
+    private let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 200
+        c.totalCostLimit = 32 * 1024 * 1024
+        return c
+    }()
+
+    func image(for url: URL) -> NSImage? {
+        let key = url.path as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit
+        }
+        guard let loaded = NSImage(contentsOf: url) else { return nil }
+        let targetSize = NSSize(width: 100, height: 100)
+        let resized = NSImage(size: targetSize, flipped: false) { rect in
+            loaded.draw(in: rect)
+            return true
+        }
+        let cost = 100 * 100 * 4
+        cache.setObject(resized, forKey: key, cost: cost)
+        return resized
+    }
+}
+
+private struct GameIconThumbnail: View {
+    let game: GameEntry
+
+    var body: some View {
+        Group {
+            if let iconURL = game.iconURL, let nsImage = GameIconCache.shared.image(for: iconURL) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color.accentColor.opacity(0.16)
+                    Image(systemName: game.engine.symbolName)
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+        }
+        .frame(width: 50, height: 50)
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+    }
+}
+
+private struct BadgePill: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(color.opacity(0.16), in: Capsule())
+            .foregroundStyle(color)
+    }
+}
