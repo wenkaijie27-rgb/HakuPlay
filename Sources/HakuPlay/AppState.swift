@@ -26,7 +26,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     public func localizedTitle(_ lang: AppLanguage) -> String {
         switch self {
         case .general: L10n.t("常规与生命周期", "General & Lifecycle", lang)
-        case .popoverStudio: L10n.t("菜单栏弹窗定制", "Menu Bar Popover", lang)
+        case .popoverStudio: L10n.t("外观与菜单栏弹窗", "Appearance & Popover", lang)
         case .gameplayBoost: L10n.t("游戏增强与快捷键", "Boost & Shortcuts", lang)
         }
     }
@@ -34,7 +34,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     public var systemImage: String {
         switch self {
         case .general: "gearshape.fill"
-        case .popoverStudio: "macwindow.on.rectangle"
+        case .popoverStudio: "sparkles.rectangle.stack"
         case .gameplayBoost: "gauge.with.needle.fill"
         }
     }
@@ -69,7 +69,9 @@ public final class AppState {
     public var directDownloadDetail: String = ""
     public var activeSessions: [RunningSession] = [] {
         didSet {
+            syncTelemetrySessions()
             onSessionsChanged?()
+            onMenuBarPinsChanged?()
         }
     }
 
@@ -78,6 +80,12 @@ public final class AppState {
     public var bannerError: String?
     public var toastMessage: String?
     public var settingsInlineNotice: String?
+    public var isUpscalerVisible: Bool = false
+    public var upscalerTargetTitle: String? = nil
+    public var isOCROverlayVisible: Bool = false
+
+    public let parallaxStore = ParallaxHoverStore()
+    public let appearancePreviewParallax = ParallaxHoverStore()
 
     public var translationSettings: TranslationSettings {
         didSet {
@@ -99,6 +107,7 @@ public final class AppState {
     public let localSigningManager = LocalSigningManager()
     public let appUpdateManager = AppUpdateManager()
     public let microWineManager: MicroWineManager
+    public let telemetryMonitor = GameTelemetryMonitor()
 
     private let fingerprinter = EngineFingerprinter()
     private let archiveExtractor = SmartArchiveExtractor()
@@ -116,7 +125,9 @@ public final class AppState {
     public var openMainWindowAction: (() -> Void)?
     public var onSessionsChanged: (() -> Void)?
     public var onPopoverLayoutChanged: (() -> Void)?
+    public var onMenuBarPinsChanged: (() -> Void)?
     public var onLanguageChanged: (() -> Void)?
+    public var onAppearanceChanged: (() -> Void)?
 
     public var lang: AppLanguage { settings.appLanguage }
     public func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
@@ -136,6 +147,45 @@ public final class AppState {
         } else {
             self.translationSettings = TranslationSettings()
         }
+        self.parallaxStore.hoverStyle = settings.buttonHoverStyle
+        self.appearancePreviewParallax.hoverStyle = settings.buttonHoverStyle
+        self.telemetryMonitor.onTelemetryUpdated = { [weak self] in
+            self?.onMenuBarPinsChanged?()
+        }
+    }
+
+    public func syncTelemetrySessions() {
+        let tracked = activeSessions
+            .filter(\.isRunning)
+            .map { session in
+                GameTelemetryMonitor.TrackedSession(
+                    id: session.id,
+                    title: session.game.title,
+                    backend: session.backend,
+                    pid: session.processIdentifier
+                )
+            }
+        telemetryMonitor.syncRunningSessions(tracked)
+    }
+
+    public func notifyMenuBarPinsChanged() {
+        syncPopoverStudioFromSettings(force: true)
+        onMenuBarPinsChanged?()
+    }
+
+    public func applyAppearanceAndHoverStyle() {
+        AppearanceManager.apply(settings.appAppearanceMode)
+        parallaxStore.hoverStyle = settings.buttonHoverStyle
+        appearancePreviewParallax.hoverStyle = settings.buttonHoverStyle
+        onAppearanceChanged?()
+    }
+
+    public func runningSession(for gameID: UUID) -> RunningSession? {
+        activeSessions.first { $0.isRunning && $0.game.id == gameID }
+    }
+
+    public func isGameRunning(_ gameID: UUID) -> Bool {
+        runningSession(for: gameID) != nil
     }
 
     public func bootstrap() async {
@@ -155,6 +205,7 @@ public final class AppState {
         popoverStudio.syncFromSettings(
             widgets: settings.popoverWidgets,
             spans: settings.resolvedWidgetSpansMap(),
+            pinnedItems: settings.pinnedMenuBarItems,
             width: settings.popoverCustomWidth,
             height: settings.popoverCustomHeight,
             force: force
@@ -184,16 +235,55 @@ public final class AppState {
                 defaultWindowPreset: settings.upscaleWindowPreset,
                 language: settings.appLanguage
             )
+            upscalerController?.onVisibilityChanged = { [weak self] visible in
+                self?.isUpscalerVisible = visible
+                if !visible {
+                    self?.upscalerTargetTitle = nil
+                }
+                self?.onMenuBarPinsChanged?()
+            }
+            upscalerController?.onLiveFPSUpdated = { [weak self] ownerPID, title, fps in
+                self?.telemetryMonitor.reportUpscalerFPS(ownerPID: ownerPID, windowTitle: title, fps: fps)
+            }
         } else {
             upscalerController?.updateLanguage(settings.appLanguage)
             upscalerController?.updateDefaults(style: settings.upscaleStyle, windowPreset: settings.upscaleWindowPreset)
         }
+        upscalerTargetTitle = preferredTitle
         upscalerController?.showAndAttach(
             preferredTitle: preferredTitle,
             preferredPID: preferredPID,
             engineHint: engineHint,
             targetWindowID: targetWindowID,
             anchorWindow: anchorWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        )
+    }
+
+    public func toggleHDUpscaler(
+        preferredTitle: String? = nil,
+        preferredPID: pid_t? = nil,
+        engineHint: GameEngine? = nil,
+        targetWindowID: CGWindowID? = nil,
+        anchorWindow: NSWindow? = nil
+    ) {
+        if isUpscalerVisible {
+            upscalerController?.closeViewport()
+            return
+        }
+        if !WindowCaptureSession.hasScreenPermission() {
+            WindowCaptureSession.requestScreenPermission()
+            showToast(t(
+                "开启超清放大视口需要「屏幕录制」权限，请在系统设置授权后点击重试",
+                "Screen Recording permission is required for HD Upscale Viewport. Grant it in System Settings and retry."
+            ))
+            return
+        }
+        openHDUpscaler(
+            preferredTitle: preferredTitle,
+            preferredPID: preferredPID,
+            engineHint: engineHint,
+            targetWindowID: targetWindowID,
+            anchorWindow: anchorWindow
         )
     }
 
@@ -221,6 +311,7 @@ public final class AppState {
 
     public func notifyPopoverLayoutChanged() {
         onPopoverLayoutChanged?()
+        onMenuBarPinsChanged?()
     }
 
     public func showMainWindow(section: SidebarSection? = nil) {
@@ -726,6 +817,10 @@ public final class AppState {
                         self?.settings.defaultGameVolume = volume
                         self?.settings.defaultStartMuted = muted
                         self?.onPopoverLayoutChanged?()
+                        self?.onMenuBarPinsChanged?()
+                    },
+                    onFPSMeasured: { [weak self] fps in
+                        self?.telemetryMonitor.reportLiveFPS(sessionID: session.id, fps: fps, source: .webRuntimeRAF)
                     },
                     onWindowClosed: { [weak self] elapsed in
                         Task { @MainActor [weak self] in
@@ -1022,6 +1117,10 @@ public final class AppState {
                 translationSettings: translationSettings,
                 language: settings.appLanguage
             )
+            ocrController?.onVisibilityChanged = { [weak self] visible in
+                self?.isOCROverlayVisible = visible
+                self?.onMenuBarPinsChanged?()
+            }
         } else {
             ocrController?.updateLanguage(settings.appLanguage)
         }
@@ -1160,6 +1259,7 @@ public final class AppState {
                     self.syncPopoverStudioFromSettings(force: true)
                     self.notifyPopoverLayoutChanged()
                     self.setAppLanguage(self.settings.appLanguage)
+                    self.applyAppearanceAndHoverStyle()
                     self.applyHDUpscalingSettings()
                     let msg = importOut.result.summaryText(lang: self.lang)
                     self.flashSettingsNotice(msg)
@@ -1223,6 +1323,7 @@ public final class AppState {
             if volume != nil || muted != nil { controller.applyAudio(volume: targetVolume, muted: targetMuted) }
         }
         onPopoverLayoutChanged?()
+        onMenuBarPinsChanged?()
     }
 
     public func listSaveSnapshots(for game: GameEntry) -> [SaveSnapshot] {

@@ -361,6 +361,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
     public var windowsVersion: WineWindowsVersion
     public var enableESync: Bool
     public var enableRetinaMode: Bool
+    public var enableMetalHUD: Bool
     public var virtualDesktop: String?
     public var dllOverrides: String
 
@@ -370,6 +371,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         windowsVersion: WineWindowsVersion = .win10,
         enableESync: Bool = true,
         enableRetinaMode: Bool = false,
+        enableMetalHUD: Bool = false,
         virtualDesktop: String? = nil,
         dllOverrides: String = ""
     ) {
@@ -378,8 +380,21 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         self.windowsVersion = windowsVersion
         self.enableESync = enableESync
         self.enableRetinaMode = enableRetinaMode
+        self.enableMetalHUD = enableMetalHUD
         self.virtualDesktop = virtualDesktop
         self.dllOverrides = dllOverrides
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        graphicsBackend = try c.decodeIfPresent(WineGraphicsBackend.self, forKey: .graphicsBackend) ?? .auto
+        prefixMode = try c.decodeIfPresent(WinePrefixMode.self, forKey: .prefixMode) ?? .shared
+        windowsVersion = try c.decodeIfPresent(WineWindowsVersion.self, forKey: .windowsVersion) ?? .win10
+        enableESync = try c.decodeIfPresent(Bool.self, forKey: .enableESync) ?? true
+        enableRetinaMode = try c.decodeIfPresent(Bool.self, forKey: .enableRetinaMode) ?? false
+        enableMetalHUD = try c.decodeIfPresent(Bool.self, forKey: .enableMetalHUD) ?? false
+        virtualDesktop = try c.decodeIfPresent(String.self, forKey: .virtualDesktop)
+        dllOverrides = try c.decodeIfPresent(String.self, forKey: .dllOverrides) ?? ""
     }
 }
 

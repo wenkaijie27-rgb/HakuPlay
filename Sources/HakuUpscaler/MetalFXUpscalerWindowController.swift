@@ -23,6 +23,9 @@ public final class UpscalerHUDState {
 @MainActor
 public final class MetalFXUpscalerWindowController: NSWindowController, NSWindowDelegate {
     public let hudState = UpscalerHUDState()
+    public var onVisibilityChanged: ((Bool) -> Void)?
+    public var onLiveFPSUpdated: ((pid_t, String, Double) -> Void)?
+    public var isViewportVisible: Bool { window?.isVisible == true }
     private let renderer: MetalFXRenderer?
     private let captureSession = WindowCaptureSession()
     private var mtkView: InteractiveUpscaleMTKView?
@@ -163,8 +166,16 @@ public final class MetalFXUpscalerWindowController: NSWindowController, NSWindow
         window?.orderFrontRegardless()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        onVisibilityChanged?(true)
         if let engineHint {
             renderer?.updateSettings(style: hudState.style, engineHint: engineHint)
+        }
+        if let targetWindowID, targetWindowID != hudState.selectedWindowID {
+            hasAppliedInitialPresetForWindow = false
+            hudState.telemetryText = L10n.t("正在连接超清管线...", "Connecting HD pipeline...", hudState.language)
+            renderer?.clearFrame()
+        } else if preferredTitle != nil && hudState.selectedWindowID == nil {
+            hudState.telemetryText = L10n.t("正在连接超清管线...", "Connecting HD pipeline...", hudState.language)
         }
         Task {
             await refreshWindowsAndMaybeAttach(
@@ -176,11 +187,19 @@ public final class MetalFXUpscalerWindowController: NSWindowController, NSWindow
         }
     }
 
+    public func closeViewport() {
+        window?.close()
+    }
+
     public func windowWillClose(_ notification: Notification) {
+        onVisibilityChanged?(false)
+        hudState.telemetryText = ""
+        hudState.isCapturing = false
         Task {
             await captureSession.stopCapture()
             await MainActor.run {
                 self.hudState.isCapturing = false
+                self.hudState.telemetryText = ""
                 self.hasAppliedInitialPresetForWindow = false
                 self.renderer?.clearFrame()
             }
@@ -336,12 +355,22 @@ public final class MetalFXUpscalerWindowController: NSWindowController, NSWindow
             hudState.statusMessage = L10n.t("当前设备不支持 Metal 渲染。", "Metal rendering unavailable on this Mac.", hudState.language)
             return
         }
+        renderer.clearFrame()
+        hudState.telemetryText = L10n.t("正在连接超清管线...", "Connecting HD pipeline...", hudState.language)
+        hudState.statusMessage = ""
         do {
             hudState.selectedWindowID = windowID
             let targetInfo = try await captureSession.startCapture(
                 windowID: windowID,
                 onFrame: { pixelBuffer in
                     renderer.updateSourceFrame(pixelBuffer)
+                },
+                onFPSUpdate: { [weak self] fps in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.hudState.isCapturing else { return }
+                        let title = self.hudState.windows.first(where: { $0.windowID == self.hudState.selectedWindowID })?.title ?? ""
+                        self.onLiveFPSUpdated?(self.capturedOwnerPID, title, fps)
+                    }
                 },
                 onError: { [weak self] error in
                     Task { @MainActor [weak self] in
@@ -628,8 +657,8 @@ private struct HDUpscalerContainerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
         }
-        .background(Color.black)
-        .preferredColorScheme(.dark)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }

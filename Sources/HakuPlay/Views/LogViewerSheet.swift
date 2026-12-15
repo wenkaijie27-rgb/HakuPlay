@@ -26,7 +26,7 @@ struct LogViewerSheet: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 Button(appState.t("关闭", "Close")) { dismiss() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
             }
             .padding(14)
@@ -42,7 +42,7 @@ struct LogViewerSheet: View {
             }
         }
         .frame(width: 680, height: 420)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
     }
 }
 
@@ -84,7 +84,7 @@ struct InstallLogSheet: View {
                 .controlSize(.small)
 
                 Button(appState.t("关闭", "Close")) { dismiss() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
             }
             .padding(14)
@@ -100,6 +100,6 @@ struct InstallLogSheet: View {
             }
         }
         .frame(width: 720, height: 440)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
     }
 }

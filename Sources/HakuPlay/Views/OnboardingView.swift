@@ -101,7 +101,7 @@ struct OnboardingView: View {
         .padding(22)
         .frame(width: 720, height: 540)
         .background(Color(nsColor: .windowBackgroundColor))
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
     }
 
     private var stepperBar: some View {
@@ -387,11 +387,20 @@ struct OnboardingView: View {
     }
 
     private func launchActionCard(icon: String, tint: Color, title: String, detail: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        AppleTVParallaxButton(
+            id: "onboarding.action.\(icon)",
+            store: appState.parallaxStore,
+            maxTiltDegrees: 6.5,
+            maxOffset: 5.0,
+            cornerRadius: 13,
+            accentGlow: tint,
+            action: action
+        ) { parallax, hovered in
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(tint)
+                    .offset(x: parallax.width * 0.75, y: parallax.height * 0.75)
                 Text(title)
                     .font(.callout.weight(.semibold))
                 Text(detail)
@@ -402,13 +411,8 @@ struct OnboardingView: View {
             }
             .padding(13)
             .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(tint.opacity(0.32), lineWidth: 1)
-            )
+            .background(Color.primary.opacity(hovered ? 0.085 : 0.05), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
-        .buttonStyle(.plain)
     }
 
     private var footerBar: some View {

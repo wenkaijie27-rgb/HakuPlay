@@ -40,7 +40,12 @@ public enum WindowCaptureError: LocalizedError, Sendable {
 
 private final class CaptureStreamDelegate: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sendable {
     var onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?
+    var onFPSUpdate: (@Sendable (Double) -> Void)?
     var onError: (@Sendable (Error) -> Void)?
+
+    private let fpsLock = NSLock()
+    private var fpsWindowStart: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+    private var fpsFrameCount: Int = 0
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sampleBuffer.isValid else { return }
@@ -56,6 +61,22 @@ private final class CaptureStreamDelegate: NSObject, SCStreamDelegate, SCStreamO
 
         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         onPixelBuffer?(imageBuffer)
+
+        if let onFPSUpdate {
+            let emittedFPS: Double? = fpsLock.withLock {
+                fpsFrameCount += 1
+                let now = CFAbsoluteTimeGetCurrent()
+                let elapsed = now - fpsWindowStart
+                guard elapsed >= 1.0 else { return nil }
+                let fps = Double(fpsFrameCount) / elapsed
+                fpsFrameCount = 0
+                fpsWindowStart = now
+                return fps
+            }
+            if let emittedFPS {
+                onFPSUpdate(emittedFPS)
+            }
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -194,6 +215,7 @@ public final class WindowCaptureSession {
     public func startCapture(
         windowID: CGWindowID,
         onFrame: @escaping @Sendable (CVPixelBuffer) -> Void,
+        onFPSUpdate: (@Sendable (Double) -> Void)? = nil,
         onError: @escaping @Sendable (Error) -> Void
     ) async throws -> CapturableWindowInfo {
         await stopCapture()
@@ -220,6 +242,7 @@ public final class WindowCaptureSession {
 
         let delegate = CaptureStreamDelegate()
         delegate.onPixelBuffer = onFrame
+        delegate.onFPSUpdate = onFPSUpdate
         delegate.onError = onError
 
         let stream = SCStream(filter: filter, configuration: cfg, delegate: delegate)

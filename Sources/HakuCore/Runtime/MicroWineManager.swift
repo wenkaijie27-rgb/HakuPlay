@@ -346,6 +346,9 @@ public struct MicroWineManager: Sendable {
         }
         env["WINEDLLOVERRIDES"] = overrides.joined(separator: ";")
         env["HAKU_SAVE_DIR"] = saveDirectoryURL.path
+        if config.enableMetalHUD {
+            env["MTL_HUD_ENABLED"] = "1"
+        }
 
         var args: [String] = []
         if let desktop = config.virtualDesktop?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -364,6 +367,9 @@ public struct MicroWineManager: Sendable {
             notes.append("Graphics: DXMT (D3D10/11 → Metal)")
         } else {
             notes.append("Graphics: WineD3D (OpenGL / DirectDraw)")
+        }
+        if config.enableMetalHUD {
+            notes.append("Metal HUD: ON")
         }
         return (env, args, notes)
     }

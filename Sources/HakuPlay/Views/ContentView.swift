@@ -58,7 +58,6 @@ struct ContentView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .preferredColorScheme(.dark)
         .overlay {
             if appState.isBusy {
                 ZStack {
@@ -218,23 +217,37 @@ struct ContentView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
 
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: 7, height: 7)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(appState.t("菜单栏后台常驻", "Menu Bar Resident"))
-                        .font(.caption.weight(.semibold))
-                    Text(appState.t("关闭窗口保持后台运行", "Stays active when closed"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            let activeCount = appState.activeSessions.filter(\.isRunning).count
+            Button {
+                appState.selectedSettingsTab = .popoverStudio
+                appState.selectedSidebar = .settings
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(activeCount > 0 ? Color.green : Color.blue)
+                        .frame(width: 7, height: 7)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(appState.t("菜单栏后台常驻", "Menu Bar Resident"))
+                            .font(.caption.weight(.semibold))
+                        Text(activeCount > 0
+                            ? appState.t("运行中 \(activeCount) 款 · 定制", "\(activeCount) Live · Customize")
+                            : appState.t("后台常驻 · 定制弹窗", "Background · Customize"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .buttonStyle(.plain)
+            .help(appState.t("关闭主窗口后保持菜单栏常驻，点击顶部状态栏图标可随时唤回主库", "Closing main window keeps HakuPlay running in the Menu Bar. Click the menu bar icon anytime to reopen."))
             .padding(.horizontal, 10)
             .padding(.bottom, 14)
         }
@@ -258,13 +271,19 @@ struct ContentView: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
-                HeaderActionButton(title: appState.t("导入文件夹", "Import Folder"), symbol: "folder.badge.plus", isProminent: false) {
-                    appState.pickAndImportFolder()
+                if showsImportButtons {
+                    HeaderActionButton(title: appState.t("导入文件夹", "Import Folder"), symbol: "folder.badge.plus", isProminent: false) {
+                        appState.pickAndImportFolder()
+                    }
+                    HeaderActionButton(title: appState.t("导入压缩包", "Import Archive"), symbol: "archivebox", isProminent: false) {
+                        appState.pickAndImportArchive()
+                    }
                 }
-                HeaderActionButton(title: appState.t("导入压缩包", "Import Archive"), symbol: "archivebox", isProminent: false) {
-                    appState.pickAndImportArchive()
-                }
-                HeaderActionButton(title: "Local OCR", symbol: "text.viewfinder", isProminent: true) {
+                HeaderActionButton(
+                    title: appState.isOCROverlayVisible ? appState.t("OCR 开启中", "OCR Active") : "Local OCR",
+                    symbol: appState.isOCROverlayVisible ? "checkmark.circle.fill" : "text.viewfinder",
+                    isProminent: appState.isOCROverlayVisible
+                ) {
                     appState.toggleOCROverlay()
                 }
                 .help(appState.t("切换 Apple Vision 悬浮翻译取景框 (⇧⌘T)", "Toggle floating Vision OCR translation overlay (⇧⌘T)"))
@@ -274,6 +293,15 @@ struct ContentView: View {
         .padding(.horizontal, 20)
         .padding(.top, 18)
         .padding(.bottom, 14)
+    }
+
+    private var showsImportButtons: Bool {
+        switch appState.selectedSidebar {
+        case .allGames, .favorites, .engine, .discover:
+            return true
+        case .runtimes, .translationOCR, .settings:
+            return false
+        }
     }
 
     private func computeSidebarStats() -> (favoriteCount: Int, engineCounts: [GameEngine: Int]) {
@@ -474,18 +502,24 @@ private struct ActiveSessionsFloatingBar: View {
                                 }
 
                                 if session.isRunning {
+                                    let upscalerActive = appState.isUpscalerVisible
                                     Button {
-                                        appState.openHDUpscaler(
+                                        appState.toggleHDUpscaler(
                                             preferredTitle: session.game.title,
                                             engineHint: session.game.engine
                                         )
                                     } label: {
-                                        Label(appState.t("超清", "HD"), systemImage: "sparkles.tv")
+                                        Label(
+                                            upscalerActive ? appState.t("超清中", "HD On") : appState.t("超清视口", "HD View"),
+                                            systemImage: upscalerActive ? "checkmark.circle.fill" : "sparkles.tv"
+                                        )
                                     }
                                     .buttonStyle(.glass)
                                     .controlSize(.mini)
-                                    .tint(.accentColor)
-                                    .help(appState.t("使用超清画质增强放大此游戏画面 (⌥⌘U)", "Open HD Upscale Viewport for this game (⌥⌘U)"))
+                                    .tint(upscalerActive ? .accentColor : .primary)
+                                    .help(upscalerActive
+                                          ? appState.t("点击关闭超清放大视口 (⌥⌘U)", "Click to close HD Upscale Viewport (⌥⌘U)")
+                                          : appState.t("打开独立超清放大视口并连接此游戏 (⌥⌘U)", "Open HD Upscale Viewport for this game (⌥⌘U)"))
 
                                     Button(appState.t("停止", "Stop")) {
                                         appState.stopSession(session)

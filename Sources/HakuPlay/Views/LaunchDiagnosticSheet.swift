@@ -97,7 +97,7 @@ struct LaunchDiagnosticSheet: View {
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(10)
-                                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
 
@@ -152,6 +152,6 @@ struct LaunchDiagnosticSheet: View {
             .padding(14)
         }
         .frame(width: 620, height: 500)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
     }
 }

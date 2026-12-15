@@ -14,15 +14,26 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
 
         let controller = StatusBarController(appState: appState)
         self.statusBarController = controller
+        appState.applyAppearanceAndHoverStyle()
+        controller.syncPinnedMenuBarItems()
         appState.onSessionsChanged = { [weak controller] in
             controller?.updateBadge()
+            controller?.syncPinnedMenuBarItems()
         }
         appState.onPopoverLayoutChanged = { [weak controller] in
             controller?.applyLayoutFromSettings()
         }
+        appState.onMenuBarPinsChanged = { [weak controller] in
+            controller?.syncPinnedMenuBarItems()
+        }
         appState.onLanguageChanged = { [weak controller] in
             controller?.updateBadge()
             controller?.applyLayoutFromSettings()
+            controller?.syncPinnedMenuBarItems()
+        }
+        appState.onAppearanceChanged = { [weak controller] in
+            controller?.syncAppearance()
+            controller?.syncPinnedMenuBarItems()
         }
 
         _ = hotKeyManager.registerDefaultOCRHotKey { [weak self] in
@@ -101,7 +112,7 @@ struct HakuPlayApp: App {
                 .keyboardShortcut("t", modifiers: [.command, .shift])
 
                 Button(appDelegate.appState.t("画质超清放大视口", "HD Upscale Viewport")) {
-                    appDelegate.appState.openHDUpscaler()
+                    appDelegate.appState.toggleHDUpscaler()
                 }
                 .keyboardShortcut("u", modifiers: [.command, .option])
 
@@ -138,6 +149,7 @@ private struct MainWindowHost: View {
     var body: some View {
         ContentView()
             .environment(appState)
+            .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
             .onAppear {
                 appState.openMainWindowAction = {
                     openWindow(id: "main")

@@ -8,11 +8,6 @@ private final class LibraryViewModel: ObservableObject {
     @Published var isDropTargeted = false
 }
 
-@MainActor
-private final class GameCardHoverModel: ObservableObject {
-    @Published var isHovered = false
-}
-
 struct LibraryView: View {
     @Environment(AppState.self) private var appState
     @StateObject private var viewModel = LibraryViewModel()
@@ -84,8 +79,8 @@ struct LibraryView: View {
                                 .frame(maxHeight: .infinity, alignment: .top)
                         }
                     }
-                    .padding(20)
                 }
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 20, bottom: 24, indicatorTrailing: 4, indicatorVertical: 6)
             }
         }
         .overlay {
@@ -189,16 +184,29 @@ private struct EmptyLibraryDropView: View {
     }
 }
 
+@MainActor
+private final class CardHoverModel: ObservableObject {
+    @Published var isHovered = false
+}
+
 private struct GameCardView: View {
     @Environment(AppState.self) private var appState
     let game: GameEntry
-    @StateObject private var hoverModel = GameCardHoverModel()
+    @StateObject private var hoverModel = CardHoverModel()
 
     private var runtimeAvailable: Bool {
         appState.resolvedRuntime(for: game.preferredBackend)?.isAvailable ?? false
     }
 
+    private var runningSession: RunningSession? {
+        appState.runningSession(for: game.id)
+    }
+
     var body: some View {
+        let activeSession = runningSession
+        let isRunning = activeSession != nil
+        let isHovered = hoverModel.isHovered
+
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 GameIconThumbnail(game: game)
@@ -209,7 +217,19 @@ private struct GameCardView: View {
                             .font(.headline)
                             .lineLimit(2)
                         Spacer(minLength: 0)
-                        if game.isFavorite {
+                        if isRunning {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 6, height: 6)
+                                Text(appState.t("运行中", "Running"))
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(.green)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.green.opacity(0.15), in: Capsule())
+                        } else if game.isFavorite {
                             Image(systemName: "star.fill")
                                 .font(.caption)
                                 .foregroundStyle(.yellow)
@@ -291,15 +311,47 @@ private struct GameCardView: View {
                 .help(appState.t("配置运行后端、编码、兼容参数与 MTool 词典", "Configure backend, encoding, and MTool dictionary"))
 
                 let installState = appState.installManager.state(for: game.preferredBackend)
-                if runtimeAvailable {
+                if let activeSession {
                     Button {
-                        Task { await appState.launch(game) }
+                        appState.focusSession(activeSession)
                     } label: {
-                        Label(appState.t("启动", "Play"), systemImage: "play.fill")
+                        Label(appState.t("切回", "Focus"), systemImage: "macwindow")
                             .font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
+                    .tint(.green)
                     .controlSize(.small)
+
+                    Button {
+                        appState.stopSession(activeSession)
+                    } label: {
+                        Image(systemName: "stop.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                    .controlSize(.small)
+                    .help(appState.t("停止运行此游戏", "Stop running game"))
+                } else if runtimeAvailable {
+                    if isHovered {
+                        Button {
+                            Task { await appState.launch(game) }
+                        } label: {
+                            Label(appState.t("启动", "Play"), systemImage: "play.fill")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    } else {
+                        Button {
+                            Task { await appState.launch(game) }
+                        } label: {
+                            Label(appState.t("启动", "Play"), systemImage: "play.fill")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Color.accentColor)
+                        .controlSize(.small)
+                    }
                 } else if installState.isInProgress {
                     Button {
                         appState.cancelRuntimeInstall(game.preferredBackend)
@@ -337,18 +389,29 @@ private struct GameCardView: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
-            Color.primary.opacity(hoverModel.isHovered ? 0.08 : 0.045),
+            Color.primary.opacity(isHovered ? 0.075 : 0.045),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    hoverModel.isHovered ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                    isRunning ? Color.green.opacity(0.45) : Color.primary.opacity(isHovered ? 0.16 : 0.08),
                     lineWidth: 1
                 )
         )
+        .animation(.easeOut(duration: 0.14), value: isHovered)
         .onHover { hovering in
             hoverModel.isHovered = hovering
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onTapGesture(count: 2) {
+            if let activeSession {
+                appState.focusSession(activeSession)
+            } else if runtimeAvailable {
+                Task { await appState.launch(game) }
+            } else {
+                appState.inspectingGame = game
+            }
         }
         .contextMenu {
             Button(appState.t("启动", "Play")) {

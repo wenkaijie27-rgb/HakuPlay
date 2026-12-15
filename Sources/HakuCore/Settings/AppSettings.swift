@@ -9,6 +9,8 @@ public final class AppSettings {
 
     private struct StoragePayload: Codable {
         var appLanguage: AppLanguage = .system
+        var appAppearanceMode: AppAppearanceMode = .system
+        var buttonHoverStyle: ButtonHoverStyle = .appleTVParallax
         var hasCompletedOnboarding: Bool = false
         var keepResidentInMenuBar: Bool = true
         var confirmQuitWithRunningGames: Bool = true
@@ -28,6 +30,8 @@ public final class AppSettings {
         var popoverWidgetSpans: [String: HakuPopoverWidgetSpan] = [:]
         var popoverCustomWidth: Double = 0
         var popoverCustomHeight: Double = 0
+        var pinnedMenuBarItems: [HakuMenuBarPinID] = []
+        var showTelemetryInMenuBarOnlyWhenGaming: Bool = true
         var catalogSources: [GameCatalogSource] = GameSourceCatalog.defaultPresets()
 
         init() {}
@@ -35,6 +39,8 @@ public final class AppSettings {
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .system
+            appAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appAppearanceMode) ?? .system
+            buttonHoverStyle = try c.decodeIfPresent(ButtonHoverStyle.self, forKey: .buttonHoverStyle) ?? .appleTVParallax
             hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
             keepResidentInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .keepResidentInMenuBar) ?? true
             confirmQuitWithRunningGames = try c.decodeIfPresent(Bool.self, forKey: .confirmQuitWithRunningGames) ?? true
@@ -54,6 +60,8 @@ public final class AppSettings {
             popoverWidgetSpans = try c.decodeIfPresent([String: HakuPopoverWidgetSpan].self, forKey: .popoverWidgetSpans) ?? [:]
             popoverCustomWidth = try c.decodeIfPresent(Double.self, forKey: .popoverCustomWidth) ?? 0
             popoverCustomHeight = try c.decodeIfPresent(Double.self, forKey: .popoverCustomHeight) ?? 0
+            pinnedMenuBarItems = try c.decodeIfPresent([HakuMenuBarPinID].self, forKey: .pinnedMenuBarItems) ?? []
+            showTelemetryInMenuBarOnlyWhenGaming = try c.decodeIfPresent(Bool.self, forKey: .showTelemetryInMenuBarOnlyWhenGaming) ?? true
             catalogSources = try c.decodeIfPresent([GameCatalogSource].self, forKey: .catalogSources) ?? GameSourceCatalog.defaultPresets()
         }
     }
@@ -62,6 +70,14 @@ public final class AppSettings {
     private var isLoading = false
 
     public var appLanguage: AppLanguage {
+        didSet { saveIfNeeded() }
+    }
+
+    public var appAppearanceMode: AppAppearanceMode {
+        didSet { saveIfNeeded() }
+    }
+
+    public var buttonHoverStyle: ButtonHoverStyle {
         didSet { saveIfNeeded() }
     }
 
@@ -155,6 +171,14 @@ public final class AppSettings {
         didSet { saveIfNeeded() }
     }
 
+    public var pinnedMenuBarItems: [HakuMenuBarPinID] {
+        didSet { saveIfNeeded() }
+    }
+
+    public var showTelemetryInMenuBarOnlyWhenGaming: Bool {
+        didSet { saveIfNeeded() }
+    }
+
     public var catalogSources: [GameCatalogSource] {
         didSet { saveIfNeeded() }
     }
@@ -171,6 +195,8 @@ public final class AppSettings {
 
         self.isLoading = true
         self.appLanguage = payload.appLanguage
+        self.appAppearanceMode = payload.appAppearanceMode
+        self.buttonHoverStyle = payload.buttonHoverStyle
         self.hasCompletedOnboarding = payload.hasCompletedOnboarding
         self.keepResidentInMenuBar = payload.keepResidentInMenuBar
         self.confirmQuitWithRunningGames = payload.confirmQuitWithRunningGames
@@ -190,8 +216,37 @@ public final class AppSettings {
         self.popoverWidgetSpans = payload.popoverWidgetSpans
         self.popoverCustomWidth = payload.popoverCustomWidth
         self.popoverCustomHeight = payload.popoverCustomHeight
+        self.pinnedMenuBarItems = payload.pinnedMenuBarItems
+        self.showTelemetryInMenuBarOnlyWhenGaming = payload.showTelemetryInMenuBarOnlyWhenGaming
         self.catalogSources = Self.mergePresets(with: payload.catalogSources)
         self.isLoading = false
+    }
+
+    public func isPinnedToMenuBar(_ pin: HakuMenuBarPinID) -> Bool {
+        pinnedMenuBarItems.contains(pin)
+    }
+
+    public func toggleMenuBarPin(_ pin: HakuMenuBarPinID) {
+        if let idx = pinnedMenuBarItems.firstIndex(of: pin) {
+            pinnedMenuBarItems.remove(at: idx)
+        } else {
+            pinnedMenuBarItems.append(pin)
+        }
+    }
+
+    public func pinToMenuBar(_ pin: HakuMenuBarPinID, at index: Int? = nil) {
+        var next = pinnedMenuBarItems.filter { $0 != pin }
+        if let index {
+            let clamped = min(next.count, max(0, index))
+            next.insert(pin, at: clamped)
+        } else {
+            next.append(pin)
+        }
+        pinnedMenuBarItems = next
+    }
+
+    public func unpinFromMenuBar(_ pin: HakuMenuBarPinID) {
+        pinnedMenuBarItems.removeAll { $0 == pin }
     }
 
     public static func clampSpeed(_ value: Double) -> Double {
@@ -241,6 +296,8 @@ public final class AppSettings {
         guard !isLoading else { return }
         var payload = StoragePayload()
         payload.appLanguage = appLanguage
+        payload.appAppearanceMode = appAppearanceMode
+        payload.buttonHoverStyle = buttonHoverStyle
         payload.hasCompletedOnboarding = hasCompletedOnboarding
         payload.keepResidentInMenuBar = keepResidentInMenuBar
         payload.confirmQuitWithRunningGames = confirmQuitWithRunningGames
@@ -260,6 +317,8 @@ public final class AppSettings {
         payload.popoverWidgetSpans = popoverWidgetSpans
         payload.popoverCustomWidth = popoverCustomWidth
         payload.popoverCustomHeight = popoverCustomHeight
+        payload.pinnedMenuBarItems = pinnedMenuBarItems
+        payload.showTelemetryInMenuBarOnlyWhenGaming = showTelemetryInMenuBarOnlyWhenGaming
         payload.catalogSources = catalogSources
         if let data = try? JSONEncoder().encode(payload) {
             defaults.set(data, forKey: Self.defaultsKey)

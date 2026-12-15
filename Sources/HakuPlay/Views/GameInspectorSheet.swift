@@ -183,6 +183,7 @@ struct GameInspectorSheet: View {
 
                         Toggle(t("启用 ESync 线程同步", "Enable ESync"), isOn: wineConfigBinding.enableESync)
                         Toggle(t("Retina 高分屏模式", "Retina HiDPI Mode"), isOn: wineConfigBinding.enableRetinaMode)
+                        Toggle(t("显示 Apple Metal 性能 HUD (FPS/GPU)", "Show Apple Metal Performance HUD (FPS/GPU)"), isOn: wineConfigBinding.enableMetalHUD)
                         TextField(t("虚拟桌面分辨率（如 1280x720）", "Virtual Desktop (e.g. 1280x720)"), text: virtualDesktopBinding)
                         TextField(t("DLL 覆盖（如 dinput8=n,b）", "DLL Overrides (e.g. dinput8=n,b)"), text: wineConfigBinding.dllOverrides)
 
@@ -340,7 +341,7 @@ struct GameInspectorSheet: View {
             .padding(16)
         }
         .frame(width: 600, height: model.draft.preferredBackend == .microWine ? 720 : 640)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
         .onAppear {
             model.snapshots = appState.listSaveSnapshots(for: model.draft)
         }

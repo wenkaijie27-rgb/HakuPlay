@@ -147,17 +147,24 @@ struct TranslationSettingsView: View {
                 )
             }
             .frame(maxWidth: 860, alignment: .leading)
-            .padding(20)
-            .padding(.bottom, 40)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .macOSScrollGutter(leading: 20, trailing: 22, top: 20, bottom: 40)
     }
 
     private var ocrOverlayButton: some View {
-        Button(appState.t("切换 OCR 浮窗 (⇧⌘T)", "Toggle OCR Overlay (⇧⌘T)")) {
+        Button {
             appState.toggleOCROverlay()
+        } label: {
+            Label(
+                appState.isOCROverlayVisible
+                    ? appState.t("关闭 OCR 浮窗 (⇧⌘T)", "Close OCR Overlay (⇧⌘T)")
+                    : appState.t("打开 OCR 浮窗 (⇧⌘T)", "Open OCR Overlay (⇧⌘T)"),
+                systemImage: appState.isOCROverlayVisible ? "checkmark.circle.fill" : "text.viewfinder"
+            )
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bordered)
+        .tint(appState.isOCROverlayVisible ? .accentColor : .primary)
         .lineLimit(1)
     }
 

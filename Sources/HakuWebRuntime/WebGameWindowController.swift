@@ -34,6 +34,20 @@ public final class WebHUDState {
 }
 
 @MainActor
+private final class TelemetryScriptHandler: NSObject, WKScriptMessageHandler {
+    var onFPS: ((Double) -> Void)?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any],
+              let fps = (body["fps"] as? NSNumber)?.doubleValue,
+              fps.isFinite, fps >= 0 else {
+            return
+        }
+        onFPS?(fps)
+    }
+}
+
+@MainActor
 public final class WebGameWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let game: GameEntry
     private let saveDirectoryURL: URL
@@ -47,6 +61,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     private let onOpenOCROverlay: (NSWindow?) -> Void
     private let onOpenHDUpscaler: ((String, pid_t, GameEngine) -> Void)?
     private let onAudioSpeedChanged: ((Double, Double, Bool) -> Void)?
+    private let onFPSMeasured: ((Double) -> Void)?
     private let onWindowClosed: (TimeInterval) -> Void
     private let startedAt = Date()
 
@@ -68,6 +83,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         onOpenOCROverlay: @escaping (NSWindow?) -> Void,
         onOpenHDUpscaler: ((String, pid_t, GameEngine) -> Void)? = nil,
         onAudioSpeedChanged: ((Double, Double, Bool) -> Void)? = nil,
+        onFPSMeasured: ((Double) -> Void)? = nil,
         onWindowClosed: @escaping (TimeInterval) -> Void
     ) {
         self.game = game
@@ -77,6 +93,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         self.onOpenOCROverlay = onOpenOCROverlay
         self.onOpenHDUpscaler = onOpenHDUpscaler
         self.onAudioSpeedChanged = onAudioSpeedChanged
+        self.onFPSMeasured = onFPSMeasured
         self.onWindowClosed = onWindowClosed
 
         self.hudState.speedMultiplier = min(5.0, max(0.5, initialSpeed))
@@ -99,6 +116,9 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
 
         let userContent = WKUserContentController()
+        let telemetryHandler = TelemetryScriptHandler()
+        telemetryHandler.onFPS = onFPSMeasured
+        userContent.add(telemetryHandler, name: "hakuTelemetry")
         let shimScript = WKUserScript(
             source: NodeShimScript.buildDocumentStartScript(
                 initialTranslationEnabled: false,
@@ -278,6 +298,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
 
     public func windowWillClose(_ notification: Notification) {
         let elapsed = Date().timeIntervalSince(startedAt)
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "hakuTelemetry")
         webView.stopLoading()
         onWindowClosed(elapsed)
     }
@@ -679,7 +700,6 @@ private struct WebRuntimeContainerView: View {
             WebViewRepresentable(webView: webView)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .preferredColorScheme(.dark)
     }
 }
 

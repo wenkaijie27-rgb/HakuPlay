@@ -154,17 +154,33 @@ public enum NodeShimScript {
             };
           }
 
-          // Fractional Speed Controller (0.5x - 5.0x safe cap) via accumulator pacing
+          // Fractional Speed Controller (0.5x - 5.0x safe cap) + rolling 1s FPS telemetry
           let speedMult = \(clampedSpeed);
           let rafAccum = 0;
           let lastStepTs = -1;
           let stepsForTs = 1;
           let suppressNestedRAF = false;
+          let fpsWindowStart = performance.now();
+          let fpsFrameCount = 0;
+          const recordFrameTelemetry = () => {
+            fpsFrameCount += 1;
+            const now = performance.now();
+            const elapsed = now - fpsWindowStart;
+            if (elapsed >= 1000) {
+              const measured = (fpsFrameCount * 1000) / elapsed;
+              fpsFrameCount = 0;
+              fpsWindowStart = now;
+              try {
+                window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hakuTelemetry && window.webkit.messageHandlers.hakuTelemetry.postMessage({ fps: measured });
+              } catch (_) {}
+            }
+          };
           const origRAF = window.requestAnimationFrame.bind(window);
 
           window.requestAnimationFrame = function(cb) {
             if (suppressNestedRAF) return 0;
             return origRAF(function hakuTick(ts) {
+              recordFrameTelemetry();
               if (speedMult === 1.0) {
                 cb(ts);
                 return;

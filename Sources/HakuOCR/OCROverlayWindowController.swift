@@ -17,8 +17,9 @@ public final class OCROverlayState {
 }
 
 @MainActor
-public final class OCROverlayWindowController: NSWindowController {
+public final class OCROverlayWindowController: NSWindowController, NSWindowDelegate {
     public let state = OCROverlayState()
+    public var onVisibilityChanged: ((Bool) -> Void)?
 
     private let ocrEngine = LocalOCREngine()
     private let capturer = ScreenRegionCapturer()
@@ -58,6 +59,7 @@ public final class OCROverlayWindowController: NSWindowController {
         panel.minSize = NSSize(width: 480, height: 260)
 
         super.init(window: panel)
+        panel.delegate = self
 
         state.language = language
         state.statusText = Self.defaultIdleStatus(language)
@@ -119,13 +121,20 @@ public final class OCROverlayWindowController: NSWindowController {
         if window.isVisible {
             setAutoWatch(false)
             window.orderOut(nil)
+            onVisibilityChanged?(false)
         } else {
             state.hasScreenPermission = capturer.hasPermission()
             positionWindowOnActiveScreen(window, anchorWindow: anchorWindow)
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
             NSApp.activate(ignoringOtherApps: true)
+            onVisibilityChanged?(true)
         }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        setAutoWatch(false)
+        onVisibilityChanged?(false)
     }
 
     private func positionWindowOnActiveScreen(_ panel: NSWindow, anchorWindow: NSWindow?) {
@@ -325,7 +334,7 @@ private struct OCROverlayView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(
-                                    state.autoWatch ? Color.accentColor : Color.white.opacity(0.7),
+                                    state.autoWatch ? Color.accentColor : Color.primary.opacity(0.65),
                                     style: StrokeStyle(lineWidth: 2, dash: [7, 4])
                                 )
                         )
@@ -438,6 +447,5 @@ private struct OCROverlayView: View {
             .padding(.bottom, 8)
         }
         .coordinateSpace(name: "overlayRoot")
-        .preferredColorScheme(.dark)
     }
 }

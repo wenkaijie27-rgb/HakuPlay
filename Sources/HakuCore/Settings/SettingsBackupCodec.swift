@@ -2,6 +2,8 @@ import Foundation
 
 public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var appLanguage: AppLanguage
+    public var appAppearanceMode: AppAppearanceMode?
+    public var buttonHoverStyle: ButtonHoverStyle?
     public var hasCompletedOnboarding: Bool
     public var keepResidentInMenuBar: Bool
     public var confirmQuitWithRunningGames: Bool
@@ -19,10 +21,14 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var popoverWidgetSpans: [String: HakuPopoverWidgetSpan]
     public var popoverCustomWidth: Double
     public var popoverCustomHeight: Double
+    public var pinnedMenuBarItems: [HakuMenuBarPinID]?
+    public var showTelemetryInMenuBarOnlyWhenGaming: Bool?
     public var catalogSources: [GameCatalogSource]
 
     public init(
         appLanguage: AppLanguage,
+        appAppearanceMode: AppAppearanceMode = .system,
+        buttonHoverStyle: ButtonHoverStyle = .appleTVParallax,
         hasCompletedOnboarding: Bool,
         keepResidentInMenuBar: Bool,
         confirmQuitWithRunningGames: Bool,
@@ -40,9 +46,13 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         popoverWidgetSpans: [String: HakuPopoverWidgetSpan],
         popoverCustomWidth: Double,
         popoverCustomHeight: Double,
+        pinnedMenuBarItems: [HakuMenuBarPinID]? = [],
+        showTelemetryInMenuBarOnlyWhenGaming: Bool? = true,
         catalogSources: [GameCatalogSource]
     ) {
         self.appLanguage = appLanguage
+        self.appAppearanceMode = appAppearanceMode
+        self.buttonHoverStyle = buttonHoverStyle
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.keepResidentInMenuBar = keepResidentInMenuBar
         self.confirmQuitWithRunningGames = confirmQuitWithRunningGames
@@ -60,6 +70,8 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         self.popoverWidgetSpans = popoverWidgetSpans
         self.popoverCustomWidth = popoverCustomWidth
         self.popoverCustomHeight = popoverCustomHeight
+        self.pinnedMenuBarItems = pinnedMenuBarItems
+        self.showTelemetryInMenuBarOnlyWhenGaming = showTelemetryInMenuBarOnlyWhenGaming
         self.catalogSources = catalogSources
     }
 }
@@ -229,6 +241,8 @@ extension AppSettings {
     public func makeSnapshot() -> HakuPlaySettingsSnapshot {
         HakuPlaySettingsSnapshot(
             appLanguage: appLanguage,
+            appAppearanceMode: appAppearanceMode,
+            buttonHoverStyle: buttonHoverStyle,
             hasCompletedOnboarding: hasCompletedOnboarding,
             keepResidentInMenuBar: keepResidentInMenuBar,
             confirmQuitWithRunningGames: confirmQuitWithRunningGames,
@@ -246,12 +260,20 @@ extension AppSettings {
             popoverWidgetSpans: popoverWidgetSpans,
             popoverCustomWidth: popoverCustomWidth,
             popoverCustomHeight: popoverCustomHeight,
+            pinnedMenuBarItems: pinnedMenuBarItems,
+            showTelemetryInMenuBarOnlyWhenGaming: showTelemetryInMenuBarOnlyWhenGaming,
             catalogSources: catalogSources
         )
     }
 
     public func applySnapshot(_ snapshot: HakuPlaySettingsSnapshot) {
         appLanguage = snapshot.appLanguage
+        if let mode = snapshot.appAppearanceMode {
+            appAppearanceMode = mode
+        }
+        if let hover = snapshot.buttonHoverStyle {
+            buttonHoverStyle = hover
+        }
         hasCompletedOnboarding = snapshot.hasCompletedOnboarding
         keepResidentInMenuBar = snapshot.keepResidentInMenuBar
         confirmQuitWithRunningGames = snapshot.confirmQuitWithRunningGames
@@ -273,6 +295,12 @@ extension AppSettings {
         popoverWidgetSpans = snapshot.popoverWidgetSpans
         popoverCustomWidth = snapshot.popoverCustomWidth
         popoverCustomHeight = snapshot.popoverCustomHeight
+        if let pins = snapshot.pinnedMenuBarItems {
+            pinnedMenuBarItems = pins
+        }
+        if let onlyWhenGaming = snapshot.showTelemetryInMenuBarOnlyWhenGaming {
+            showTelemetryInMenuBarOnlyWhenGaming = onlyWhenGaming
+        }
         applyCatalogSources(snapshot.catalogSources)
     }
 
@@ -325,7 +353,7 @@ extension AppSettings {
         }
 
         let summary = SettingsBackupImportResult(
-            restoredSettingCount: 18,
+            restoredSettingCount: 22,
             restoredTranslationSettings: restoredTranslation,
             matchedGameRecipeCount: updatedGames.count,
             sourceEdition: envelope.appEdition,

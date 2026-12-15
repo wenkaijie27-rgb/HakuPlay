@@ -13,18 +13,23 @@
 
 前往 [**GitHub Releases**](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 下载对应你 Mac 架构的压缩镜像（建议下载 `.dmg` 后将应用拖入「应用程序」文件夹使用，随后即可在应用内开启无感自动更新与本地持久签名）：
 
-| 版本 | 适用机型与系统 | 安装包 (`v0.7.0`) | 定位与体积 |
+| 版本 | 适用机型与系统 | 安装包 (`v0.8.0`) | 定位与体积 |
 | :--- | :--- | :--- | :--- |
-| **1. HakuPlay 满血版 (`v0.7.0`)** | **Apple Silicon** (`arm64` · macOS 27+) | `HakuPlay-0.7.0-arm64-macOS27.dmg` | **主力推荐**：Tier 1/2 原生引擎 + Micro-Wine (`CrossOver wine32on64`) + DXMT Metal + **MetalFX 硬件超清放大** + Apple Vision Local OCR（本体约 `12 MB`） |
-| **2. HakuPlay Lite 极简版 (`v0.7.0`)** | **Intel x86_64 Mac** (`macOS 26+`) | `HakuPlay-Lite-0.7.0-x86_64-macOS26.dmg` | **Intel 专用版**：完整 Tier 1/2 引擎治理、内置 WebRuntime、MTool 翻译、**Pure Metal FSR 1.0 超清** 与 Intel x86_64 Wine 支持（本体约 `12 MB`） |
+| **1. HakuPlay 满血版 (`v0.8.0`)** | **Apple Silicon** (`arm64` · macOS 27+) | `HakuPlay-0.8.0-arm64-macOS27.dmg` | **主力推荐**：Tier 1/2 原生引擎 + Micro-Wine (`CrossOver wine32on64`) + DXMT Metal + **MetalFX 硬件超清放大** + **实时 FPS/RAM/CPU/GPU 遥测** + Apple Vision Local OCR（本体约 `13 MB`） |
+| **2. HakuPlay Lite 极简版 (`v0.8.0`)** | **Intel x86_64 Mac** (`macOS 26+`) | `HakuPlay-Lite-0.8.0-x86_64-macOS26.dmg` | **Intel 专用版**：完整 Tier 1/2 引擎治理、内置 WebRuntime、MTool 翻译、**Pure Metal FSR 1.0 超清**、实时性能遥测与 Intel x86_64 Wine 支持（本体约 `13 MB`） |
 
 > **首次打开与永久免重授权**：开源版首次从 `.dmg` 拖入「应用程序」时若系统提示“无法验证开发者”，请打开 **系统设置 → 隐私与安全性 → 仍要打开**（或按住 `Control` 键点击应用选择 **打开**）；进入设置开启一次 **本地持久签名（`HakuPlay Local Dev`）** 后，未来所有自动更新都将无缝保留 **屏幕录制** 与 **辅助功能** 权限且不再受 Gatekeeper 拦截。
 
 ---
 
-## 核心特性（`v0.7.0`）
+## 核心特性（`v0.8.0`）
 
-### 1. 零门槛画质超清增强（Apple Silicon MetalFX · Intel FSR 1.0）
+### 1. LocalOCR 级外观体验、控制中心拖拽钉选与实时游戏遥测
+- **自适应外观与精准 3D 视差**：默认 **跟随系统**（支持浅色 / 深色 / 跟随系统零重启切换），并在单动作控制瓷贴上提供 Apple TV 3D 视差悬停动效，多按钮卡片与游戏列表保持沉稳静止、交互降噪无干扰。
+- **游戏实时性能遥测（FPS / RAM / CPU / GPU）**：零子进程开销原生调用 Darwin `libproc` 进程树与 `IOKit` `IOAccelerator`，结合 WebRuntime `rAF` 与超清视口帧捕获流实时显示游戏帧率、物理内存足迹、多核 CPU 与 GPU 负载折线图（无游戏运行时自动 0% 休眠），并支持为 Wine 游戏开启原生 Apple Metal HUD。
+- **Control Center 级菜单栏钉选引擎**：在 **设置 → 外观与菜单栏弹窗** 工作室中，可将 `FPS` / `RAM` / `CPU` / `GPU` / `性能总览` / `Local OCR` / `超清视口` / `一键静音` 等组件**直接拖入顶部仿真菜单栏（或点击图钉 📌）**，原生常驻在 macOS 状态栏并支持「仅在游戏运行时显示性能指标」。
+
+### 2. 零门槛画质超清增强（Apple Silicon MetalFX · Intel FSR 1.0）
 - **外置全引擎自动挂接 + 独立超清放大视口（`⌥⌘U`）**：启动 Micro-Wine / mkxp-z 等低分辨率经典游戏时自动识别窗口并打开事件驱动超清视口，静止对白画面接近 **0% GPU 占用**，1:1 锁定 Retina 屏幕像素并支持鼠标/滚轮/键盘双向操作穿透。
 - **双平台原生管线（完全去术语化）**：仅需选择「智能自动（推荐） / 高清立绘与文字 / 复古像素风格」与「原尺寸超清 / 大窗 1.5× / 全屏超清」——Apple Silicon 自动调度 **MetalFX 空间超分（超过 2× 自动两级级联）+ RCAS 边缘锐化**；Intel Mac 自动使用纯 Metal **AMD FSR 1.0 EASU + RCAS**；支持实时点击 **对比原画** 即时切换对照效果。
 
@@ -72,7 +77,7 @@
 git clone https://github.com/wenkaijie27-rgb/HakuPlay.git
 cd HakuPlay
 
-# 运行全部单元测试（7 个套件，41 项测试）
+# 运行全部单元测试（11 个套件，68 项测试）
 ./scripts/test.sh
 
 # 构建并严格签名 Apple Silicon（macOS 27）与 Intel Lite（macOS 26）应用包

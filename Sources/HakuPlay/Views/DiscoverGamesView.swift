@@ -147,8 +147,8 @@ struct DiscoverGamesView: View {
                     .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 14))
                 }
             }
-            .padding(20)
         }
+        .macOSScrollGutter(leading: 20, trailing: 22, top: 20, bottom: 24)
     }
 
     private var directURLCard: some View {
@@ -231,7 +231,7 @@ struct DiscoverGamesView: View {
                     Label(t("拉取已启用源", "Fetch Enabled"), systemImage: "arrow.clockwise")
                         .font(.caption.weight(.medium))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(appState.isFetchingSources || !appState.settings.catalogSources.contains(where: { $0.isEnabled && $0.kind != .webPortal }))
             }

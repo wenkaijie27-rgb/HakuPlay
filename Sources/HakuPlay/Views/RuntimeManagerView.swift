@@ -126,7 +126,7 @@ struct RuntimeManagerView: View {
                         Label(appState.t("检查更新", "Check Updates"), systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(appState.updateChecker.isChecking)
 
@@ -182,9 +182,8 @@ struct RuntimeManagerView: View {
                         }
                     }
                 }
-                .padding(20)
-                .padding(.bottom, 48)
             }
+            .macOSScrollGutter(leading: 20, trailing: 22, top: 20, bottom: 48, indicatorTrailing: 4, indicatorVertical: 6)
         }
         .confirmationDialog(
             appState.t("重置默认 Micro-Wine 容器？", "Reset Default Micro-Wine Prefix?"),
@@ -382,76 +381,109 @@ private struct RuntimeRowCard: View {
 
             if !desc.isBuiltIn {
                 HStack(spacing: 8) {
-                    if canAutoInstall {
-                        if installState.isInProgress {
-                            Button(appState.t("取消", "Cancel")) {
-                                appState.cancelRuntimeInstall(desc.id)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .tint(.red)
-                        } else if case .updateAvailable(_, let latest) = updateStatus {
-                            Button {
-                                appState.installRuntime(desc.id)
-                            } label: {
-                                Label("\(appState.t("升级至", "Update to")) \(latest)", systemImage: "arrow.up.circle.fill")
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                        } else {
-                            Button {
-                                appState.installRuntime(desc.id)
-                            } label: {
-                                Label(
-                                    resolved.isAvailable
-                                        ? appState.t("重装最新版", "Reinstall Latest")
-                                        : appState.t("一键安装", "One-Click Install"),
-                                    systemImage: "arrow.down.circle.fill"
-                                )
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
+                    if installState.isInProgress {
+                        Button(appState.t("取消", "Cancel")) {
+                            appState.cancelRuntimeInstall(desc.id)
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .tint(.red)
+                    } else if case .updateAvailable(_, let latest) = updateStatus, canAutoInstall {
+                        Button {
+                            appState.installRuntime(desc.id)
+                        } label: {
+                            Label("\(appState.t("升级至", "Update to")) \(latest)", systemImage: "arrow.up.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.small)
+                    } else if !resolved.isAvailable && canAutoInstall {
+                        Button {
+                            appState.installRuntime(desc.id)
+                        } label: {
+                            Label(appState.t("一键安装", "One-Click Install"), systemImage: "arrow.down.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    } else if resolved.isAvailable {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text(appState.t("已安装", "Installed"))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.green.opacity(0.14), in: Capsule())
                     }
 
-                    Button(appState.t("手动定位 .app / 程序...", "Locate .app / Binary...")) {
-                        appState.locateRuntimeBinary(for: desc.id)
+                    if !resolved.isAvailable {
+                        Button(appState.t("手动定位 .app / 程序...", "Locate .app / Binary...")) {
+                            appState.locateRuntimeBinary(for: desc.id)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
 
                     if resolved.isAvailable {
                         Button {
                             appState.revealRuntimeInFinder(resolved)
                         } label: {
-                            Label(appState.t("在 Finder 显示", "Reveal in Finder"), systemImage: "folder")
+                            Image(systemName: "folder")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                    }
+                        .help(appState.t("在 Finder 显示", "Reveal in Finder"))
 
-                    if resolved.isManagedByHakuPlay {
-                        Button(role: .destructive) {
-                            onRequestUninstall()
+                        if resolved.isManagedByHakuPlay {
+                            Button(role: .destructive) {
+                                onRequestUninstall()
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .tint(.red)
+                            .help(appState.t("卸载并释放磁盘空间", "Uninstall & reclaim disk space"))
+                        }
+
+                        Menu {
+                            if canAutoInstall {
+                                Button {
+                                    appState.installRuntime(desc.id)
+                                } label: {
+                                    Label(appState.t("重装最新版", "Reinstall Latest"), systemImage: "arrow.clockwise")
+                                }
+                            }
+                            Button {
+                                appState.locateRuntimeBinary(for: desc.id)
+                            } label: {
+                                Label(appState.t("手动定位 .app / 程序...", "Locate .app / Binary..."), systemImage: "magnifyingglass")
+                            }
+                            if resolved.sourceDescription == "Custom Path" {
+                                Button(appState.t("清除自定义路径", "Clear Custom Path")) {
+                                    appState.clearRuntimeBinary(for: desc.id)
+                                }
+                            }
+                            if let releaseURL = URL(string: desc.releasesURL), !desc.releasesURL.isEmpty {
+                                Divider()
+                                Link(destination: releaseURL) {
+                                    Label(appState.t("官方发布页 ↗", "Official Releases ↗"), systemImage: "safari")
+                                }
+                            }
                         } label: {
-                            Label(appState.t("卸载", "Uninstall"), systemImage: "trash")
+                            Image(systemName: "ellipsis")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 4)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .tint(.red)
-                    }
-
-                    if resolved.sourceDescription == "Custom Path" {
-                        Button(appState.t("清除自定义路径", "Clear Custom Path")) {
-                            appState.clearRuntimeBinary(for: desc.id)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .help(appState.t("重装、手动定位或打开发布页", "Reinstall, locate binary, or open releases"))
                     }
 
                     Spacer()
 
-                    if let releaseURL = URL(string: desc.releasesURL), !desc.releasesURL.isEmpty {
+                    if !resolved.isAvailable, let releaseURL = URL(string: desc.releasesURL), !desc.releasesURL.isEmpty {
                         Link(appState.t("官方发布页 ↗", "Official Releases ↗"), destination: releaseURL)
                             .font(.caption)
                     }
@@ -611,29 +643,49 @@ private struct MicroWineContainerCard: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .tint(.red)
-                } else {
+                } else if !wineStatus.dxmtInstalled {
                     Button {
                         appState.installDXMT()
                     } label: {
-                        Label(
-                            wineStatus.dxmtInstalled ? appState.t("重装 DXMT", "Reinstall DXMT") : appState.t("安装 DXMT", "Install DXMT"),
-                            systemImage: "arrow.down.circle.fill"
-                        )
+                        Label(appState.t("安装 DXMT", "Install DXMT"), systemImage: "arrow.down.circle.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-
-                    if wineStatus.dxmtInstalled {
-                        Button(role: .destructive) {
-                            Task { await appState.uninstallDXMT(moveToTrash: true) }
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(.red)
-                        .help(appState.t("移除托管的 DXMT 组件", "Remove managed DXMT package"))
+                } else {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle.fill")
+                        Text(appState.t("已安装", "Installed"))
                     }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.green.opacity(0.14), in: Capsule())
+
+                    Button(role: .destructive) {
+                        Task { await appState.uninstallDXMT(moveToTrash: true) }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.red)
+                    .help(appState.t("移除托管的 DXMT 组件", "Remove managed DXMT package"))
+
+                    Menu {
+                        Button {
+                            appState.installDXMT()
+                        } label: {
+                            Label(appState.t("重装 DXMT", "Reinstall DXMT"), systemImage: "arrow.clockwise")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 4)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help(appState.t("重装或维护 DXMT", "Reinstall or maintain DXMT"))
                 }
             }
 

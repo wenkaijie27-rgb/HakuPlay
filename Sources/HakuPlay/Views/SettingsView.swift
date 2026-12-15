@@ -83,23 +83,24 @@ struct SettingsView: View {
                         generalSettingsContent
                     }
                     .frame(maxWidth: 860, alignment: .leading)
-                    .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
             case .popoverStudio:
-                popoverStudioContent
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                ScrollView {
+                    popoverStudioContent
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 20)
             case .gameplayBoost:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         gameplayBoostContent
                     }
                     .frame(maxWidth: 860, alignment: .leading)
-                    .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
             }
         }
         .onAppear {
@@ -282,7 +283,7 @@ struct SettingsView: View {
                             Label(t("导出设置备份...", "Export Settings Backup..."), systemImage: "square.and.arrow.up")
                                 .font(.caption.weight(.medium))
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .controlSize(.small)
 
                         Button {
@@ -305,12 +306,125 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Tab 2: Same-Source WYSIWYG Menu Bar Popover Studio
+    // MARK: - Tab 2: Appearance, Hover Effects & WYSIWYG Menu Bar Popover Studio
 
     private var popoverStudioContent: some View {
         @Bindable var settings = appState.settings
 
         return VStack(alignment: .leading, spacing: 12) {
+            settingsCard(title: t("外观主题与按钮交互动效", "Theme Appearance & Button Hover Effects"), symbol: "paintpalette.fill") {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(t("外观模式", "Appearance Mode"))
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { appState.settings.appAppearanceMode },
+                            set: { newMode in
+                                appState.settings.appAppearanceMode = newMode
+                                appState.applyAppearanceAndHoverStyle()
+                            }
+                        )) {
+                            ForEach(AppAppearanceMode.allCases) { mode in
+                                Label(mode.localizedTitle(lang), systemImage: mode.systemImage).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 290)
+                    }
+
+                    Divider().opacity(0.25)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(t("按钮悬停动效", "Button Hover Style"))
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: { appState.settings.buttonHoverStyle },
+                                set: { newStyle in
+                                    appState.settings.buttonHoverStyle = newStyle
+                                    appState.applyAppearanceAndHoverStyle()
+                                }
+                            )) {
+                                ForEach(ButtonHoverStyle.allCases) { style in
+                                    Text(style.localizedTitle(lang)).tag(style)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 340)
+                        }
+
+                        Text("\(appState.settings.buttonHoverStyle.localizedDescription(lang)) · \(t("仅应用于独立动作按钮磁贴，多按钮游戏卡片与列表保持沉稳静止。", "Applied only to single-action button tiles; multi-control cards and game lists stay steady."))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 12) {
+                            AppleTVParallaxButton(
+                                id: "settings-preview-accent",
+                                store: appState.appearancePreviewParallax,
+                                maxTiltDegrees: 6.5,
+                                maxOffset: 5.5,
+                                cornerRadius: 14,
+                                accentGlow: .accentColor,
+                                action: {}
+                            ) { parallax, hovered in
+                                HStack(spacing: 8) {
+                                    Image(systemName: "gamecontroller.fill")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .offset(x: parallax.width * 0.7, y: parallax.height * 0.7)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(t("主强调磁贴预览", "Accent Tile Preview"))
+                                            .font(.caption.weight(.bold))
+                                        Text(hovered ? t("悬停触发中 · 移开立即复位", "Hovered · Instant Reset on Exit") : t("快速滑过测试 3D 视差质感", "Sweep cursor across to test parallax"))
+                                            .font(.caption2)
+                                            .opacity(0.85)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Color.accentColor.opacity(hovered ? 0.96 : 0.86), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                            .frame(height: 54)
+
+                            AppleTVParallaxButton(
+                                id: "settings-preview-glass",
+                                store: appState.appearancePreviewParallax,
+                                maxTiltDegrees: 6.5,
+                                maxOffset: 5.5,
+                                cornerRadius: 14,
+                                accentGlow: .cyan,
+                                action: {}
+                            ) { parallax, hovered in
+                                HStack(spacing: 8) {
+                                    Image(systemName: "text.viewfinder")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                        .offset(x: parallax.width * 0.7, y: parallax.height * 0.7)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(t("快捷按钮磁贴预览", "Action Tile Preview"))
+                                            .font(.caption.weight(.semibold))
+                                        Text(hovered ? t("当前：\(appState.settings.buttonHoverStyle.localizedTitle(lang))", "Active: \(appState.settings.buttonHoverStyle.localizedTitle(lang))") : t("双按钮交替划过绝不卡滞", "Zero stuck hover between action tiles"))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Color.primary.opacity(hovered ? 0.10 : 0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                            .frame(height: 54)
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+            }
+
             // Top Presets & Dimensions Card
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -381,7 +495,9 @@ struct SettingsView: View {
                 GeometryReader { stageGeo in
                     ScrollView(.vertical, showsIndicators: true) {
                         VStack(spacing: 10) {
-                            Text(t("拖拽卡片换位或拖出移除 · 拖拽卡片右下角弧柄调跨度 · 拖拽外框蓝条改弹窗列数 (3–6 列)", "Drag tiles to reorder/remove · Drag tile corner arc to resize span · Drag outer handles to resize popover (3–6 cols)"))
+                            simulatedMenuBarStrip
+
+                            Text(t("拖拽组件到上方菜单栏可常驻状态栏 · 弹窗内拖拽卡片换位或角弧改跨度 · 外框蓝条改列数", "Drag pinnable widgets to the Menu Bar above · Drag tiles to reorder · Corner arc resizes span"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -413,10 +529,10 @@ struct SettingsView: View {
                     }
                     .clipped()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 500)
                 .background(
                     LinearGradient(
-                        colors: [Color.black.opacity(0.20), Color.accentColor.opacity(0.05)],
+                        colors: [Color.primary.opacity(0.05), Color.accentColor.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -441,10 +557,12 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 2)
                     }
+                    .macOSInnerTextScrollGutter(trailing: 10, indicatorTrailing: 2)
                 }
                 .frame(width: 272)
+                .frame(minHeight: 500, alignment: .topLeading)
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 500)
         }
         .coordinateSpace(name: PopoverStudioCoordinateSpace.name)
         .overlay {
@@ -493,6 +611,29 @@ struct SettingsView: View {
 
             Spacer(minLength: 4)
 
+            if let pinID = widget.menuBarPinID {
+                let isPinned = appState.settings.isPinnedToMenuBar(pinID)
+                Button {
+                    appState.settings.toggleMenuBarPin(pinID)
+                    appState.notifyMenuBarPinsChanged()
+                    noticeModel.flashNotice(
+                        isPinned
+                            ? t("已取消固定「\(pinID.localizedTitle(lang))」", "Unpinned \(pinID.localizedTitle(lang))")
+                            : t("已固定「\(pinID.localizedTitle(lang))」到顶部菜单栏 ✓", "Pinned \(pinID.localizedTitle(lang)) to Menu Bar ✓")
+                    )
+                } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(isPinned ? Color.orange : Color.secondary)
+                        .frame(width: 22, height: 22)
+                        .background(isPinned ? Color.orange.opacity(0.14) : Color.primary.opacity(0.05), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(isPinned
+                    ? t("从顶部菜单栏取消固定", "Unpin from macOS Menu Bar")
+                    : t("固定到顶部 macOS 菜单栏（Control Center 风格）", "Pin directly to macOS Menu Bar"))
+            }
+
             Button {
                 toggleWidget(widget)
             } label: {
@@ -519,7 +660,8 @@ struct SettingsView: View {
                             widget: widget,
                             origin: .library,
                             location: val.location,
-                            currentWidgets: appState.settings.popoverWidgets
+                            currentWidgets: appState.settings.popoverWidgets,
+                            currentPinnedItems: appState.settings.pinnedMenuBarItems
                         )
                     } else {
                         studio.updateDrag(location: val.location)
@@ -528,10 +670,170 @@ struct SettingsView: View {
                 .onEnded { _ in
                     let studio = appState.popoverStudio
                     guard studio.activeDragWidget != nil else { return }
-                    let committed = studio.endDrag()
-                    appState.settings.popoverWidgets = committed
-                    appState.syncPopoverStudioFromSettings(force: true)
-                    appState.notifyPopoverLayoutChanged()
+                    let result = studio.endDragReturningPinCommit()
+                    if let pinnedItems = result.pinnedItems, let targetPin = result.pinnedTarget {
+                        appState.settings.pinnedMenuBarItems = pinnedItems
+                        appState.notifyMenuBarPinsChanged()
+                        noticeModel.flashNotice(t("已固定「\(targetPin.localizedTitle(lang))」到顶部菜单栏 ✓", "Pinned \(targetPin.localizedTitle(lang)) to Menu Bar ✓"))
+                    } else {
+                        appState.settings.popoverWidgets = result.widgets
+                        appState.syncPopoverStudioFromSettings(force: true)
+                        appState.notifyPopoverLayoutChanged()
+                    }
+                }
+        )
+    }
+
+    private var simulatedMenuBarStrip: some View {
+        let studio = appState.popoverStudio
+        let displayedPins = (studio.activeDragPinID != nil || studio.isPointerInMenuBarStrip)
+            ? studio.livePinnedItems
+            : appState.settings.pinnedMenuBarItems
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: "apple.logo")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(t("macOS 菜单栏预览", "macOS Menu Bar Preview"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                if displayedPins.isEmpty {
+                    Text(t("拖入指标 / 按钮，或点击右侧图钉 📌", "Drag metrics/actions here or click 📌 on right"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(studio.isPointerInMenuBarStrip ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                        .lineLimit(1)
+                } else {
+                    HStack(spacing: 4) {
+                        ForEach(displayedPins) { pin in
+                            simulatedMenuBarPinChip(pin)
+                        }
+                    }
+                }
+
+                HStack(spacing: 4) {
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.accentColor)
+                    Text("12:00")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.leading, 4)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        studio.isPointerInMenuBarStrip ? Color.accentColor : Color.primary.opacity(0.14),
+                        style: studio.isPointerInMenuBarStrip ? StrokeStyle(lineWidth: 1.8, dash: [5, 3]) : StrokeStyle(lineWidth: 0.8)
+                    )
+            }
+            .background {
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .named(PopoverStudioCoordinateSpace.name))
+                    let _ = studio.menuBarDropFrame = frame
+                    Color.clear
+                }
+            }
+
+            HStack(spacing: 8) {
+                Toggle(
+                    t("仅在游戏运行时在菜单栏显示性能指标", "Only show telemetry in Menu Bar while gaming"),
+                    isOn: Binding(
+                        get: { appState.settings.showTelemetryInMenuBarOnlyWhenGaming },
+                        set: { newVal in
+                            appState.settings.showTelemetryInMenuBarOnlyWhenGaming = newVal
+                            appState.notifyMenuBarPinsChanged()
+                        }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(.caption2)
+
+                Spacer(minLength: 4)
+
+                if !appState.settings.pinnedMenuBarItems.isEmpty {
+                    Button(t("清空固定", "Clear Pins")) {
+                        appState.settings.pinnedMenuBarItems = []
+                        appState.notifyMenuBarPinsChanged()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private func simulatedMenuBarPinChip(_ pin: HakuMenuBarPinID) -> some View {
+        let studio = appState.popoverStudio
+        let isDraggingThis = studio.activeDragPinID == pin
+        return HStack(spacing: 4) {
+            Image(systemName: pin.systemImage)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(pin.isTelemetryMetric ? Color.green : Color.accentColor)
+            Text(pin.sampleMenuBarText(lang))
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .lineLimit(1)
+            Button {
+                appState.settings.unpinFromMenuBar(pin)
+                appState.notifyMenuBarPinsChanged()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(t("从菜单栏移除", "Unpin"))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(
+            isDraggingThis
+                ? Color.accentColor.opacity(0.22)
+                : Color.primary.opacity(0.08),
+            in: Capsule()
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(isDraggingThis ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: 0.7)
+        )
+        .opacity(isDraggingThis ? 0.55 : 1.0)
+        .background {
+            GeometryReader { geo in
+                let _ = studio.setPinSlotFrame(geo.frame(in: .named(PopoverStudioCoordinateSpace.name)), for: pin)
+                Color.clear
+            }
+        }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 3, coordinateSpace: .named(PopoverStudioCoordinateSpace.name))
+                .onChanged { val in
+                    if studio.activeDragPinID == nil {
+                        studio.beginPinDrag(
+                            pin: pin,
+                            location: val.location,
+                            currentPinnedItems: appState.settings.pinnedMenuBarItems
+                        )
+                    } else {
+                        studio.updatePinDrag(location: val.location)
+                    }
+                }
+                .onEnded { _ in
+                    guard studio.activeDragPinID != nil else { return }
+                    let committed = studio.endPinDrag()
+                    appState.settings.pinnedMenuBarItems = committed
+                    appState.notifyMenuBarPinsChanged()
                 }
         )
     }
@@ -641,12 +943,18 @@ struct SettingsView: View {
                             .foregroundStyle(cap.supportsMetalFXSpatial ? .green : .blue)
                         Spacer()
                         Button {
-                            appState.openHDUpscaler()
+                            appState.toggleHDUpscaler()
                         } label: {
-                            Label(t("打开超清放大视口...", "Open HD Upscale Viewport..."), systemImage: "sparkles.tv")
-                                .font(.caption.weight(.semibold))
+                            Label(
+                                appState.isUpscalerVisible
+                                    ? t("关闭超清放大视口", "Close HD Upscale Viewport")
+                                    : t("打开超清放大视口...", "Open HD Upscale Viewport..."),
+                                systemImage: appState.isUpscalerVisible ? "checkmark.circle.fill" : "sparkles.tv"
+                            )
+                            .font(.caption.weight(.semibold))
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
+                        .tint(appState.isUpscalerVisible ? .accentColor : .primary)
                         .controlSize(.small)
                     }
 
