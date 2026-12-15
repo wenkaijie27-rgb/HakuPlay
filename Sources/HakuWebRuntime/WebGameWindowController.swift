@@ -6,43 +6,85 @@ import WebKit
 @MainActor
 @Observable
 public final class WebHUDState {
-    public var speedMultiplier: Int = 1
+    public var speedMultiplier: Double = 1.0
+    public var volume: Double = 1.0
+    public var isMuted: Bool = false
+    public var hdUpscalingEnabled: Bool = true
+    public var upscaleStyle: HDUpscaleStyle = .auto
     public var translationEnabled: Bool = false
     public var mtoolLoadedCount: Int = 0
     public var mtoolPendingCount: Int = 0
     public var goldDisplay: String = "—"
+    public var partyHPDisplay: String = "—"
+    public var noClipEnabled: Bool = false
     public var trainerSupported: Bool = false
     public var statusNote: String = ""
+    public var showSpeedPopover: Bool = false
+    public var showVolumePopover: Bool = false
+    public var showSnapshotsPopover: Bool = false
     public var showTrainerPopover: Bool = false
     public var customGoldText: String = "99999"
     public var variableIDText: String = "1"
     public var variableValueText: String = "0"
     public var switchIDText: String = "1"
     public var switchState: Bool = false
+    public var snapshots: [SaveSnapshot] = []
+    public var newSnapshotLabel: String = ""
+    public var language: AppLanguage = .system
 }
 
 @MainActor
 public final class WebGameWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let game: GameEntry
+    private let saveDirectoryURL: URL
+    private let snapshotManager = SaveSnapshotManager()
     private let schemeHandler: GameSchemeHandler
     private let webView: WKWebView
     private let hudState = WebHUDState()
     private let mtoolDictionary: MToolDictionary
+    private let autoSnapshotBeforeTrainer: Bool
+    private var didAutoSnapshotThisSession = false
     private let onOpenOCROverlay: (NSWindow?) -> Void
+    private let onOpenHDUpscaler: ((String, pid_t, GameEngine) -> Void)?
+    private let onAudioSpeedChanged: ((Double, Double, Bool) -> Void)?
     private let onWindowClosed: (TimeInterval) -> Void
     private let startedAt = Date()
+
+    public var currentSpeed: Double { hudState.speedMultiplier }
+    public var currentVolume: Double { hudState.volume }
+    public var currentMuted: Bool { hudState.isMuted }
 
     public init(
         game: GameEntry,
         saveDirectoryURL: URL,
         mtoolDictionary: MToolDictionary,
+        initialSpeed: Double = 1.0,
+        initialVolume: Double = 1.0,
+        initialMuted: Bool = false,
+        initialHDUpscalingEnabled: Bool = true,
+        initialUpscaleStyle: HDUpscaleStyle = .auto,
+        language: AppLanguage = .system,
+        autoSnapshotBeforeTrainer: Bool = true,
         onOpenOCROverlay: @escaping (NSWindow?) -> Void,
+        onOpenHDUpscaler: ((String, pid_t, GameEngine) -> Void)? = nil,
+        onAudioSpeedChanged: ((Double, Double, Bool) -> Void)? = nil,
         onWindowClosed: @escaping (TimeInterval) -> Void
     ) {
         self.game = game
+        self.saveDirectoryURL = saveDirectoryURL
         self.mtoolDictionary = mtoolDictionary
+        self.autoSnapshotBeforeTrainer = autoSnapshotBeforeTrainer
         self.onOpenOCROverlay = onOpenOCROverlay
+        self.onOpenHDUpscaler = onOpenHDUpscaler
+        self.onAudioSpeedChanged = onAudioSpeedChanged
         self.onWindowClosed = onWindowClosed
+
+        self.hudState.speedMultiplier = min(5.0, max(0.5, initialSpeed))
+        self.hudState.volume = min(1.0, max(0.0, initialVolume))
+        self.hudState.isMuted = initialMuted
+        self.hudState.hdUpscalingEnabled = initialHDUpscalingEnabled
+        self.hudState.upscaleStyle = initialUpscaleStyle
+        self.hudState.language = language
 
         self.schemeHandler = GameSchemeHandler(
             gameRootURL: game.rootURL,
@@ -58,7 +100,17 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
 
         let userContent = WKUserContentController()
         let shimScript = WKUserScript(
-            source: NodeShimScript.buildDocumentStartScript(initialTranslationEnabled: false),
+            source: NodeShimScript.buildDocumentStartScript(
+                initialTranslationEnabled: false,
+                initialSpeed: self.hudState.speedMultiplier,
+                initialVolume: self.hudState.volume,
+                initialMuted: self.hudState.isMuted,
+                initialUpscaleFilter: UpscalePlanner.webFilterToken(
+                    enabled: self.hudState.hdUpscalingEnabled,
+                    style: self.hudState.upscaleStyle,
+                    engine: game.engine
+                )
+            ),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         )
@@ -70,7 +122,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         self.webView = webView
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1040, height: 700),
+            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 700),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -82,13 +134,17 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         super.init(window: window)
         window.delegate = self
         webView.navigationDelegate = self
+        reloadSnapshots()
 
         let rootView = WebRuntimeContainerView(
             title: game.title,
             webView: webView,
             hudState: hudState,
             onSpeedChange: { [weak self] mult in
-                self?.setSpeed(mult)
+                self?.applySpeed(mult)
+            },
+            onAudioChange: { [weak self] vol, muted in
+                self?.applyAudio(volume: vol, muted: muted)
             },
             onToggleTranslation: { [weak self] enabled in
                 self?.setTranslationEnabled(enabled)
@@ -105,6 +161,25 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             onSetSwitch: { [weak self] id, val in
                 self?.setSwitch(id: id, value: val)
             },
+            onHealParty: { [weak self] in
+                self?.healParty()
+            },
+            onSetNoClip: { [weak self] enabled in
+                self?.setNoClip(enabled)
+            },
+            onCreateSnapshot: { [weak self] label in
+                self?.createSnapshot(label: label)
+            },
+            onRestoreSnapshot: { [weak self] snap in
+                self?.restoreSnapshot(snap)
+            },
+            onDeleteSnapshot: { [weak self] snap in
+                self?.deleteSnapshot(snap)
+            },
+            onRevealSaves: { [weak self] in
+                guard let self else { return }
+                NSWorkspace.shared.activateFileViewerSelecting([self.saveDirectoryURL])
+            },
             onLoadMToolDict: { [weak self] in
                 self?.pickMToolDictionary()
             },
@@ -116,6 +191,13 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             },
             onToggleOCR: { [weak self] in
                 self?.onOpenOCROverlay(self?.window)
+            },
+            onHDUpscalingChange: { [weak self] enabled, style in
+                self?.applyHDUpscaling(enabled: enabled, style: style)
+            },
+            onOpenHDUpscaler: { [weak self] in
+                guard let self else { return }
+                self.onOpenHDUpscaler?(self.game.title, ProcessInfo.processInfo.processIdentifier, self.game.engine)
             }
         )
         window.contentView = NSHostingView(rootView: rootView)
@@ -126,17 +208,55 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         }
     }
 
+    public func updateLanguage(_ lang: AppLanguage) {
+        hudState.language = lang
+        if hudState.mtoolLoadedCount > 0 {
+            hudState.statusNote = L10n.t("MTool 词典: \(hudState.mtoolLoadedCount) 条", "MTool: \(hudState.mtoolLoadedCount) entries", lang)
+        }
+    }
+
+    public func applySpeed(_ multiplier: Double) {
+        let clamped = (min(5.0, max(0.5, multiplier)) * 10.0).rounded() / 10.0
+        hudState.speedMultiplier = clamped
+        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setSpeed(\(clamped));")
+        onAudioSpeedChanged?(hudState.speedMultiplier, hudState.volume, hudState.isMuted)
+    }
+
+    public func applyAudio(volume: Double, muted: Bool) {
+        let clampedVol = min(1.0, max(0.0, volume))
+        hudState.volume = clampedVol
+        hudState.isMuted = muted
+        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setAudio(\(clampedVol), \(muted ? "true" : "false"));")
+        onAudioSpeedChanged?(hudState.speedMultiplier, hudState.volume, hudState.isMuted)
+    }
+
+    public func applyHDUpscaling(enabled: Bool, style: HDUpscaleStyle) {
+        hudState.hdUpscalingEnabled = enabled
+        hudState.upscaleStyle = style
+        let token = UpscalePlanner.webFilterToken(enabled: enabled, style: style, engine: game.engine)
+        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setUpscaleFilter('\(token)');")
+    }
+
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         syncRuntimeStateToWebView()
     }
 
     private func syncRuntimeStateToWebView() {
         let speed = hudState.speedMultiplier
+        let vol = hudState.volume
+        let muted = hudState.isMuted
         let translate = hudState.translationEnabled
+        let filter = UpscalePlanner.webFilterToken(
+            enabled: hudState.hdUpscalingEnabled,
+            style: hudState.upscaleStyle,
+            engine: game.engine
+        )
         webView.evaluateJavaScript("""
         if (window.__HAKU__) {
             window.__HAKU__.setSpeed(\(speed));
+            window.__HAKU__.setAudio(\(vol), \(muted ? "true" : "false"));
             window.__HAKU__.setTranslationEnabled(\(translate ? "true" : "false"));
+            window.__HAKU__.setUpscaleFilter("\(filter)");
         }
         """) { [weak self] _, _ in
             Task { @MainActor in
@@ -182,17 +302,12 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
                 await schemeHandler.refreshSyncTranslationCache()
                 let count = await mtoolDictionary.count
                 hudState.mtoolLoadedCount = count
-                hudState.statusNote = "MTool: \(count) entries"
+                hudState.statusNote = L10n.t("MTool 词典: \(count) 条", "MTool: \(count) entries", hudState.language)
                 break
             } catch {
-                hudState.statusNote = "MTool load error: \(error.localizedDescription)"
+                hudState.statusNote = L10n.t("MTool 加载失败: \(error.localizedDescription)", "MTool load error: \(error.localizedDescription)", hudState.language)
             }
         }
-    }
-
-    private func setSpeed(_ multiplier: Int) {
-        hudState.speedMultiplier = multiplier
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setSpeed(\(multiplier));")
     }
 
     private func setTranslationEnabled(_ enabled: Bool) {
@@ -201,6 +316,46 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         Task {
             hudState.mtoolPendingCount = await mtoolDictionary.untranslatedCount
         }
+    }
+
+    private func createPreTrainerBackupIfNeeded() {
+        guard autoSnapshotBeforeTrainer, !didAutoSnapshotThisSession else { return }
+        didAutoSnapshotThisSession = true
+        _ = try? snapshotManager.createSnapshot(in: saveDirectoryURL, label: "Pre-Trainer Auto Backup", allowEmpty: false)
+        reloadSnapshots()
+    }
+
+    private func reloadSnapshots() {
+        hudState.snapshots = snapshotManager.listSnapshots(in: saveDirectoryURL)
+    }
+
+    private func createSnapshot(label: String) {
+        let fallbackLabel = L10n.t("手动存档快照", "Manual Snapshot", hudState.language)
+        let effective = label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallbackLabel : label
+        do {
+            _ = try snapshotManager.createSnapshot(in: saveDirectoryURL, label: effective, allowEmpty: true)
+            hudState.newSnapshotLabel = ""
+            reloadSnapshots()
+            hudState.statusNote = L10n.t("已创建存档快照", "Snapshot created", hudState.language)
+        } catch {
+            hudState.statusNote = error.localizedDescription
+        }
+    }
+
+    private func restoreSnapshot(_ snapshot: SaveSnapshot) {
+        do {
+            try snapshotManager.restoreSnapshot(snapshot, into: saveDirectoryURL)
+            reloadSnapshots()
+            let name = snapshot.localizedLabel(hudState.language)
+            hudState.statusNote = L10n.t("已还原快照「\(name)」", "Restored \"\(name)\"", hudState.language)
+        } catch {
+            hudState.statusNote = error.localizedDescription
+        }
+    }
+
+    private func deleteSnapshot(_ snapshot: SaveSnapshot) {
+        try? snapshotManager.deleteSnapshot(snapshot, in: saveDirectoryURL)
+        reloadSnapshots()
     }
 
     private func refreshTrainer() {
@@ -212,16 +367,21 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             let gold = (dict["gold"] as? NSNumber)?.intValue ?? 0
             let varVal = (dict["varValue"] as? NSNumber)?.doubleValue ?? 0
             let switchVal = (dict["switchValue"] as? Bool) ?? false
+            let noClip = (dict["noClip"] as? Bool) ?? false
+            let hpText = (dict["partyHP"] as? String) ?? "—"
             Task { @MainActor in
                 self.hudState.trainerSupported = supported
                 self.hudState.goldDisplay = supported ? "\(gold) G" : "N/A"
                 self.hudState.variableValueText = varVal.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(varVal))" : "\(varVal)"
                 self.hudState.switchState = switchVal
+                self.hudState.noClipEnabled = noClip
+                self.hudState.partyHPDisplay = hpText
             }
         }
     }
 
     private func setGold(_ amount: Int) {
+        createPreTrainerBackupIfNeeded()
         webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setGold(\(amount));") { [weak self] _, _ in
             Task { @MainActor in
                 self?.refreshTrainer()
@@ -230,6 +390,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func setVariable(id: Int, value: Double) {
+        createPreTrainerBackupIfNeeded()
         webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setVariable(\(id), \(value));") { [weak self] _, _ in
             Task { @MainActor in
                 self?.refreshTrainer()
@@ -238,7 +399,26 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func setSwitch(id: Int, value: Bool) {
+        createPreTrainerBackupIfNeeded()
         webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setSwitch(\(id), \(value ? "true" : "false"));") { [weak self] _, _ in
+            Task { @MainActor in
+                self?.refreshTrainer()
+            }
+        }
+    }
+
+    private func healParty() {
+        createPreTrainerBackupIfNeeded()
+        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.healParty();") { [weak self] _, _ in
+            Task { @MainActor in
+                self?.refreshTrainer()
+            }
+        }
+    }
+
+    private func setNoClip(_ enabled: Bool) {
+        createPreTrainerBackupIfNeeded()
+        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setNoClip(\(enabled ? "true" : "false"));") { [weak self] _, _ in
             Task { @MainActor in
                 self?.refreshTrainer()
             }
@@ -261,10 +441,10 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
                     await self.schemeHandler.refreshSyncTranslationCache()
                     let count = await self.mtoolDictionary.count
                     self.hudState.mtoolLoadedCount = count
-                    self.hudState.statusNote = "Loaded \(count) entries"
+                    self.hudState.statusNote = L10n.t("已加载 \(count) 条词典", "Loaded \(count) entries", self.hudState.language)
                     self.setTranslationEnabled(true)
                 } catch {
-                    self.hudState.statusNote = "Failed: \(error.localizedDescription)"
+                    self.hudState.statusNote = L10n.t("加载失败: \(error.localizedDescription)", "Failed: \(error.localizedDescription)", self.hudState.language)
                 }
             }
         }
@@ -284,9 +464,9 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
                     try await self.mtoolDictionary.save(to: url, includePendingUntranslated: true)
                     let pending = await self.mtoolDictionary.untranslatedCount
                     self.hudState.mtoolPendingCount = pending
-                    self.hudState.statusNote = "Exported \(url.lastPathComponent)"
+                    self.hudState.statusNote = L10n.t("已导出 \(url.lastPathComponent)", "Exported \(url.lastPathComponent)", self.hudState.language)
                 } catch {
-                    self.hudState.statusNote = "Export error: \(error.localizedDescription)"
+                    self.hudState.statusNote = L10n.t("导出失败: \(error.localizedDescription)", "Export error: \(error.localizedDescription)", self.hudState.language)
                 }
             }
         }
@@ -297,35 +477,74 @@ private struct WebRuntimeContainerView: View {
     let title: String
     let webView: WKWebView
     @Bindable var hudState: WebHUDState
-    let onSpeedChange: (Int) -> Void
+    let onSpeedChange: (Double) -> Void
+    let onAudioChange: (Double, Bool) -> Void
     let onToggleTranslation: (Bool) -> Void
     let onRefreshTrainer: () -> Void
     let onSetGold: (Int) -> Void
     let onSetVariable: (Int, Double) -> Void
     let onSetSwitch: (Int, Bool) -> Void
+    let onHealParty: () -> Void
+    let onSetNoClip: (Bool) -> Void
+    let onCreateSnapshot: (String) -> Void
+    let onRestoreSnapshot: (SaveSnapshot) -> Void
+    let onDeleteSnapshot: (SaveSnapshot) -> Void
+    let onRevealSaves: () -> Void
     let onLoadMToolDict: () -> Void
     let onExportMissingKeys: () -> Void
     let onReload: () -> Void
     let onToggleOCR: () -> Void
+    let onHDUpscalingChange: (Bool, HDUpscaleStyle) -> Void
+    let onOpenHDUpscaler: () -> Void
+
+    private var lang: AppLanguage { hudState.language }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
+
+    private var speedText: String {
+        if abs(hudState.speedMultiplier - hudState.speedMultiplier.rounded()) < 0.05 {
+            return "\(Int(hudState.speedMultiplier.rounded()))x"
+        }
+        return String(format: "%.1fx", hudState.speedMultiplier)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text(title)
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
-                    .padding(.trailing, 4)
+                    .padding(.trailing, 2)
 
-                Menu {
-                    ForEach([1, 2, 3, 5], id: \.self) { mult in
-                        Button("\(mult)x Speed") { onSpeedChange(mult) }
-                    }
+                // Fractional Speed Control Popover
+                Button {
+                    hudState.showSpeedPopover.toggle()
                 } label: {
-                    Label("\(hudState.speedMultiplier)x", systemImage: "gauge.with.needle")
+                    Label(speedText, systemImage: "gauge.with.needle")
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .tint(hudState.speedMultiplier != 1.0 ? Color.accentColor : .primary)
+                .popover(isPresented: $hudState.showSpeedPopover) {
+                    SpeedControlPopoverView(hudState: hudState, onSpeedChange: onSpeedChange)
+                }
+
+                // Volume / Mute Control Popover
+                Button {
+                    hudState.showVolumePopover.toggle()
+                } label: {
+                    Label(
+                        hudState.isMuted ? t("静音", "Muted") : "\(Int((hudState.volume * 100).rounded()))%",
+                        systemImage: hudState.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(hudState.isMuted ? .red : .primary)
+                .popover(isPresented: $hudState.showVolumePopover) {
+                    AudioControlPopoverView(hudState: hudState, onAudioChange: onAudioChange)
+                }
 
                 Toggle(isOn: Binding(
                     get: { hudState.translationEnabled },
@@ -341,10 +560,10 @@ private struct WebRuntimeContainerView: View {
                 .controlSize(.mini)
 
                 Menu {
-                    Button("Load ManualTransFile.json...") { onLoadMToolDict() }
-                    Button("Export Missing Keys JSON...") { onExportMissingKeys() }
+                    Button(t("加载 ManualTransFile.json...", "Load ManualTransFile.json...")) { onLoadMToolDict() }
+                    Button(t("导出未翻译词条 JSON...", "Export Missing Keys JSON...")) { onExportMissingKeys() }
                 } label: {
-                    Label("Dict", systemImage: "doc.text")
+                    Label(t("词典", "Dict"), systemImage: "doc.text")
                         .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.bordered)
@@ -354,7 +573,7 @@ private struct WebRuntimeContainerView: View {
                     onRefreshTrainer()
                     hudState.showTrainerPopover.toggle()
                 } label: {
-                    Label("Trainer", systemImage: "slider.horizontal.3")
+                    Label(t("修改器", "Trainer"), systemImage: "slider.horizontal.3")
                         .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.bordered)
@@ -365,11 +584,66 @@ private struct WebRuntimeContainerView: View {
                         onRefresh: onRefreshTrainer,
                         onSetGold: onSetGold,
                         onSetVariable: onSetVariable,
-                        onSetSwitch: onSetSwitch
+                        onSetSwitch: onSetSwitch,
+                        onHealParty: onHealParty,
+                        onSetNoClip: onSetNoClip
                     )
                 }
 
-                Spacer(minLength: 6)
+                Button {
+                    hudState.showSnapshotsPopover.toggle()
+                } label: {
+                    Label(t("快照", "Snapshots"), systemImage: "clock.arrow.circlepath")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .popover(isPresented: $hudState.showSnapshotsPopover) {
+                    SaveSnapshotsPopoverView(
+                        hudState: hudState,
+                        onCreate: onCreateSnapshot,
+                        onRestore: onRestoreSnapshot,
+                        onDelete: onDeleteSnapshot,
+                        onRevealFolder: onRevealSaves
+                    )
+                }
+
+                Menu {
+                    Toggle(t("开启画质超清增强", "Enable HD Upscaling"), isOn: Binding(
+                        get: { hudState.hdUpscalingEnabled },
+                        set: { onHDUpscalingChange($0, hudState.upscaleStyle) }
+                    ))
+
+                    Divider()
+
+                    Picker(t("画面风格", "Visual Style"), selection: Binding(
+                        get: { hudState.upscaleStyle },
+                        set: { onHDUpscalingChange(true, $0) }
+                    )) {
+                        ForEach(HDUpscaleStyle.allCases) { style in
+                            Text(style.localizedTitle(lang)).tag(style)
+                        }
+                    }
+
+                    Divider()
+
+                    Button {
+                        onOpenHDUpscaler()
+                    } label: {
+                        Label(t("打开独立超清放大视口 (⌥⌘U)...", "Open HD Upscale Viewport (⌥⌘U)..."), systemImage: "sparkles.tv")
+                    }
+                } label: {
+                    Label(
+                        hudState.hdUpscalingEnabled ? hudState.upscaleStyle.shortBadge(lang) : t("超清", "HD"),
+                        systemImage: "sparkles.tv"
+                    )
+                    .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(hudState.hdUpscalingEnabled ? Color.accentColor : .primary)
+
+                Spacer(minLength: 4)
 
                 if !hudState.statusNote.isEmpty {
                     Text(hudState.statusNote)
@@ -394,7 +668,7 @@ private struct WebRuntimeContainerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Reload game")
+                .help(t("重新加载游戏", "Reload game"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -409,18 +683,213 @@ private struct WebRuntimeContainerView: View {
     }
 }
 
+private struct SpeedControlPopoverView: View {
+    @Bindable var hudState: WebHUDState
+    let onSpeedChange: (Double) -> Void
+
+    private var lang: AppLanguage { hudState.language }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
+
+    private let presets: [Double] = [0.5, 1.0, 1.2, 1.5, 2.0, 3.0]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(t("游戏倍速调节", "Game Speed Multiplier"))
+                    .font(.headline)
+                Spacer()
+                Text(String(format: "%.1fx", hudState.speedMultiplier))
+                    .font(.system(.callout, design: .monospaced).weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(presets, id: \.self) { mult in
+                    let active = abs(hudState.speedMultiplier - mult) < 0.05
+                    Button(mult == 1.0 ? "1.0x" : String(format: "%.1fx", mult)) {
+                        onSpeedChange(mult)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(active ? Color.accentColor : .primary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Slider(
+                    value: Binding(
+                        get: { hudState.speedMultiplier },
+                        set: { onSpeedChange($0) }
+                    ),
+                    in: 0.5...5.0,
+                    step: 0.1
+                )
+                HStack {
+                    Text("0.5x")
+                    Spacer()
+                    Text(t("安全上限 5.0x · 防止音画/定时器漂移", "Safe cap 5.0x · keeps timers stable"))
+                    Spacer()
+                    Text("5.0x")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Spacer()
+                Button(t("重置为 1.0x", "Reset 1.0x")) {
+                    onSpeedChange(1.0)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .frame(width: 316)
+    }
+}
+
+private struct AudioControlPopoverView: View {
+    @Bindable var hudState: WebHUDState
+    let onAudioChange: (Double, Bool) -> Void
+
+    private var lang: AppLanguage { hudState.language }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(t("游戏音量与静音", "Game Audio & Mute"))
+                    .font(.headline)
+                Spacer()
+                Text(hudState.isMuted ? t("已静音", "Muted") : "\(Int((hudState.volume * 100).rounded()))%")
+                    .font(.system(.callout, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(hudState.isMuted ? .red : .secondary)
+            }
+
+            Toggle(t("游戏窗口静音", "Mute Game Audio"), isOn: Binding(
+                get: { hudState.isMuted },
+                set: { onAudioChange(hudState.volume, $0) }
+            ))
+            .toggleStyle(.switch)
+
+            HStack(spacing: 8) {
+                Image(systemName: "speaker.fill")
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value: Binding(
+                        get: { hudState.volume },
+                        set: { onAudioChange($0, false) }
+                    ),
+                    in: 0.0...1.0,
+                    step: 0.05
+                )
+                Image(systemName: "speaker.wave.3.fill")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+}
+
+private struct SaveSnapshotsPopoverView: View {
+    @Bindable var hudState: WebHUDState
+    let onCreate: (String) -> Void
+    let onRestore: (SaveSnapshot) -> Void
+    let onDelete: (SaveSnapshot) -> Void
+    let onRevealFolder: () -> Void
+
+    private var lang: AppLanguage { hudState.language }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(t("存档时间线快照", "Save Snapshots"))
+                    .font(.headline)
+                Spacer()
+                Button(t("打开存档目录", "Open Saves")) {
+                    onRevealFolder()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            HStack(spacing: 6) {
+                TextField(t("快照备注（可选）", "Snapshot label..."), text: $hudState.newSnapshotLabel)
+                    .textFieldStyle(.roundedBorder)
+                Button(t("创建快照", "Snapshot")) {
+                    onCreate(hudState.newSnapshotLabel)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+
+            Divider()
+
+            if hudState.snapshots.isEmpty {
+                Text(t("暂无存档快照。在游戏内存档后点击“创建快照”，即可随时回档。", "No snapshots yet. Save in-game and create a snapshot to roll back anytime."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(hudState.snapshots) { snap in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(snap.localizedLabel(lang))
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text("\(snap.localizedFileCount(lang)) · \(snap.formattedSize) · \(snap.formattedCreatedAt(lang))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button(t("还原", "Restore")) {
+                                    onRestore(snap)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                Button {
+                                    onDelete(snap)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(8)
+                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+                .frame(minHeight: 165, maxHeight: 280)
+            }
+        }
+        .padding(14)
+        .frame(width: 356)
+    }
+}
+
 private struct TrainerPopoverView: View {
     @Bindable var hudState: WebHUDState
     let onRefresh: () -> Void
     let onSetGold: (Int) -> Void
     let onSetVariable: (Int, Double) -> Void
     let onSetSwitch: (Int, Bool) -> Void
+    let onHealParty: () -> Void
+    let onSetNoClip: (Bool) -> Void
+
+    private var lang: AppLanguage { hudState.language }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("RPG Maker MV / MZ Trainer")
+                    Text(t("RPG Maker 修改器", "RPG Maker MV / MZ Trainer"))
                         .font(.headline)
                     Spacer()
                     Button {
@@ -433,14 +902,37 @@ private struct TrainerPopoverView: View {
                 }
 
                 if hudState.trainerSupported {
+                    HStack(spacing: 8) {
+                        Button {
+                            onHealParty()
+                        } label: {
+                            Label(t("全队满状态 (\(hudState.partyHPDisplay))", "Heal Party (\(hudState.partyHPDisplay))"), systemImage: "heart.fill")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .tint(.green)
+
+                        Spacer()
+
+                        Toggle(t("穿墙", "No-Clip"), isOn: Binding(
+                            get: { hudState.noClipEnabled },
+                            set: { onSetNoClip($0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                    }
+
+                    Divider()
+
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Gold · Current: \(hudState.goldDisplay)")
+                        Text("\(t("金币 · 当前", "Gold · Current")): \(hudState.goldDisplay)")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         HStack {
                             TextField("Gold", text: $hudState.customGoldText)
                                 .textFieldStyle(.roundedBorder)
-                            Button("Set Gold") {
+                            Button(t("设置金币", "Set Gold")) {
                                 if let val = Int(hudState.customGoldText) {
                                     onSetGold(val)
                                 }
@@ -462,7 +954,7 @@ private struct TrainerPopoverView: View {
                                 .frame(width: 56)
                             TextField("Value", text: $hudState.variableValueText)
                                 .textFieldStyle(.roundedBorder)
-                            Button("Set") {
+                            Button(t("写入", "Set")) {
                                 if let id = Int(hudState.variableIDText),
                                    let val = Double(hudState.variableValueText) {
                                     onSetVariable(id, val)
@@ -487,7 +979,7 @@ private struct TrainerPopoverView: View {
                                 .toggleStyle(.switch)
                                 .controlSize(.mini)
                             Spacer()
-                            Button("Apply") {
+                            Button(t("应用", "Apply")) {
                                 if let id = Int(hudState.switchIDText) {
                                     onSetSwitch(id, hudState.switchState)
                                 }
@@ -497,13 +989,13 @@ private struct TrainerPopoverView: View {
                         }
                     }
                 } else {
-                    Text("No active $gameParty / $gameVariables detected in this scene.")
+                    Text(t("当前画面未检测到 $gameParty / $gameVariables 对象。", "No active $gameParty / $gameVariables detected in this scene."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             .padding(14)
-            .frame(width: 300)
+            .frame(width: 320)
         }
     }
 }

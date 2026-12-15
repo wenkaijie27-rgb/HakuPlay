@@ -21,6 +21,38 @@
 | **Phase 4.4** | **第五轮 QA 全项清零、Wine CJK 菜单字体补全与智能警告去重** | ✅ 已完成 | 隔离用户主动 `Stop`（`wasTerminatedByUser` 不再误弹 Exit 15 诊断）；统一 `Micro-Wine (CrossOver wine32on64)` 文案；极窄底部胶囊固定 `Clear` 按钮；动态加高 `Game Configuration`；隐藏已切 `Micro-Wine` 游戏上的旧引擎 DLL 黄色警告；软链 macOS 真 CJK 字体 + UTF-16LE `FontLink\SystemLink` 自动修复左上角菜单栏方框乱码（`schemaVersion = 2` 无损迁移） |
 | **Phase 5** | **开源发布、兼容性预设与自动化分发 (`v0.5.0`)** | ✅ 已完成 | 新增 5 套 1 键 `CompatibilityPreset` 预设、`MToolDictionary.mergeFromFile` 社区词典合并、零依赖 GitHub `AppUpdateChecker`、双端 `DMG + ZIP + SHA256SUMS.txt` 发布打包脚本 (`scripts/package-release.sh`)、GitHub Actions CI/Release 工作流，以及完善 `README.md` 与 `CONTRIBUTING.md` |
 | **Phase 5.1** | **第六轮 QA 收口、性能优化与 GitHub 仓库发布 (`v0.5.1`)** | ✅ 已完成 | 单项 `Check failed · Retry` 重试与 HTTP 429/5xx 自动退避重试、极窄底部胶囊渐变裁切遮罩、`Quick Preset` ✓ Applied 微反馈与 `⌘,` 快捷键；`RuntimeManifest` 持久化包体积（消除启动/Play 2.5 万级文件遍历）、`O(1)` 运行时查表、`MicroWineStatus.hasWine32on64` 后台计算；推送开源仓库至 `wenkaijie27-rgb/HakuPlay` |
+| **Phase 6** | **LocalOCR 级定制控制中心弹窗、设置中心、双语切换、向导与游戏增强 (`v0.6.0`)** | ✅ 已完成 | 完全可定制 2D 控制中心网格菜单栏弹窗与 WYSIWYG 设置工作室、独立 Settings 中心（实时同步菜单栏）、简体中文/English 实时双语切换、4 步首次启动引导向导、`0.5x–5.0x` 分数倍速 / 独立音量静音 / 全引擎存档快照 / 扩展修改器、可选 BYOS 游戏源与直链 URL 一键下载器 |
+| **Phase 6.1** | **第七轮 QA 全项清零 & Apple MetalFX 硬件实时超分辨率 (`v0.6.1`)** | ✅ 已完成 | 自动热更新旧版 Demo 资源、彻底补齐配置/翻译/运行时/底部胶囊中英双语、极窄高度侧栏渐隐滚动隔离、配置滑块全宽对齐、RSS HTML 数字实体解码、设置页统一左中轴、快照浮层增高；新增 `HakuUpscaler` (`MTLFXSpatialScaler` + FidelityFX CAS 锐化 + Pixel 邻近) 与 WebRuntime 实时滤镜 |
+| **Phase 7** | **无缝自动更新、本地持久签名、配置备份迁移与零门槛超清引擎重构 (`v0.7.0`)** | ✅ 已完成 | 对齐 LocalOCR 的本机钥匙串持久化签名（更新后保留录屏/辅助功能权限、消除 Gatekeeper 拦截）、12h 自动检查与原地原子自更新（支持关闭自动更新）、JSON 配置导出/换机恢复备份（默认剥离 API Key）、以及去术语化「智能自动 / 高清立绘与文字 / 复古像素」超清引擎（1:1 锁定 Retina 像素、超过 2× 自动双级 MetalFX 级联、Intel GPU 纯 Metal FSR 1.0 EASU+RCAS、SCStream 事件驱动 0% 静止功耗） |
+
+---
+
+## Phase 7 详细完成清单（当前版本 `v0.7.0`）
+
+- [x] **LocalOCR 级本地持久代码签名 (`LocalSigningManager`)**：[LocalSigningManager.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Update/LocalSigningManager.swift) 与 [build-app.sh](file:///Users/wenkaijie/HY/scripts/build-app.sh) 在 `login.keychain-db` 创建并信任 `HakuPlay Local Dev` 代码签名身份，在设置中心与引导向导中显示实时签名状态并支持一键启用；从此自动更新覆盖不会重置「屏幕录制」或「辅助功能」权限。
+- [x] **无缝后台自动更新 (`AppUpdateManager`)**：[AppUpdateManager.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Update/AppUpdateManager.swift) 每 12 小时自动检查 GitHub Releases 最新版本（区分 Apple Silicon `.zip` 与 Intel Lite `.zip`，可在设置中随时勾选退出自动检查/下载），下载解包后自动清除 quarantine 并写入同一持久签名，点击一次「立即重启完成更新」即可原子替换重启。
+- [x] **设置备份导出与换机恢复 (`SettingsBackupCodec`)**：[SettingsBackupCodec.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Settings/SettingsBackupCodec.swift) 与 [AppState.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/AppState.swift) 支持将语言、菜单栏弹窗 2D 网格布局、倍速/音量策略、超清增强偏好、BYOS 源、AI 翻译配置与游戏兼容配方导出为 JSON 备份（默认剔除敏感 API Key），换机时一键恢复并保留本地密钥。
+- [x] **零门槛超清画质增强全面重构 (`HakuUpscaler` & `UpscalePlanner`)**：[UpscaleSettings.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Models/UpscaleSettings.swift)、[MetalFXEngine.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/MetalFXEngine.swift)、[WindowCaptureStream.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/WindowCaptureStream.swift) 与 [MetalFXUpscalerWindowController.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/MetalFXUpscalerWindowController.swift) 合并冗余术语选项为统一「开启开关 + 3 档直观画面风格（`智能自动` / `高清立绘与文字` / `复古像素风格`）+ 3 档真实视口尺寸（`原尺寸超清` / `大窗 1.5×` / `全屏超清`）」；实现 `MTKView` 事件驱动渲染（静止对白 ~0% GPU）、1:1 Retina `drawableSize` 输出、>2× 自动两级 MetalFX 级联、Intel GPU 纯 Metal **AMD FSR 1.0 EASU + RCAS** 以及鼠标+键盘双向穿透转发。
+- [x] **v0.7.0 第八轮 QA 全项清零 + 外置游戏实机超分自动附加修复**：[AppState.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/AppState.swift) 与 [WindowCaptureStream.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/WindowCaptureStream.swift) 为 `Micro-Wine`/外置引擎增加启动窗口指纹追踪与自动附加超清视口；默认视口提升为 `大窗 1.5×`，RGSS / KiriKiri2 (`≤640×480`) 不再误入像素模式而正常走硬件 MetalFX + RCAS（新增「对比原画」实时切换开关）；补齐 [OCROverlayWindowController.swift](file:///Users/wenkaijie/HY/Sources/HakuOCR/OCROverlayWindowController.swift)、[LogViewerSheet.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/LogViewerSheet.swift)、[LibraryView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/LibraryView.swift)、[GameInspectorSheet.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/GameInspectorSheet.swift) 与 [RuntimeManagerView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/RuntimeManagerView.swift) 100% 双语覆盖；修复控制中心卡片拖拽换位命中区、WKWebView 胶囊停止按钮、设置页顶部绿色反馈条、菜单原生 `✓` 勾选态及极窄屏 `macOS 27` 防截断。
+- [x] **v0.7.0 第九轮 QA (9.5/10) 全项收口 & GitHub Release 发布**：修复多显示器下独立超清视口在自动附加或点击预设尺寸时漂移回主屏的 P1 问题（[MetalFXUpscalerWindowController.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/MetalFXUpscalerWindowController.swift) 改用游戏所在屏与当前窗口屏精准居中）；将 ScreenCaptureKit 断连/关窗错误（[WindowCaptureStream.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/WindowCaptureStream.swift)）、GitHub API `403`/`429`/`404` 限流提示（[AppUpdateManager.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Update/AppUpdateManager.swift)）与存档快照自动备注/时间区域格式（[SaveSnapshotManager.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Library/SaveSnapshotManager.swift)）完整中文化；降低 [PopoverWidgetChrome.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/UI/PopoverWidgetChrome.swift) 同行 1×1 卡片左右短距拖拽换位阈值（约 25% 滑入即换位且带动画防抖回滞）；完成 `v0.7.0` 双架构 Release 打包并推送至 GitHub Releases。
+
+---
+
+## Phase 6.1 详细完成清单（当前版本 `v0.6.1`）
+
+- [x] **Apple MetalFX 空间超分辨率引擎 (`HakuUpscaler`)**：[MetalFXEngine.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/MetalFXEngine.swift)、[WindowCaptureStream.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/WindowCaptureStream.swift) 与 [MetalFXUpscalerWindowController.swift](file:///Users/wenkaijie/HY/Sources/HakuUpscaler/MetalFXUpscalerWindowController.swift) 通过 `ScreenCaptureKit` 零拷贝采集低分辨率游戏窗口，调用硬件 `MTLFXSpatialScaler` + 运行时编译 Metal CAS 锐化 / Pixel 邻近着色器实时超分至 1.5x–3.0x（最高 4K），支持点击穿透转发与 `⌥⌘U` 全局呼出。
+- [x] **WebRuntime 原生实时超分滤镜**：[NodeShimScript.swift](file:///Users/wenkaijie/HY/Sources/HakuWebRuntime/NodeShimScript.swift) 与 [WebGameWindowController.swift](file:///Users/wenkaijie/HY/Sources/HakuWebRuntime/WebGameWindowController.swift) 新增内置 SVG CAS 立绘文字锐化与 Pixel Art 邻近滤镜（重启/重载自动同步）及一键跳转 MetalFX 窗口入口。
+- [x] **QA 第七轮 P1/P2 全项修补**：[DemoGameBuilder.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Demo/DemoGameBuilder.swift) 与 [AppState.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/AppState.swift) 启动自动检测升级旧版 Demo 资源；[GameInspectorSheet.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/GameInspectorSheet.swift)、[RuntimeManagerView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/RuntimeManagerView.swift)、[TranslationSettingsView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/TranslationSettingsView.swift) 与 [ContentView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/ContentView.swift) 完成 100% 简体中文/英文覆盖、滑块全宽、最小高度侧栏防裁切与快照浮层高度扩容；[GameSourceCatalog.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Discovery/GameSourceCatalog.swift) 完整解码 `&#039;`/`&#x27;` 等 HTML 数字实体；[SettingsView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/SettingsView.swift) 统一设置页视觉左中轴。
+
+---
+
+## Phase 6 详细完成清单（当前版本 `v0.6.0`）
+
+- [x] **LocalOCR 同款可定制控制中心弹窗 & WYSIWYG 工作室**：[ResizablePopupPanel.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/UI/ResizablePopupPanel.swift)、[PopoverWidgetChrome.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/UI/PopoverWidgetChrome.swift)、[PopoverWidgetModels.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Models/PopoverWidgetModels.swift) 与 [StatusPopoverView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/StatusPopoverView.swift) 实现 3–6 列自适应 2D 网格、10 个控制中心组件自由拖拽排布/角弧调跨度/边缘拖放改尺寸，并与顶部菜单栏浮窗 100% 同源实时同步。
+- [x] **独立 Settings 中心 & 实时双语切换 (`L10n`)**：[SettingsView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/SettingsView.swift)、[AppSettings.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Settings/AppSettings.swift) 与 [L10n.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Localization/L10n.swift) 提供 `跟随系统 / 简体中文 / English` 实时零重启切换、常驻生命周期开关、Popover 定制工作室及默认游戏增强策略；`⌘,` 直达设置中心。
+- [x] **4 步首次启动引导向导**：[OnboardingView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/OnboardingView.swift) 引导新用户选择界面语言、了解 Tier 1/2/3 架构与 MTool / Local OCR / 倍速工具，并提供 Demo / 导入 / 弹窗定制一键直达（可在设置中随时重开）。
+- [x] **游戏内增强工具箱（倍速 / 音量 / 存档快照 / 扩展 Trainer）**：[NodeShimScript.swift](file:///Users/wenkaijie/HY/Sources/HakuWebRuntime/NodeShimScript.swift) 与 [WebGameWindowController.swift](file:///Users/wenkaijie/HY/Sources/HakuWebRuntime/WebGameWindowController.swift) 支持 `0.5x–5.0x` 分数倍速（含 `1.2x` / `1.5x` / `2.0x` 快捷预设）、Web Audio 与 `<audio>/<video>` 独立音量静音控制、`SaveSnapshotManager` 跨引擎存档快照时间线，以及 Trainer 满状态治愈与穿墙开关（修改前自动备份快照）。
+- [x] **BYOS 游戏源发现与直链 URL 一键下载**：[GameSourceCatalog.swift](file:///Users/wenkaijie/HY/Sources/HakuCore/Discovery/GameSourceCatalog.swift) 与 [DiscoverGamesView.swift](file:///Users/wenkaijie/HY/Sources/HakuPlay/Views/DiscoverGamesView.swift) 默认零开启任何外部源，按需支持 itch.io 免费 RSS、Freem! / NovelGame.jp / PLiCy 入口、自定义 RSS/JSON 源及 `.zip/.7z/.rar/.swf/.exe` 直链高速下载解压即玩。
 
 ---
 
@@ -41,11 +73,11 @@
 
 ---
 
-## 下一步行动（后续规划 · Phase 6 预览）
+## 下一步行动（后续规划 · Phase 7 预览）
 
-1. **游戏内增强工具箱（倍速 / 音量 / 实用修改器）**：覆盖 WebRuntime 与 Native/Micro-Wine 进程的游戏倍速调节（快捷 `1.2x` / `1.5x` / `2.0x` + 自定义上限滑块）、独立静音/音量控制与扩展 Trainer。
-2. **可选游戏源发现中心 & URL 一键导入（BYOS）**：集成 itch.io 免费标签 RSS、Freem!、NovelGame.jp、PLiCy 等可选择源与第三方直链 URL 导入，一键下载解压即玩。
-3. **首次启动向导（Onboarding）与中/英文双语切换（Localization）**：介绍三层兼容架构与 MTool / Local OCR 用法，并支持运行时切换简体中文 / English 界面。
+1. **CoreAudio 进程级音量控制（Tier 1/2/3 子进程）**：探索 macOS 26/27 `AudioHardwareCreateProcessTap` / Process Tap API，将独立静音与音量滑块从 WebRuntime 延伸至 Micro-Wine、Ren'Py、EasyRPG 与 mkxp-z 外部进程。
+2. **存档云同步 / 本地备份归档导出**：支持一键将单款或多款游戏的隔离存档与快照导出为可迁移 `.haku-save.zip` 便携归档包。
+3. **社区词典与兼容配方直连索引**：支持从 GitHub/自定义只读索引导入开源社区 MTool 词典与兼容预设方案。
 
 ---
 

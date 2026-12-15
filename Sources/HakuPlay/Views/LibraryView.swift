@@ -31,7 +31,7 @@ struct LibraryView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    TextField("Search games or engines...", text: $state.searchText)
+                    TextField(appState.t("搜索游戏名或引擎...", "Search games or engines..."), text: $state.searchText)
                         .textFieldStyle(.plain)
                     if !state.searchText.isEmpty {
                         Button {
@@ -57,7 +57,7 @@ struct LibraryView: View {
                 Button {
                     Task { await appState.createAndImportDemoGame() }
                 } label: {
-                    Label("Try Built-in Demo", systemImage: "sparkles")
+                    Label(appState.t("体验内置 Demo", "Try Built-in Demo"), systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .frame(height: 28)
@@ -98,7 +98,7 @@ struct LibraryView: View {
                         VStack(spacing: 8) {
                             Image(systemName: "arrow.down.doc.fill")
                                 .font(.system(size: 34))
-                            Text("Drop Game Folder, .exe, .zip, .7z, .rar, or .swf")
+                            Text(appState.t("拖入游戏文件夹、.exe、.zip、.7z、.rar 或 .swf 即可导入", "Drop Game Folder, .exe, .zip, .7z, .rar, or .swf"))
                                 .font(.headline)
                         }
                         .padding(22)
@@ -144,9 +144,9 @@ private struct EmptyLibraryDropView: View {
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
                 VStack(spacing: 6) {
-                    Text("Drop Any Classic PC Game Here")
+                    Text(appState.t("将任意经典 PC 游戏拖入此处", "Drop Any Classic PC Game Here"))
                         .font(.title3.weight(.bold))
-                    Text("Supports RPG Maker (2000~MZ), KiriKiri2/Z, ONScripter, TyranoScript, Ren'Py, Flash (.swf), HTML5, Windows .exe (Micro-Wine), and Shift-JIS / GBK ZIP archives.")
+                    Text(appState.t("支持 RPG Maker (2000~MZ)、KiriKiri2/Z、ONScripter、TyranoScript、Ren'Py、Flash (.swf)、HTML5、Windows .exe (Micro-Wine) 及 Shift-JIS/GBK 压缩包。", "Supports RPG Maker (2000~MZ), KiriKiri2/Z, ONScripter, TyranoScript, Ren'Py, Flash (.swf), HTML5, Windows .exe (Micro-Wine), and Shift-JIS / GBK ZIP archives."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -154,17 +154,17 @@ private struct EmptyLibraryDropView: View {
                 }
 
                 HStack(spacing: 10) {
-                    Button("Import Folder...") {
+                    Button(appState.t("导入文件夹...", "Import Folder...")) {
                         appState.pickAndImportFolder()
                     }
                     .buttonStyle(.borderedProminent)
 
-                    Button("Import Archive (.zip/.7z/.rar)...") {
+                    Button(appState.t("导入压缩包 (.zip/.7z/.rar)...", "Import Archive (.zip/.7z/.rar)...")) {
                         appState.pickAndImportArchive()
                     }
                     .buttonStyle(.bordered)
 
-                    Button("Launch Built-in Demo RPG") {
+                    Button(appState.t("启动内置 Demo RPG", "Launch Built-in Demo RPG")) {
                         Task { await appState.createAndImportDemoGame() }
                     }
                     .buttonStyle(.bordered)
@@ -224,7 +224,7 @@ private struct GameCardView: View {
                     HStack(spacing: 6) {
                         BadgePill(text: game.engine.shortBadge, color: .accentColor)
                         BadgePill(
-                            text: runtimeAvailable ? game.preferredBackend.shortBadgeName : "Runtime Missing",
+                            text: runtimeAvailable ? game.preferredBackend.shortBadgeName : appState.t("缺少运行时", "Runtime Missing"),
                             color: runtimeAvailable ? .green : .orange
                         )
                     }
@@ -251,7 +251,7 @@ private struct GameCardView: View {
             if case .downloading(let progress, let detail) = cardInstallState {
                 VStack(alignment: .leading, spacing: 3) {
                     ProgressView(value: progress).progressViewStyle(.linear)
-                    Text("Installing \(game.preferredBackend.shortBadgeName): \(detail)")
+                    Text("\(appState.t("正在安装", "Installing")) \(game.preferredBackend.shortBadgeName): \(detail)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -259,14 +259,14 @@ private struct GameCardView: View {
             } else if case .fetchingMetadata = cardInstallState {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Fetching \(game.preferredBackend.shortBadgeName) release...")
+                    Text(appState.t("正在获取 \(game.preferredBackend.shortBadgeName) 最新版本...", "Fetching \(game.preferredBackend.shortBadgeName) release..."))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             } else if case .extracting = cardInstallState {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Extracting \(game.preferredBackend.shortBadgeName)...")
+                    Text(appState.t("正在解压 \(game.preferredBackend.shortBadgeName)...", "Extracting \(game.preferredBackend.shortBadgeName)..."))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -288,14 +288,14 @@ private struct GameCardView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Configure backend, encoding, and MTool dictionary")
+                .help(appState.t("配置运行后端、编码、兼容参数与 MTool 词典", "Configure backend, encoding, and MTool dictionary"))
 
                 let installState = appState.installManager.state(for: game.preferredBackend)
                 if runtimeAvailable {
                     Button {
                         Task { await appState.launch(game) }
                     } label: {
-                        Label("Play", systemImage: "play.fill")
+                        Label(appState.t("启动", "Play"), systemImage: "play.fill")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -306,7 +306,7 @@ private struct GameCardView: View {
                     } label: {
                         HStack(spacing: 4) {
                             ProgressView().controlSize(.mini)
-                            Text("Cancel")
+                            Text(appState.t("取消", "Cancel"))
                                 .font(.caption.weight(.semibold))
                         }
                     }
@@ -317,7 +317,7 @@ private struct GameCardView: View {
                     Button {
                         appState.installRuntime(game.preferredBackend, autoLaunchGame: game)
                     } label: {
-                        Label("Install \(game.preferredBackend.shortBadgeName)", systemImage: "arrow.down.circle.fill")
+                        Label("\(appState.t("安装", "Install")) \(game.preferredBackend.shortBadgeName)", systemImage: "arrow.down.circle.fill")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -326,7 +326,7 @@ private struct GameCardView: View {
                     Button {
                         appState.selectedSidebar = .runtimes
                     } label: {
-                        Label("Setup", systemImage: "cpu")
+                        Label(appState.t("前往配置", "Setup"), systemImage: "cpu")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
@@ -351,30 +351,32 @@ private struct GameCardView: View {
             hoverModel.isHovered = hovering
         }
         .contextMenu {
-            Button("Play") {
+            Button(appState.t("启动", "Play")) {
                 Task { await appState.launch(game) }
             }
-            Button(game.isFavorite ? "Unfavorite" : "Favorite") {
+            Button(game.isFavorite ? appState.t("取消收藏", "Unfavorite") : appState.t("收藏", "Favorite")) {
                 Task { await appState.toggleFavorite(game) }
             }
-            Button("Game Settings...") {
+            Button(appState.t("游戏配置...", "Game Settings...")) {
                 appState.inspectingGame = game
             }
-            Button("Reveal Game Folder in Finder") {
+            Button(appState.t("在 Finder 显示游戏目录", "Reveal Game Folder in Finder")) {
                 NSWorkspace.shared.activateFileViewerSelecting([game.rootURL])
             }
             Divider()
-            Button("Remove from Library", role: .destructive) {
+            Button(appState.t("从游戏库移除", "Remove from Library"), role: .destructive) {
                 Task { await appState.removeGame(game) }
             }
         }
     }
 
     private func formattedPlayTime(_ seconds: TimeInterval) -> String {
-        if seconds < 60 { return "Never played" }
+        if seconds < 60 { return appState.t("从未游玩", "Never played") }
         let mins = Int(seconds / 60)
-        if mins < 60 { return "\(mins)m played" }
-        return "\(mins / 60)h \(mins % 60)m played"
+        if mins < 60 { return appState.t("已游玩 \(mins) 分钟", "\(mins)m played") }
+        let hours = mins / 60
+        let remMins = mins % 60
+        return appState.t("已游玩 \(hours) 小时 \(remMins) 分钟", "\(hours)h \(remMins)m played")
     }
 }
 

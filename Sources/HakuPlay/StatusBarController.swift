@@ -4,10 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-private final class StatusPopupPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
+private final class StatusPopupPanel: ResizablePopupPanel {}
 
 @MainActor
 private final class StatusDropOverlayView: NSView {
@@ -94,6 +91,10 @@ final class StatusBarController: NSObject {
         updateBadge()
     }
 
+    private func t(_ zh: String, _ en: String) -> String {
+        L10n.t(zh, en, appState.settings.appLanguage)
+    }
+
     func updateBadge() {
         guard let button = statusItem.button else { return }
         let runningCount = appState.activeSessions.filter(\.isRunning).count
@@ -104,16 +105,16 @@ final class StatusBarController: NSObject {
 
         if isDraggingOverStatusItem {
             symbolName = "arrow.down.doc.fill"
-            title = " Drop"
-            tooltip = "Release to import game folder, .exe, archive, or .swf"
+            title = t(" 拖入", " Drop")
+            tooltip = t("松开即可导入游戏目录、.exe、压缩包或 .swf", "Release to import game folder, .exe, archive, or .swf")
         } else if runningCount > 0 {
             symbolName = "play.circle.fill"
             title = " \(runningCount)"
-            tooltip = "HakuPlay — \(runningCount) active game session(s)"
+            tooltip = t("HakuPlay — \(runningCount) 个游戏正在运行", "HakuPlay — \(runningCount) active game session(s)")
         } else {
             symbolName = "gamecontroller.fill"
             title = ""
-            tooltip = "HakuPlay — Resident Game Launcher & Local OCR (⇧⌘T)"
+            tooltip = t("HakuPlay — 后台常驻游戏启动器与 Local OCR (⇧⌘T)", "HakuPlay — Resident Game Launcher & Local OCR (⇧⌘T)")
         }
 
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "HakuPlay")
@@ -154,12 +155,23 @@ final class StatusBarController: NSObject {
     }
 
     private func configurePopupPanel() {
+        let initialSize = appState.settings.effectivePopoverSize()
         let panel = StatusPopupPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 368, height: 500),
+            contentRect: NSRect(x: 0, y: 0, width: initialSize.width, height: initialSize.height),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        panel.configureResizableDefaults(
+            min: NSSize(width: 290, height: 320),
+            max: NSSize(width: 640, height: 720)
+        )
+        panel.onUserResized = { [weak self] newSize in
+            guard let self else { return }
+            self.appState.settings.popoverCustomWidth = Double(newSize.width.rounded())
+            self.appState.settings.popoverCustomHeight = Double(newSize.height.rounded())
+            self.appState.syncPopoverStudioFromSettings(force: true)
+        }
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -179,9 +191,37 @@ final class StatusBarController: NSObject {
     private func makePopoverView() -> StatusPopoverView {
         StatusPopoverView(
             appState: appState,
+            isEditMode: false,
+            studioState: nil,
             closePopover: { [weak self] in self?.hidePopup() },
             closePopoverImmediately: { [weak self] in self?.hidePopupImmediately() }
         )
+    }
+
+    func applyLayoutFromSettings() {
+        if let hostingView {
+            hostingView.rootView = makePopoverView()
+        }
+        guard isPopupVisible,
+              let panel = popupPanel,
+              !panel.isActivelyResizing,
+              let button = statusItem.button,
+              let buttonWindow = button.window else { return }
+
+        let targetSize = appState.settings.effectivePopoverSize()
+        let buttonRectInScreen = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let screenFrame = buttonWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var originX = buttonRectInScreen.midX - (targetSize.width / 2)
+        originX = max(screenFrame.minX + 8, min(originX, screenFrame.maxX - targetSize.width - 8))
+        let clampedHeight = min(targetSize.height, max(320, buttonRectInScreen.minY - screenFrame.minY - 12))
+        let finalY = max(screenFrame.minY + 6, buttonRectInScreen.minY - clampedHeight - 6)
+        let nextFrame = NSRect(x: originX, y: finalY, width: targetSize.width, height: clampedHeight)
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            panel.animator().setFrame(nextFrame, display: true)
+        }
     }
 
     private func togglePopup() {
@@ -189,7 +229,6 @@ final class StatusBarController: NSObject {
             hidePopup()
             return
         }
-        // Guard against globalMouseMonitor + mouseDown double-trigger within 0.25s
         if CFAbsoluteTimeGetCurrent() - lastHiddenAt < 0.25 {
             return
         }
@@ -203,17 +242,16 @@ final class StatusBarController: NSObject {
             hostingView.rootView = makePopoverView()
         }
 
-        let desiredWidth: CGFloat = 368
-        let desiredHeight: CGFloat = 500
+        let targetSize = appState.settings.effectivePopoverSize()
         let buttonRectInScreen = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let screenFrame = buttonWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-        var originX = buttonRectInScreen.midX - (desiredWidth / 2)
-        originX = max(screenFrame.minX + 8, min(originX, screenFrame.maxX - desiredWidth - 8))
-        let clampedHeight = min(desiredHeight, max(320, buttonRectInScreen.minY - screenFrame.minY - 12))
+        var originX = buttonRectInScreen.midX - (targetSize.width / 2)
+        originX = max(screenFrame.minX + 8, min(originX, screenFrame.maxX - targetSize.width - 8))
+        let clampedHeight = min(targetSize.height, max(320, buttonRectInScreen.minY - screenFrame.minY - 12))
         let finalY = max(screenFrame.minY + 6, buttonRectInScreen.minY - clampedHeight - 6)
-        let startFrame = NSRect(x: originX, y: finalY + 6, width: desiredWidth, height: clampedHeight)
-        let finalFrame = NSRect(x: originX, y: finalY, width: desiredWidth, height: clampedHeight)
+        let startFrame = NSRect(x: originX, y: finalY + 6, width: targetSize.width, height: clampedHeight)
+        let finalFrame = NSRect(x: originX, y: finalY, width: targetSize.width, height: clampedHeight)
 
         panel.setFrame(startFrame, display: true)
         panel.alphaValue = 0
@@ -268,21 +306,39 @@ final class StatusBarController: NSObject {
         guard let button = statusItem.button else { return }
 
         let menu = NSMenu()
-        let openItem = NSMenuItem(title: "Open HakuPlay", action: #selector(menuOpenLibrary), keyEquivalent: "")
+        let openItem = NSMenuItem(title: t("打开 HakuPlay 主窗口", "Open HakuPlay"), action: #selector(menuOpenLibrary), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
-        let ocrItem = NSMenuItem(title: "Toggle Local OCR (⇧⌘T)", action: #selector(menuToggleOCR), keyEquivalent: "")
+        let ocrItem = NSMenuItem(title: t("切换 Local OCR 浮窗 (⇧⌘T)", "Toggle Local OCR (⇧⌘T)"), action: #selector(menuToggleOCR), keyEquivalent: "")
         ocrItem.target = self
         menu.addItem(ocrItem)
 
-        let runtimesItem = NSMenuItem(title: "Runtime Manager", action: #selector(menuOpenRuntimes), keyEquivalent: "")
+        let discoverItem = NSMenuItem(title: t("发现免费游戏 / URL 导入", "Discover Games / URL Import"), action: #selector(menuOpenDiscover), keyEquivalent: "")
+        discoverItem.target = self
+        menu.addItem(discoverItem)
+
+        let runtimesItem = NSMenuItem(title: t("运行时管理 (Runtime Manager)", "Runtime Manager"), action: #selector(menuOpenRuntimes), keyEquivalent: "")
         runtimesItem.target = self
         menu.addItem(runtimesItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit HakuPlay", action: #selector(menuQuitApp), keyEquivalent: "q")
+        let customizeItem = NSMenuItem(title: t("自定义菜单栏弹窗...", "Customize Popover..."), action: #selector(menuOpenPopoverStudio), keyEquivalent: "")
+        customizeItem.target = self
+        menu.addItem(customizeItem)
+
+        let settingsItem = NSMenuItem(title: t("HakuPlay 设置...", "Settings..."), action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        let onboardingItem = NSMenuItem(title: t("首次启动引导向导...", "Welcome Guide..."), action: #selector(menuOpenOnboarding), keyEquivalent: "")
+        onboardingItem.target = self
+        menu.addItem(onboardingItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: t("退出 HakuPlay", "Quit HakuPlay"), action: #selector(menuQuitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -297,8 +353,27 @@ final class StatusBarController: NSObject {
         appState.toggleOCROverlay()
     }
 
+    @objc private func menuOpenDiscover() {
+        appState.showMainWindow(section: .discover)
+    }
+
     @objc private func menuOpenRuntimes() {
         appState.showMainWindow(section: .runtimes)
+    }
+
+    @objc private func menuOpenPopoverStudio() {
+        appState.selectedSettingsTab = .popoverStudio
+        appState.showMainWindow(section: .settings)
+    }
+
+    @objc private func menuOpenSettings() {
+        appState.selectedSettingsTab = .general
+        appState.showMainWindow(section: .settings)
+    }
+
+    @objc private func menuOpenOnboarding() {
+        appState.showingOnboarding = true
+        appState.showMainWindow()
     }
 
     @objc private func menuQuitApp() {

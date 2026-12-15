@@ -13,6 +13,23 @@ public struct ResolvedRuntime: Sendable, Hashable {
         descriptor.isBuiltIn || executableURL != nil
     }
 
+    public func localizedSourceDescription(_ lang: AppLanguage) -> String {
+        switch sourceDescription {
+        case "Built-in":
+            return L10n.t("内置", "Built-in", lang)
+        case "HakuPlay Managed":
+            return L10n.t("HakuPlay 已托管", "HakuPlay Managed", lang)
+        case "Custom Path":
+            return L10n.t("自定义路径", "Custom Path", lang)
+        case "Detected on Mac":
+            return L10n.t("已检测本地安装", "Detected on Mac", lang)
+        case "Not Installed":
+            return L10n.t("未安装", "Not Installed", lang)
+        default:
+            return sourceDescription
+        }
+    }
+
     public init(
         descriptor: RuntimeDescriptor,
         executableURL: URL?,

@@ -3,6 +3,7 @@ import HakuCore
 import SwiftUI
 
 struct LogViewerSheet: View {
+    @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     let session: RunningSession
 
@@ -10,21 +11,22 @@ struct LogViewerSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(session.game.title) — Runtime Output")
+                    Text("\(session.game.title) — \(appState.t("运行输出日志", "Runtime Output"))")
                         .font(.headline)
-                    Text(session.backend.displayName)
+                    Text(session.backend.localizedDisplayName(appState.lang))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Copy") {
+                Button(appState.t("复制", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(session.logs, forType: .string)
+                    appState.showToast(appState.t("已复制运行日志", "Copied runtime logs"))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                Button("Close") { dismiss() }
-                    .buttonStyle(.bordered)
+                Button(appState.t("关闭", "Close")) { dismiss() }
+                    .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }
             .padding(14)
@@ -32,7 +34,7 @@ struct LogViewerSheet: View {
             Divider().opacity(0.35)
 
             ScrollView {
-                Text(session.logs.isEmpty ? "No output yet." : session.logs)
+                Text(session.logs.isEmpty ? appState.t("暂无输出日志。", "No output yet.") : session.logs)
                     .font(.system(.caption, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
@@ -52,7 +54,7 @@ struct InstallLogSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Runtime Installer Log")
+                    Text(appState.t("运行时安装日志", "Runtime Installer Log"))
                         .font(.headline)
                     Text(appState.storageManager.installLogURL.path)
                         .font(.caption2.monospaced())
@@ -61,27 +63,27 @@ struct InstallLogSheet: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
-                Button("Refresh") {
+                Button(appState.t("刷新", "Refresh")) {
                     appState.reloadInstallLog()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("Copy") {
+                Button(appState.t("复制", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(appState.installLogText, forType: .string)
-                    appState.showToast("Copied installer log")
+                    appState.showToast(appState.t("已复制安装日志", "Copied installer log"))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("Reveal in Finder") {
+                Button(appState.t("在 Finder 显示", "Reveal in Finder")) {
                     appState.revealInstallLogInFinder()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("Close") { dismiss() }
+                Button(appState.t("关闭", "Close")) { dismiss() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }
@@ -90,7 +92,7 @@ struct InstallLogSheet: View {
             Divider().opacity(0.35)
 
             ScrollView {
-                Text(appState.installLogText.isEmpty ? "No installer entries recorded yet." : appState.installLogText)
+                Text(appState.installLogText.isEmpty ? appState.t("暂无安装记录。", "No installer entries recorded yet.") : appState.installLogText)
                     .font(.system(.caption, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)

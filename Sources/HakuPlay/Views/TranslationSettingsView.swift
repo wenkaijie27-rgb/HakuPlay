@@ -21,9 +21,9 @@ struct TranslationSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 // Section 1: Local OCR Overlay & MTool
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Local OCR Floating Overlay (Apple Vision + ScreenCaptureKit)", systemImage: "text.viewfinder")
+                    Label(appState.t("Local OCR 悬浮翻译窗 (Apple Vision + ScreenCaptureKit)", "Local OCR Floating Overlay (Apple Vision + ScreenCaptureKit)"), systemImage: "text.viewfinder")
                         .font(.headline)
-                    Text("Position the floating translucent viewfinder above any game window (KiriKiri, ONScripter, Ren'Py, or Tier 3 Windows titles). Press ⇧⌘T globally anytime to toggle.")
+                    Text(appState.t("将透明半透视取景框拖至任意游戏窗口（KiriKiri、ONScripter、Ren'Py 或 Tier 3 Windows .exe）上方。任意界面按全局快捷键 ⇧⌘T 即可呼出或收起。", "Position the floating translucent viewfinder above any game window (KiriKiri, ONScripter, Ren'Py, or Tier 3 Windows titles). Press ⇧⌘T globally anytime to toggle."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -57,11 +57,11 @@ struct TranslationSettingsView: View {
 
                 // Section 2: OpenAI-Compatible / Ollama Live Fallback
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Live AI Fallback Translator (Ollama / LM Studio / OpenAI-Compatible)", systemImage: "sparkles")
+                    Label(appState.t("实时 AI 备选翻译 (Ollama / LM Studio / OpenAI 兼容)", "Live AI Fallback Translator (Ollama / LM Studio / OpenAI-Compatible)"), systemImage: "sparkles")
                         .font(.headline)
 
                     HStack {
-                        Text("Enable Live Translation Fallback when MTool Dictionary misses")
+                        Text(appState.t("当 MTool 词典未命中时自动调用 AI 实时翻译", "Enable Live Translation Fallback when MTool Dictionary misses"))
                             .font(.callout)
                         Spacer()
                         Toggle("", isOn: $state.translationSettings.enableLiveFallback)
@@ -73,32 +73,32 @@ struct TranslationSettingsView: View {
 
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                         GridRow {
-                            Text("Endpoint URL")
+                            Text(appState.t("接口地址 (Endpoint URL)", "Endpoint URL"))
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
-                                .frame(width: 120, alignment: .leading)
+                                .frame(width: 150, alignment: .leading)
                             TextField("http://127.0.0.1:11434/v1/chat/completions", text: $state.translationSettings.endpointURL)
                                 .textFieldStyle(.roundedBorder)
                         }
                         GridRow {
-                            Text("Model Name")
+                            Text(appState.t("模型名称 (Model Name)", "Model Name"))
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                             TextField("qwen2.5:7b", text: $state.translationSettings.modelName)
                                 .textFieldStyle(.roundedBorder)
                         }
                         GridRow {
-                            Text("Target Language")
+                            Text(appState.t("目标翻译语言", "Target Language"))
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
-                            TextField("Simplified Chinese", text: $state.translationSettings.targetLanguage)
+                            TextField(appState.t("简体中文", "Simplified Chinese"), text: $state.translationSettings.targetLanguage)
                                 .textFieldStyle(.roundedBorder)
                         }
                         GridRow {
-                            Text("API Key")
+                            Text(appState.t("API 密钥 (可选)", "API Key"))
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
-                            SecureField("Optional for local Ollama / LM Studio", text: $state.translationSettings.apiKey)
+                            SecureField(appState.t("本地 Ollama / LM Studio 可留空", "Optional for local Ollama / LM Studio"), text: $state.translationSettings.apiKey)
                                 .textFieldStyle(.roundedBorder)
                         }
                     }
@@ -113,14 +113,14 @@ struct TranslationSettingsView: View {
 
                 // Section 3: Endpoint Connection Test
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Connection Test", systemImage: "bolt.horizontal.circle")
+                    Label(appState.t("接口连通性测试", "Connection Test"), systemImage: "bolt.horizontal.circle")
                         .font(.headline)
 
-                    TextField("Sample Line", text: $testModel.testInput)
+                    TextField(appState.t("测试例句", "Sample Line"), text: $testModel.testInput)
                         .textFieldStyle(.roundedBorder)
 
                     HStack(spacing: 12) {
-                        Button(testModel.isTesting ? "Translating..." : "Test Endpoint") {
+                        Button(testModel.isTesting ? appState.t("正在翻译...", "Translating...") : appState.t("测试翻译接口", "Test Endpoint")) {
                             runTest()
                         }
                         .buttonStyle(.bordered)
@@ -154,7 +154,7 @@ struct TranslationSettingsView: View {
     }
 
     private var ocrOverlayButton: some View {
-        Button("Toggle OCR Overlay (⇧⌘T)") {
+        Button(appState.t("切换 OCR 浮窗 (⇧⌘T)", "Toggle OCR Overlay (⇧⌘T)")) {
             appState.toggleOCROverlay()
         }
         .buttonStyle(.borderedProminent)
@@ -162,7 +162,7 @@ struct TranslationSettingsView: View {
     }
 
     private var loadMToolButton: some View {
-        Button("Load Shared MTool JSON...") {
+        Button(appState.t("加载全局 MTool JSON...", "Load Shared MTool JSON...")) {
             appState.loadSharedMToolDictionary()
         }
         .buttonStyle(.bordered)
@@ -170,7 +170,7 @@ struct TranslationSettingsView: View {
     }
 
     private var mergeMToolButton: some View {
-        Button("Merge Patch JSON...") {
+        Button(appState.t("合并补丁 JSON...", "Merge Patch JSON...")) {
             appState.mergeSharedMToolDictionary()
         }
         .buttonStyle(.bordered)
@@ -178,7 +178,7 @@ struct TranslationSettingsView: View {
     }
 
     private var exportMToolButton: some View {
-        Button("Export Shared JSON...") {
+        Button(appState.t("导出全局 JSON...", "Export Shared JSON...")) {
             appState.exportSharedMToolDictionary()
         }
         .buttonStyle(.bordered)

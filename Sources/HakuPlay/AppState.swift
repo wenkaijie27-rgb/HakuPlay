@@ -1,6 +1,7 @@
 import AppKit
 import HakuCore
 import HakuOCR
+import HakuUpscaler
 import HakuWebRuntime
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,9 +9,35 @@ import UniformTypeIdentifiers
 public enum SidebarSection: Hashable {
     case allGames
     case favorites
+    case discover
     case engine(GameEngine)
     case runtimes
     case translationOCR
+    case settings
+}
+
+public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
+    case general
+    case popoverStudio
+    case gameplayBoost
+
+    public var id: String { rawValue }
+
+    public func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .general: L10n.t("常规与生命周期", "General & Lifecycle", lang)
+        case .popoverStudio: L10n.t("菜单栏弹窗定制", "Menu Bar Popover", lang)
+        case .gameplayBoost: L10n.t("游戏增强与快捷键", "Boost & Shortcuts", lang)
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .popoverStudio: "macwindow.on.rectangle"
+        case .gameplayBoost: "gauge.with.needle.fill"
+        }
+    }
 }
 
 @MainActor
@@ -23,6 +50,7 @@ public final class AppState {
     public var microWineStatus: MicroWineStatus = MicroWineStatus()
     public var dxmtInstallState: RuntimeInstallState = .idle
     public var selectedSidebar: SidebarSection = .allGames
+    public var selectedSettingsTab: SettingsTab = .general
     public var searchText: String = ""
     public var selectedGameID: UUID?
     public var inspectingGame: GameEntry?
@@ -31,6 +59,14 @@ public final class AppState {
     public var sessionDiagnostics: [UUID: LaunchDiagnosticReport] = [:]
     public var showingInstallLog: Bool = false
     public var installLogText: String = ""
+    public var showingOnboarding: Bool = false
+
+    // BYOS Game Discovery & Direct URL Download
+    public var discoveredItems: [DiscoveredGameItem] = []
+    public var isFetchingSources: Bool = false
+    public var sourceFetchError: String?
+    public var directDownloadProgress: Double?
+    public var directDownloadDetail: String = ""
     public var activeSessions: [RunningSession] = [] {
         didSet {
             onSessionsChanged?()
@@ -41,6 +77,7 @@ public final class AppState {
     public var busyMessage: String = ""
     public var bannerError: String?
     public var toastMessage: String?
+    public var settingsInlineNotice: String?
 
     public var translationSettings: TranslationSettings {
         didSet {
@@ -49,6 +86,9 @@ public final class AppState {
         }
     }
 
+    public let settings = AppSettings()
+    public let popoverStudio = PopoverStudioState()
+    public let saveSnapshotManager = SaveSnapshotManager()
     public let hardwareProfile = HardwareProfile.current()
     public let libraryStore = GameLibraryStore()
     public let saveManager = SaveManager()
@@ -56,7 +96,8 @@ public final class AppState {
     public let storageManager: RuntimeStorageManager
     public let installManager: RuntimeInstallManager
     public let updateChecker: RuntimeUpdateChecker
-    public let appUpdateChecker: AppUpdateChecker
+    public let localSigningManager = LocalSigningManager()
+    public let appUpdateManager = AppUpdateManager()
     public let microWineManager: MicroWineManager
 
     private let fingerprinter = EngineFingerprinter()
@@ -66,11 +107,19 @@ public final class AppState {
 
     private var webControllers: [UUID: WebGameWindowController] = [:]
     private var ocrController: OCROverlayWindowController?
+    private var upscalerController: MetalFXUpscalerWindowController?
     private var dxmtInstallTask: Task<Void, Never>?
+    private var directDownloadTask: Task<Void, Never>?
+    private var upscalerAutoAttachTask: Task<Void, Never>?
     private var hasBootstrapped = false
 
     public var openMainWindowAction: (() -> Void)?
     public var onSessionsChanged: (() -> Void)?
+    public var onPopoverLayoutChanged: (() -> Void)?
+    public var onLanguageChanged: (() -> Void)?
+
+    public var lang: AppLanguage { settings.appLanguage }
+    public func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
 
     private static let translationSettingsDefaultsKey = "HakuPlay.TranslationSettings"
 
@@ -80,7 +129,6 @@ public final class AppState {
         self.storageManager = RuntimeStorageManager(runtimesRootURL: saveMgr.runtimesRootURL)
         self.installManager = RuntimeInstallManager(registry: RuntimeRegistry(runtimesRootURL: saveMgr.runtimesRootURL), hardware: hw)
         self.updateChecker = RuntimeUpdateChecker(hardware: hw)
-        self.appUpdateChecker = AppUpdateChecker()
         self.microWineManager = MicroWineManager(saveManager: saveMgr, hardware: hw)
         if let data = UserDefaults.standard.data(forKey: Self.translationSettingsDefaultsKey),
            let decoded = try? JSONDecoder().decode(TranslationSettings.self, from: data) {
@@ -93,8 +141,86 @@ public final class AppState {
     public func bootstrap() async {
         guard !hasBootstrapped else { return }
         hasBootstrapped = true
+        syncPopoverStudioFromSettings(force: true)
+        if !settings.hasCompletedOnboarding {
+            showingOnboarding = true
+        }
         await reloadLibrary()
         await refreshRuntimes(repairPermissions: true)
+        localSigningManager.refreshSignatureStatus()
+        appUpdateManager.checkIfDue(settings: settings)
+    }
+
+    public func syncPopoverStudioFromSettings(force: Bool = false) {
+        popoverStudio.syncFromSettings(
+            widgets: settings.popoverWidgets,
+            spans: settings.resolvedWidgetSpansMap(),
+            width: settings.popoverCustomWidth,
+            height: settings.popoverCustomHeight,
+            force: force
+        )
+    }
+
+    public func setAppLanguage(_ newLang: AppLanguage) {
+        settings.appLanguage = newLang
+        for controller in webControllers.values {
+            controller.updateLanguage(newLang)
+        }
+        upscalerController?.updateLanguage(newLang)
+        ocrController?.updateLanguage(newLang)
+        onLanguageChanged?()
+    }
+
+    public func openHDUpscaler(
+        preferredTitle: String? = nil,
+        preferredPID: pid_t? = nil,
+        engineHint: GameEngine? = nil,
+        targetWindowID: CGWindowID? = nil,
+        anchorWindow: NSWindow? = nil
+    ) {
+        if upscalerController == nil {
+            upscalerController = MetalFXUpscalerWindowController(
+                defaultStyle: settings.upscaleStyle,
+                defaultWindowPreset: settings.upscaleWindowPreset,
+                language: settings.appLanguage
+            )
+        } else {
+            upscalerController?.updateLanguage(settings.appLanguage)
+            upscalerController?.updateDefaults(style: settings.upscaleStyle, windowPreset: settings.upscaleWindowPreset)
+        }
+        upscalerController?.showAndAttach(
+            preferredTitle: preferredTitle,
+            preferredPID: preferredPID,
+            engineHint: engineHint,
+            targetWindowID: targetWindowID,
+            anchorWindow: anchorWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        )
+    }
+
+    public func applyHDUpscalingSettings(
+        enabled: Bool? = nil,
+        style: HDUpscaleStyle? = nil,
+        preset: UpscaleWindowPreset? = nil
+    ) {
+        if let enabled {
+            settings.enableHDUpscaling = enabled
+        }
+        if let style {
+            settings.upscaleStyle = style
+        }
+        if let preset {
+            settings.upscaleWindowPreset = preset
+        }
+        for controller in webControllers.values {
+            controller.applyHDUpscaling(enabled: settings.enableHDUpscaling, style: settings.upscaleStyle)
+        }
+        if style != nil || preset != nil {
+            upscalerController?.updateDefaults(style: settings.upscaleStyle, windowPreset: settings.upscaleWindowPreset)
+        }
+    }
+
+    public func notifyPopoverLayoutChanged() {
+        onPopoverLayoutChanged?()
     }
 
     public func showMainWindow(section: SidebarSection? = nil) {
@@ -122,7 +248,7 @@ public final class AppState {
             base = games.filter(\.isFavorite)
         case .engine(let engine):
             base = games.filter { $0.engine == engine }
-        case .runtimes, .translationOCR:
+        case .runtimes, .translationOCR, .discover, .settings:
             base = games
         }
 
@@ -198,7 +324,7 @@ public final class AppState {
             guard let self else { return }
             await self.refreshRuntimes()
             await self.updateChecker.checkAll(resolvedRuntimes: self.resolvedRuntimes)
-            self.showToast("Installed \(backend.shortBadgeName)")
+            self.showToast(self.t("已安装 \(backend.shortBadgeName)", "Installed \(backend.shortBadgeName)"))
             if let game = autoLaunchGame {
                 await self.launch(game)
             }
@@ -216,9 +342,9 @@ public final class AppState {
         await updateChecker.checkAll(resolvedRuntimes: resolvedRuntimes)
         let updates = updateChecker.availableUpdateCount
         if updates > 0 {
-            showToast("Found \(updates) runtime update(s)")
+            showToast(t("发现 \(updates) 个运行时可更新", "Found \(updates) runtime update(s)"))
         } else {
-            showToast("Checked all runtimes · Up to date")
+            showToast(t("已检测全部运行时 · 均为最新版", "Checked all runtimes · Up to date"))
         }
     }
 
@@ -229,9 +355,9 @@ public final class AppState {
         guard let resolved = resolvedRuntime(for: backend) else { return }
         await updateChecker.checkSingle(resolvedRuntime: resolved)
         if case .updateAvailable(_, let latest) = updateChecker.status(for: backend) {
-            showToast("Update available for \(backend.shortBadgeName): \(latest)")
+            showToast(t("\(backend.shortBadgeName) 有新版本: \(latest)", "Update available for \(backend.shortBadgeName): \(latest)"))
         } else if case .upToDate(let latest) = updateChecker.status(for: backend) {
-            showToast("\(backend.shortBadgeName) is up to date (\(latest))")
+            showToast(t("\(backend.shortBadgeName) 已是最新版 (\(latest))", "\(backend.shortBadgeName) is up to date (\(latest))"))
         }
     }
 
@@ -248,8 +374,9 @@ public final class AppState {
             let result = try storageManager.uninstall(backend: backend, moveToTrash: moveToTrash)
             await refreshRuntimes()
             await updateChecker.checkAll(resolvedRuntimes: resolvedRuntimes)
-            let verb = result.movedToTrash ? "Moved to Trash" : "Removed"
-            showToast("\(verb) \(backend.shortBadgeName) (reclaimed \(result.formattedReclaimedSize))")
+            let verb = result.movedToTrash ? t("已移至废纸篓：", "Moved to Trash: ") : t("已彻底卸载：", "Removed: ")
+            let suffix = t("（释放 \(result.formattedReclaimedSize)）", " (reclaimed \(result.formattedReclaimedSize))")
+            showToast("\(verb)\(backend.shortBadgeName)\(suffix)")
         } catch {
             bannerError = error.localizedDescription
         }
@@ -521,6 +648,9 @@ public final class AppState {
 
     public func launch(_ game: GameEntry) async {
         do {
+            // Silently refresh built-in Demo RPG assets (e.g. HP / Audio / NoClip) if upgraded from an older build
+            _ = DemoGameBuilder().upgradeDemoGameIfNeeded(at: game.rootURL)
+
             let saveDir = try saveManager.saveDirectory(for: game.id)
             let configDir = try saveManager.configDirectory(for: game.id)
             let customPaths = await libraryStore.customRuntimePaths()
@@ -570,12 +700,32 @@ public final class AppState {
                 let session = RunningSession(game: game, backend: .wkWebView)
                 activeSessions.append(session)
 
+                let initialSpeed = game.defaultSpeed ?? settings.defaultGameSpeed
+                let initialVolume = game.defaultVolume ?? settings.defaultGameVolume
+                let initialMuted = game.startMuted ?? settings.defaultStartMuted
+
                 let controller = WebGameWindowController(
                     game: game,
                     saveDirectoryURL: saveDir,
                     mtoolDictionary: dict,
+                    initialSpeed: initialSpeed,
+                    initialVolume: initialVolume,
+                    initialMuted: initialMuted,
+                    initialHDUpscalingEnabled: settings.enableHDUpscaling,
+                    initialUpscaleStyle: settings.upscaleStyle,
+                    language: settings.appLanguage,
+                    autoSnapshotBeforeTrainer: settings.autoSnapshotBeforeTrainer,
                     onOpenOCROverlay: { [weak self] anchorWindow in
                         self?.toggleOCROverlay(anchorWindow: anchorWindow)
+                    },
+                    onOpenHDUpscaler: { [weak self] title, pid, engine in
+                        self?.openHDUpscaler(preferredTitle: title, preferredPID: pid, engineHint: engine)
+                    },
+                    onAudioSpeedChanged: { [weak self] speed, volume, muted in
+                        self?.settings.defaultGameSpeed = speed
+                        self?.settings.defaultGameVolume = volume
+                        self?.settings.defaultStartMuted = muted
+                        self?.onPopoverLayoutChanged?()
                     },
                     onWindowClosed: { [weak self] elapsed in
                         Task { @MainActor [weak self] in
@@ -619,6 +769,12 @@ public final class AppState {
                 }
             }
             activeSessions.append(session)
+            let shouldAutoUpscale = settings.enableHDUpscaling && settings.autoAttachUpscalerOnLaunch
+            let hasScreenPerm = WindowCaptureSession.hasScreenPermission()
+            let preLaunchWindowIDs: Set<CGWindowID> = (shouldAutoUpscale && hasScreenPerm)
+                ? await WindowCaptureSession.currentWindowIDs()
+                : []
+
             try session.startProcess(plan: plan) { [weak self] elapsed in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -640,7 +796,41 @@ public final class AppState {
                     await self.reloadLibrary()
                 }
             }
-            showToast("Launched \(game.title) via \(plan.backend.shortBadgeName)")
+
+            if shouldAutoUpscale {
+                if hasScreenPerm {
+                    upscalerAutoAttachTask?.cancel()
+                    let gameTitle = game.title
+                    let gameEngine = game.engine
+                    let ownUpscalerNum = upscalerController?.window?.windowNumber
+                    upscalerAutoAttachTask = Task { [weak self] in
+                        for _ in 0..<20 {
+                            try? await Task.sleep(for: .milliseconds(600))
+                            guard !Task.isCancelled, session.isRunning else { return }
+                            if let matched = await WindowCaptureSession.findNewlySpawnedGameWindow(
+                                excludingBefore: preLaunchWindowIDs,
+                                excludingWindowNumber: ownUpscalerNum,
+                                preferredTitle: gameTitle
+                            ) {
+                                await MainActor.run {
+                                    self?.openHDUpscaler(
+                                        preferredTitle: matched.title.isEmpty ? gameTitle : matched.title,
+                                        preferredPID: matched.ownerPID > 0 ? matched.ownerPID : session.processIdentifier,
+                                        engineHint: gameEngine,
+                                        targetWindowID: matched.windowID
+                                    )
+                                }
+                                return
+                            }
+                        }
+                    }
+                    showToast(t("已启动「\(game.title)」，正在自动附加超清视口...", "Launched \(game.title) · Attaching HD Viewport..."))
+                } else {
+                    showToast(t("已启动「\(game.title)」· 点击底部「超清」授予录屏权限即可自动开启超分", "Launched \(game.title) · Click HD below once to grant Screen Recording for auto-upscaling"))
+                }
+            } else {
+                showToast(t("已通过 \(plan.backend.shortBadgeName) 启动「\(game.title)」", "Launched \(game.title) via \(plan.backend.shortBadgeName)"))
+            }
         } catch {
             bannerError = error.localizedDescription
         }
@@ -726,6 +916,32 @@ public final class AppState {
         }
     }
 
+    public func stopSession(_ session: RunningSession) {
+        upscalerAutoAttachTask?.cancel()
+        if session.backend == .wkWebView {
+            if let wc = webControllers[session.game.id] {
+                wc.window?.close()
+            } else {
+                session.markEmbeddedClosed()
+                activeSessions.removeAll { $0.id == session.id }
+            }
+        } else {
+            session.terminate()
+        }
+    }
+
+    public func focusSession(_ session: RunningSession) {
+        if session.backend == .wkWebView {
+            webControllers[session.game.id]?.showAndFocus()
+        } else if settings.enableHDUpscaling {
+            openHDUpscaler(
+                preferredTitle: session.game.title,
+                preferredPID: session.processIdentifier,
+                engineHint: session.game.engine
+            )
+        }
+    }
+
     public func dismissSession(_ session: RunningSession) {
         activeSessions.removeAll { $0.id == session.id }
         sessionDiagnostics.removeValue(forKey: session.id)
@@ -803,8 +1019,11 @@ public final class AppState {
         if ocrController == nil {
             ocrController = OCROverlayWindowController(
                 mtoolDictionary: sharedMToolDictionary,
-                translationSettings: translationSettings
+                translationSettings: translationSettings,
+                language: settings.appLanguage
             )
+        } else {
+            ocrController?.updateLanguage(settings.appLanguage)
         }
         let targetAnchor = anchorWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
         ocrController?.toggleVisibility(relativeTo: targetAnchor)
@@ -851,17 +1070,104 @@ public final class AppState {
         }
     }
 
-    public func checkForAppUpdate() async {
-        await appUpdateChecker.checkForAppUpdate()
-        switch appUpdateChecker.status {
-        case .upToDate(let current):
-            showToast("HakuPlay v\(current) is up to date")
-        case .updateAvailable(_, let latest, _):
-            showToast("HakuPlay v\(latest) is available on GitHub")
-        case .failed(let msg):
-            bannerError = "App update check failed: \(msg)"
-        case .idle, .checking:
-            break
+    public func checkForAppUpdate(userInitiated: Bool = true) {
+        appUpdateManager.checkForUpdates(settings: settings, userInitiated: userInitiated)
+    }
+
+    public func downloadAndPrepareAppUpdate(_ release: AppReleaseInfo) {
+        appUpdateManager.downloadAndPrepareUpdate(release: release, settings: settings)
+    }
+
+    public func installAndRelaunchAppUpdate() {
+        appUpdateManager.installAndRelaunch(language: lang)
+    }
+
+    public func applyPersistentLocalSigning() {
+        localSigningManager.applyPersistentLocalSignature(language: lang) { [weak self] success in
+            guard let self, success else { return }
+            self.showToast(self.t(
+                "持久化签名已就绪，以后自动更新不再需要重新授权录屏权限",
+                "Persistent signing enabled — Screen Recording & Accessibility stay granted across updates",
+            ))
+        }
+    }
+
+    public func flashSettingsNotice(_ message: String) {
+        settingsInlineNotice = message
+        Task {
+            try? await Task.sleep(for: .seconds(4.5))
+            if settingsInlineNotice == message {
+                settingsInlineNotice = nil
+            }
+        }
+    }
+
+    public func exportSettingsBackup(includeAPIKey: Bool = false) {
+        let panel = NSSavePanel()
+        panel.title = t("导出 HakuPlay 配置备份", "Export HakuPlay Settings Backup")
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd"
+        panel.nameFieldStringValue = "HakuPlay-Backup-\(df.string(from: Date())).json"
+        panel.allowedContentTypes = [.json]
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let data = try self.settings.exportBackupData(
+                        edition: self.hardwareProfile.editionLabel,
+                        appVersion: self.appUpdateManager.currentVersion.formatted,
+                        translationSettings: self.translationSettings,
+                        includeAPIKey: includeAPIKey,
+                        games: self.games
+                    )
+                    try data.write(to: url, options: .atomic)
+                    let msg = self.t("已导出配置备份：\(url.lastPathComponent)", "Exported settings backup: \(url.lastPathComponent)")
+                    self.flashSettingsNotice(msg)
+                    self.showToast(msg)
+                } catch {
+                    self.bannerError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func importSettingsBackup() {
+        let panel = NSOpenPanel()
+        panel.title = t("从备份文件恢复 HakuPlay 设置", "Import HakuPlay Settings Backup")
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let data = try Data(contentsOf: url)
+                    var updatedTranslation = self.translationSettings
+                    let importOut = try self.settings.importBackupData(
+                        data,
+                        translationSettings: &updatedTranslation,
+                        existingGames: self.games
+                    )
+                    self.translationSettings = updatedTranslation
+                    for game in importOut.updatedGames {
+                        try? await self.libraryStore.addOrUpdate(game)
+                    }
+                    await self.reloadLibrary()
+                    self.syncPopoverStudioFromSettings(force: true)
+                    self.notifyPopoverLayoutChanged()
+                    self.setAppLanguage(self.settings.appLanguage)
+                    self.applyHDUpscalingSettings()
+                    let msg = importOut.result.summaryText(lang: self.lang)
+                    self.flashSettingsNotice(msg)
+                    self.showToast(msg)
+                } catch {
+                    self.bannerError = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -894,6 +1200,192 @@ public final class AppState {
                 toastMessage = nil
             }
         }
+    }
+
+    // MARK: - Live Gameplay Boost & Save Snapshots
+
+    public func applyLiveWebBoost(speed: Double? = nil, volume: Double? = nil, muted: Bool? = nil) {
+        if let speed {
+            settings.defaultGameSpeed = speed
+        }
+        if let volume {
+            settings.defaultGameVolume = volume
+        }
+        if let muted {
+            settings.defaultStartMuted = muted
+        }
+        let targetSpeed = settings.defaultGameSpeed
+        let targetVolume = settings.defaultGameVolume
+        let targetMuted = settings.defaultStartMuted
+
+        for controller in webControllers.values {
+            if speed != nil { controller.applySpeed(targetSpeed) }
+            if volume != nil || muted != nil { controller.applyAudio(volume: targetVolume, muted: targetMuted) }
+        }
+        onPopoverLayoutChanged?()
+    }
+
+    public func listSaveSnapshots(for game: GameEntry) -> [SaveSnapshot] {
+        guard let dir = try? saveManager.saveDirectory(for: game.id) else { return [] }
+        return saveSnapshotManager.listSnapshots(in: dir)
+    }
+
+    public func createSaveSnapshot(for game: GameEntry, label: String) -> [SaveSnapshot] {
+        guard let dir = try? saveManager.saveDirectory(for: game.id) else { return [] }
+        do {
+            _ = try saveSnapshotManager.createSnapshot(in: dir, label: label, allowEmpty: true)
+            showToast(t("已创建存档快照", "Created save snapshot"))
+        } catch {
+            bannerError = error.localizedDescription
+        }
+        return saveSnapshotManager.listSnapshots(in: dir)
+    }
+
+    public func restoreSaveSnapshot(_ snapshot: SaveSnapshot, for game: GameEntry) -> [SaveSnapshot] {
+        guard let dir = try? saveManager.saveDirectory(for: game.id) else { return [] }
+        do {
+            try saveSnapshotManager.restoreSnapshot(snapshot, into: dir)
+            let name = snapshot.localizedLabel(lang)
+            showToast(t("已还原存档快照「\(name)」", "Restored snapshot \"\(name)\""))
+        } catch {
+            bannerError = error.localizedDescription
+        }
+        return saveSnapshotManager.listSnapshots(in: dir)
+    }
+
+    public func deleteSaveSnapshot(_ snapshot: SaveSnapshot, for game: GameEntry) -> [SaveSnapshot] {
+        guard let dir = try? saveManager.saveDirectory(for: game.id) else { return [] }
+        do {
+            try saveSnapshotManager.deleteSnapshot(snapshot, in: dir)
+        } catch {
+            bannerError = error.localizedDescription
+        }
+        return saveSnapshotManager.listSnapshots(in: dir)
+    }
+
+    // MARK: - BYOS Game Discovery & Direct URL Import
+
+    public func toggleCatalogSource(id: String) {
+        guard let idx = settings.catalogSources.firstIndex(where: { $0.id == id }) else { return }
+        settings.catalogSources[idx].isEnabled.toggle()
+        if !settings.catalogSources.contains(where: { $0.isEnabled && $0.kind != .webPortal }) {
+            discoveredItems.removeAll()
+        }
+    }
+
+    public func addCustomCatalogSource(name: String, kind: GameSourceKind, urlString: String, tag: String) {
+        let trimmedURL = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard URL(string: trimmedURL) != nil, !trimmedURL.isEmpty else {
+            bannerError = t("请输入有效的 HTTP/HTTPS 地址", "Please enter a valid HTTP/HTTPS URL.")
+            return
+        }
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = GameCatalogSource(
+            name: cleanName.isEmpty ? (URL(string: trimmedURL)?.host ?? "Custom Source") : cleanName,
+            kind: kind,
+            urlString: trimmedURL,
+            summary: trimmedURL,
+            tag: tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Custom" : tag,
+            isBuiltInPreset: false,
+            isEnabled: true
+        )
+        settings.catalogSources.append(source)
+        showToast(t("已添加自定义源「\(source.name)」", "Added source \"\(source.name)\""))
+    }
+
+    public func removeCatalogSource(id: String) {
+        settings.catalogSources.removeAll { $0.id == id && !$0.isBuiltInPreset }
+        discoveredItems.removeAll { $0.sourceID == id }
+    }
+
+    public func refreshEnabledSources() async {
+        let feedSources = settings.catalogSources.filter { $0.isEnabled && $0.kind != .webPortal }
+        guard !feedSources.isEmpty else {
+            discoveredItems = []
+            sourceFetchError = nil
+            return
+        }
+
+        isFetchingSources = true
+        sourceFetchError = nil
+        defer { isFetchingSources = false }
+
+        var collected: [DiscoveredGameItem] = []
+        var errors: [String] = []
+
+        await withTaskGroup(of: (String, Result<[DiscoveredGameItem], Error>).self) { group in
+            for src in feedSources {
+                group.addTask {
+                    do {
+                        let items = try await GameSourceParser.fetchItems(for: src)
+                        return (src.name, .success(items))
+                    } catch {
+                        return (src.name, .failure(error))
+                    }
+                }
+            }
+            for await (name, result) in group {
+                switch result {
+                case .success(let items):
+                    collected.append(contentsOf: items)
+                case .failure(let err):
+                    errors.append("\(name): \(err.localizedDescription)")
+                }
+            }
+        }
+
+        discoveredItems = collected
+        if !errors.isEmpty {
+            sourceFetchError = errors.joined(separator: " · ")
+        }
+    }
+
+    public func downloadAndImportDirectURL(_ urlString: String) {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+            bannerError = t("请输入以 http:// 或 https:// 开头的直链 URL", "Please enter a valid http:// or https:// download URL.")
+            return
+        }
+        guard directDownloadTask == nil else { return }
+
+        directDownloadProgress = 0.0
+        directDownloadDetail = t("正在连接服务器...", "Connecting...")
+
+        directDownloadTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.directDownloadTask = nil
+                self.directDownloadProgress = nil
+                self.directDownloadDetail = ""
+            }
+            do {
+                let tempFile = try await GameDirectDownloader.download(from: url) { [weak self] ratio, detail in
+                    Task { @MainActor [weak self] in
+                        self?.directDownloadProgress = ratio
+                        self?.directDownloadDetail = detail
+                    }
+                }
+                await self.importURL(tempFile)
+                try? FileManager.default.removeItem(at: tempFile)
+                self.selectedSidebar = .allGames
+            } catch {
+                let nsError = error as NSError
+                let isCancel = error is CancellationError
+                    || Task.isCancelled
+                    || (error as? URLError)?.code == .cancelled
+                    || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled)
+                if !isCancel {
+                    self.bannerError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func cancelDirectDownload() {
+        directDownloadTask?.cancel()
+        directDownloadTask = nil
+        directDownloadProgress = nil
+        directDownloadDetail = ""
     }
 
     private func persistTranslationSettings() {

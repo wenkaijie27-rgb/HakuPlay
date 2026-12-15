@@ -17,6 +17,13 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
         appState.onSessionsChanged = { [weak controller] in
             controller?.updateBadge()
         }
+        appState.onPopoverLayoutChanged = { [weak controller] in
+            controller?.applyLayoutFromSettings()
+        }
+        appState.onLanguageChanged = { [weak controller] in
+            controller?.updateBadge()
+            controller?.applyLayoutFromSettings()
+        }
 
         _ = hotKeyManager.registerDefaultOCRHotKey { [weak self] in
             self?.appState.toggleOCROverlay()
@@ -75,10 +82,16 @@ struct HakuPlayApp: App {
             }
 
             CommandGroup(replacing: .appSettings) {
-                Button("Settings & Translation...") {
-                    appDelegate.appState.showMainWindow(section: .translationOCR)
+                Button(appDelegate.appState.t("设置...", "Settings...")) {
+                    appDelegate.appState.selectedSettingsTab = .general
+                    appDelegate.appState.showMainWindow(section: .settings)
                 }
                 .keyboardShortcut(",", modifiers: [.command])
+
+                Button(appDelegate.appState.t("自定义菜单栏弹窗...", "Customize Menu Bar Popover...")) {
+                    appDelegate.appState.selectedSettingsTab = .popoverStudio
+                    appDelegate.appState.showMainWindow(section: .settings)
+                }
             }
 
             CommandMenu("Tools") {
@@ -86,6 +99,11 @@ struct HakuPlayApp: App {
                     appDelegate.appState.toggleOCROverlay()
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
+
+                Button(appDelegate.appState.t("画质超清放大视口", "HD Upscale Viewport")) {
+                    appDelegate.appState.openHDUpscaler()
+                }
+                .keyboardShortcut("u", modifiers: [.command, .option])
 
                 Button("Open Main Window") {
                     appDelegate.appState.showMainWindow()
@@ -96,6 +114,18 @@ struct HakuPlayApp: App {
                     appDelegate.appState.showMainWindow(section: .runtimes)
                 }
                 .keyboardShortcut("2", modifiers: [.command])
+
+                Button(appDelegate.appState.t("发现免费游戏 / URL 导入", "Discover Games & URL Import")) {
+                    appDelegate.appState.showMainWindow(section: .discover)
+                }
+                .keyboardShortcut("3", modifiers: [.command])
+
+                Divider()
+
+                Button(appDelegate.appState.t("重新打开欢迎向导...", "Welcome Guide...")) {
+                    appDelegate.appState.showingOnboarding = true
+                    appDelegate.appState.showMainWindow()
+                }
             }
         }
     }

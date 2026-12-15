@@ -8,11 +8,12 @@ public final class OCROverlayState {
     public var preset: OCRLanguagePreset = .japanese
     public var recognizedText: String = ""
     public var translatedText: String = ""
-    public var statusText: String = "Drag the translucent viewfinder over any game dialogue box."
+    public var statusText: String = ""
     public var isScanning: Bool = false
     public var autoWatch: Bool = false
     public var hasScreenPermission: Bool = true
     public var lastElapsedMs: Int = 0
+    public var language: AppLanguage = .system
 }
 
 @MainActor
@@ -31,7 +32,8 @@ public final class OCROverlayWindowController: NSWindowController {
 
     public init(
         mtoolDictionary: MToolDictionary,
-        translationSettings: TranslationSettings
+        translationSettings: TranslationSettings,
+        language: AppLanguage = .system
     ) {
         self.mtoolDictionary = mtoolDictionary
         self.translationSettings = translationSettings
@@ -43,7 +45,7 @@ public final class OCROverlayWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        panel.title = "HakuPlay Local OCR & Live Translator"
+        panel.title = L10n.t("HakuPlay 本地 OCR 与实时翻译", "HakuPlay Local OCR & Live Translator", language)
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isFloatingPanel = true
@@ -57,6 +59,8 @@ public final class OCROverlayWindowController: NSWindowController {
 
         super.init(window: panel)
 
+        state.language = language
+        state.statusText = Self.defaultIdleStatus(language)
         state.hasScreenPermission = capturer.hasPermission()
 
         let rootView = OCROverlayView(
@@ -83,6 +87,24 @@ public final class OCROverlayWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    public func updateLanguage(_ lang: AppLanguage) {
+        let prevDefaultZh = Self.defaultIdleStatus(.zhHans)
+        let prevDefaultEn = Self.defaultIdleStatus(.en)
+        state.language = lang
+        window?.title = L10n.t("HakuPlay 本地 OCR 与实时翻译", "HakuPlay Local OCR & Live Translator", lang)
+        if state.statusText.isEmpty || state.statusText == prevDefaultZh || state.statusText == prevDefaultEn {
+            state.statusText = Self.defaultIdleStatus(lang)
+        }
+    }
+
+    private static func defaultIdleStatus(_ lang: AppLanguage) -> String {
+        L10n.t(
+            "将半透明取景框拖到任意游戏对话框上方即可识别。",
+            "Drag the translucent viewfinder over any game dialogue box.",
+            lang
+        )
     }
 
     public func updateTranslationSettings(_ newSettings: TranslationSettings) {
@@ -152,7 +174,7 @@ public final class OCROverlayWindowController: NSWindowController {
         guard !text.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        state.statusText = "Copied to clipboard"
+        state.statusText = L10n.t("已复制到剪贴板", "Copied to clipboard", state.language)
     }
 
     public func scanOnce(force: Bool) async {
@@ -201,7 +223,11 @@ public final class OCROverlayWindowController: NSWindowController {
                 if force {
                     state.recognizedText = ""
                     state.translatedText = ""
-                    state.statusText = "No text detected (\(result.elapsedMilliseconds) ms)"
+                    state.statusText = L10n.t(
+                        "未检测到文字 (\(result.elapsedMilliseconds) ms)",
+                        "No text detected (\(result.elapsedMilliseconds) ms)",
+                        state.language
+                    )
                 }
                 return
             }
@@ -211,19 +237,35 @@ public final class OCROverlayWindowController: NSWindowController {
             }
             lastRecognizedHash = result.text
             state.recognizedText = result.text
-            state.statusText = "Vision OCR · \(result.elapsedMilliseconds) ms"
+            state.statusText = L10n.t(
+                "Vision 识别 · \(result.elapsedMilliseconds) ms",
+                "Vision OCR · \(result.elapsedMilliseconds) ms",
+                state.language
+            )
 
             if let dictHit = await mtoolDictionary.lookup(result.text) {
                 state.translatedText = dictHit
-                state.statusText = "Vision OCR \(result.elapsedMilliseconds) ms · MTool Dictionary Hit"
+                state.statusText = L10n.t(
+                    "Vision 识别 \(result.elapsedMilliseconds) ms · 已命中 MTool 词典",
+                    "Vision OCR \(result.elapsedMilliseconds) ms · MTool Dictionary Hit",
+                    state.language
+                )
                 return
             }
 
             if translationSettings.enableLiveFallback {
-                state.statusText = "Vision OCR \(result.elapsedMilliseconds) ms · Translating..."
+                state.statusText = L10n.t(
+                    "Vision 识别 \(result.elapsedMilliseconds) ms · 正在翻译...",
+                    "Vision OCR \(result.elapsedMilliseconds) ms · Translating...",
+                    state.language
+                )
                 let translated = try await translator.translate(result.text, context: "Visual novel / RPG dialogue")
                 state.translatedText = translated
-                state.statusText = "Vision OCR \(result.elapsedMilliseconds) ms · Live AI Translated"
+                state.statusText = L10n.t(
+                    "Vision 识别 \(result.elapsedMilliseconds) ms · AI 实时翻译完成",
+                    "Vision OCR \(result.elapsedMilliseconds) ms · Live AI Translated",
+                    state.language
+                )
             } else {
                 state.translatedText = ""
             }
@@ -271,6 +313,9 @@ private struct OCROverlayView: View {
     let onCopy: () -> Void
     let onRequestPermission: () -> Void
 
+    private var lang: AppLanguage { state.language }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
+
     var body: some View {
         VStack(spacing: 8) {
             GeometryReader { geo in
@@ -285,7 +330,7 @@ private struct OCROverlayView: View {
                                 )
                         )
 
-                    Text(state.autoWatch ? "AUTO WATCH · OCR" : "CAPTURE ZONE")
+                    Text(state.autoWatch ? t("自动监听 · OCR", "AUTO WATCH · OCR") : t("取景识别区", "CAPTURE ZONE"))
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
@@ -318,14 +363,14 @@ private struct OCROverlayView: View {
                         Button {
                             onScanOnce()
                         } label: {
-                            Label("Scan", systemImage: "text.viewfinder")
+                            Label(t("识别", "Scan"), systemImage: "text.viewfinder")
                                 .font(.caption.weight(.semibold))
                         }
                         .buttonStyle(.glassProminent)
                         .controlSize(.small)
                         .disabled(state.isScanning)
 
-                        Toggle("Auto", isOn: Binding(
+                        Toggle(t("自动", "Auto"), isOn: Binding(
                             get: { state.autoWatch },
                             set: { onToggleAutoWatch($0) }
                         ))
@@ -335,7 +380,7 @@ private struct OCROverlayView: View {
                         Spacer()
 
                         if !state.hasScreenPermission {
-                            Button("Screen Permission") {
+                            Button(t("录屏权限", "Screen Permission")) {
                                 onRequestPermission()
                             }
                             .buttonStyle(.glass)
@@ -350,7 +395,7 @@ private struct OCROverlayView: View {
                         }
                         .buttonStyle(.glass)
                         .controlSize(.small)
-                        .help("Copy recognized/translated text")
+                        .help(t("复制识别或翻译结果", "Copy recognized/translated text"))
                     }
 
                     ScrollView {
@@ -361,7 +406,7 @@ private struct OCROverlayView: View {
                                     .foregroundStyle(.secondary)
                                     .textSelection(.enabled)
                             } else {
-                                Text("Original OCR text appears here...")
+                                Text(t("原文 OCR 识别结果将显示在此处...", "Original OCR text appears here..."))
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                             }
@@ -372,7 +417,7 @@ private struct OCROverlayView: View {
                                     .foregroundStyle(.primary)
                                     .textSelection(.enabled)
                             } else {
-                                Text("Translated output appears here...")
+                                Text(t("译文结果将显示在此处...", "Translated output appears here..."))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

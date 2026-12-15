@@ -93,6 +93,20 @@ public enum RuntimeBackend: String, Codable, CaseIterable, Identifiable, Sendabl
     public var isBuiltIn: Bool {
         self == .wkWebView
     }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .wkWebView: return L10n.t("Haku WebRuntime (内置)", "Haku WebRuntime (WKWebView)", lang)
+        case .nwjs: return L10n.t("NW.js (Tier 2 回退)", "NW.js (Tier 2 Fallback)", lang)
+        case .mkxpZ: return "mkxp-z"
+        case .easyRPG: return "EasyRPG Player"
+        case .kirikiriSDL2: return "KirikiriSDL2"
+        case .onscripterYuri: return "ONScripter-Yuri"
+        case .renpySDK: return "Ren'Py SDK"
+        case .ruffle: return "Ruffle"
+        case .microWine: return L10n.t("Micro-Wine (CrossOver 兼容层)", "Micro-Wine (CrossOver wine32on64)", lang)
+        }
+    }
 }
 
 public enum GameEngine: String, Codable, CaseIterable, Identifiable, Sendable, Hashable {
@@ -229,6 +243,15 @@ public enum TextEncodingPreference: String, Codable, CaseIterable, Identifiable,
         case .utf8: return "UTF-8"
         }
     }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .auto: return L10n.t("自动识别", "Auto", lang)
+        case .shiftJIS: return L10n.t("Shift-JIS (日文)", "Shift-JIS (Japanese)", lang)
+        case .gbk: return L10n.t("GBK / GB18030 (简体中文)", "GBK / GB18030 (Chinese)", lang)
+        case .utf8: return "UTF-8"
+        }
+    }
 }
 
 public enum LocalePreset: String, Codable, CaseIterable, Identifiable, Sendable, Hashable {
@@ -245,6 +268,15 @@ public enum LocalePreset: String, Codable, CaseIterable, Identifiable, Sendable,
         case .jaJP: return "ja_JP.UTF-8 (Japanese)"
         case .zhCN: return "zh_CN.UTF-8 (Chinese)"
         case .enUS: return "en_US.UTF-8 (English)"
+        }
+    }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .auto: return L10n.t("跟随系统自动切换", "System Auto", lang)
+        case .jaJP: return L10n.t("ja_JP.UTF-8 (日区)", "ja_JP.UTF-8 (Japanese)", lang)
+        case .zhCN: return L10n.t("zh_CN.UTF-8 (简中区)", "zh_CN.UTF-8 (Chinese)", lang)
+        case .enUS: return L10n.t("en_US.UTF-8 (美区)", "en_US.UTF-8 (English)", lang)
         }
     }
 
@@ -272,6 +304,14 @@ public enum WineGraphicsBackend: String, Codable, CaseIterable, Identifiable, Se
         case .wined3d: return "WineD3D (OpenGL / DirectDraw)"
         }
     }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .auto: return L10n.t("自动选择（已装 DXMT 则优先使用）", "Auto (DXMT if installed)", lang)
+        case .dxmt: return L10n.t("DXMT (Direct3D 10/11 → Metal 加速)", "DXMT (Direct3D 10/11 → Metal)", lang)
+        case .wined3d: return L10n.t("WineD3D (经典 2D / OpenGL 兼容)", "WineD3D (OpenGL / DirectDraw)", lang)
+        }
+    }
 }
 
 public enum WinePrefixMode: String, Codable, CaseIterable, Identifiable, Sendable, Hashable {
@@ -284,6 +324,13 @@ public enum WinePrefixMode: String, Codable, CaseIterable, Identifiable, Sendabl
         switch self {
         case .shared: return "Shared Container (Lightweight)"
         case .isolated: return "Isolated Per-Game Prefix"
+        }
+    }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .shared: return L10n.t("共享容器前缀（轻量省空间）", "Shared Container (Lightweight)", lang)
+        case .isolated: return L10n.t("每款游戏独立隔离容器", "Isolated Per-Game Prefix", lang)
         }
     }
 }
@@ -301,6 +348,10 @@ public enum WineWindowsVersion: String, Codable, CaseIterable, Identifiable, Sen
         case .win7: return "Windows 7"
         case .winxp: return "Windows XP"
         }
+    }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        displayName
     }
 }
 
@@ -347,6 +398,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
     public var mtoolDictionaryPath: String?
     public var warnings: [String]
     public var wineConfig: WineGameConfig?
+    public var defaultSpeed: Double?
+    public var defaultVolume: Double?
+    public var startMuted: Bool?
     public var isFavorite: Bool
     public var playTimeSeconds: TimeInterval
     public var lastPlayedAt: Date?
@@ -367,6 +421,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
         mtoolDictionaryPath: String? = nil,
         warnings: [String] = [],
         wineConfig: WineGameConfig? = nil,
+        defaultSpeed: Double? = nil,
+        defaultVolume: Double? = nil,
+        startMuted: Bool? = nil,
         isFavorite: Bool = false,
         playTimeSeconds: TimeInterval = 0,
         lastPlayedAt: Date? = nil,
@@ -386,6 +443,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
         self.mtoolDictionaryPath = mtoolDictionaryPath
         self.warnings = warnings
         self.wineConfig = wineConfig
+        self.defaultSpeed = defaultSpeed
+        self.defaultVolume = defaultVolume
+        self.startMuted = startMuted
         self.isFavorite = isFavorite
         self.playTimeSeconds = playTimeSeconds
         self.lastPlayedAt = lastPlayedAt
@@ -394,6 +454,18 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
 
     public var rootURL: URL {
         URL(fileURLWithPath: rootPath)
+    }
+
+    public var effectiveDefaultSpeed: Double {
+        min(5.0, max(0.5, defaultSpeed ?? 1.0))
+    }
+
+    public var effectiveDefaultVolume: Double {
+        min(1.0, max(0.0, defaultVolume ?? 1.0))
+    }
+
+    public var effectiveStartMuted: Bool {
+        startMuted ?? false
     }
 
     public var iconURL: URL? {
@@ -465,5 +537,64 @@ public struct RuntimeDescriptor: Identifiable, Sendable, Hashable {
         self.intelSupported = intelSupported
         self.executableNames = executableNames
         self.knownAppBundlePaths = knownAppBundlePaths
+    }
+
+    public func localizedDescription(_ lang: AppLanguage) -> String {
+        switch id {
+        case .wkWebView:
+            return L10n.t(
+                "内置 WebKit 运行时，提供同步 Node fs/path/nw 垫片、MTool 词典热替换、修改器与倍速控制。无需额外下载即可运行 RPG Maker MV/MZ、TyranoScript 与 HTML5 游戏。",
+                description,
+                lang
+            )
+        case .easyRPG:
+            return L10n.t(
+                "基于 C++ 原生重写的 RPG Maker 2000 / 2003 开源解释器，支持高清缩放、手柄与干净的存档隔离。",
+                description,
+                lang
+            )
+        case .mkxpZ:
+            return L10n.t(
+                "硬件加速的原生 Ruby RGSS1/2/3 运行时，兼容 Apple Silicon 与 Intel 运行 RPG Maker XP / VX / VX Ace。",
+                description,
+                lang
+            )
+        case .kirikiriSDL2:
+            return L10n.t(
+                "跨平台 SDL2 版 KiriKiri2/Z 原生解析器，流畅运行不含 Windows 专有 DLL 插件的 .xp3 视觉小说。",
+                description,
+                lang
+            )
+        case .onscripterYuri:
+            return L10n.t(
+                "增强型 SDL2 ONScripter 分支，原生支持 UTF-8 / Shift-JIS / GBK 编码与 macOS Retina 高分屏显示。",
+                description,
+                lang
+            )
+        case .ruffle:
+            return L10n.t(
+                "使用 Rust 编写的安全开源 Flash (.swf) 模拟器，基于 Metal 原生硬件加速。",
+                description,
+                lang
+            )
+        case .renpySDK:
+            return L10n.t(
+                "官方模块化 Ren'Py 视觉小说运行环境，完整兼容 Python 2/3 作品。",
+                description,
+                lang
+            )
+        case .nwjs:
+            return L10n.t(
+                "可选 Chromium + Node.js 桌面运行时，供依赖原生 Node 模块（child_process、ffi-napi 等）的 MV/MZ 游戏回退使用。",
+                description,
+                lang
+            )
+        case .microWine:
+            return L10n.t(
+                "自包含 CrossOver 23.7.1 兼容层（wine32on64 + 全部 macOS 动态库），自动配置中日字体与 DXMT Metal，运行含 Win32 DLL 的 Galgame 与独立 exe 游戏。",
+                description,
+                lang
+            )
+        }
     }
 }

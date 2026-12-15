@@ -129,13 +129,13 @@ struct Phase5ReleaseTests {
         #expect(newlyAdded == "谢谢")
     }
 
-    @Test("AppUpdateChecker version comparator compares semver accurately")
+    @Test("AppUpdateManager version comparator compares semver accurately")
     @MainActor
     func testAppUpdateVersionComparison() {
-        #expect(AppUpdateChecker.isNewerVersion("0.5.1", than: "0.5.0") == true)
-        #expect(AppUpdateChecker.isNewerVersion("v1.0.0", than: "0.5.0") == true)
-        #expect(AppUpdateChecker.isNewerVersion("v0.5.0", than: "0.5.0") == false)
-        #expect(AppUpdateChecker.isNewerVersion("0.4.9", than: "0.5.0") == false)
+        #expect(AppUpdateManager.isNewerVersion("0.5.1", than: "0.5.0") == true)
+        #expect(AppUpdateManager.isNewerVersion("v1.0.0", than: "0.5.0") == true)
+        #expect(AppUpdateManager.isNewerVersion("v0.5.0", than: "0.5.0") == false)
+        #expect(AppUpdateManager.isNewerVersion("0.4.9", than: "0.5.0") == false)
     }
 
     @Test("RuntimeManifest caches diskSizeBytes and RuntimeRegistry skips walk when includeDiskSize is false")

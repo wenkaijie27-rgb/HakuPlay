@@ -38,16 +38,16 @@ struct RuntimeManagerView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text("Runtime Governance")
+                        Text(appState.t("运行时治理中心", "Runtime Governance"))
                             .font(.headline.weight(.semibold))
 
-                        Text("\(installedExternalCount) / \(totalExternalCount) Installed · \(RuntimeStorageManager.formatBytes(appState.totalManagedRuntimeBytes)) Managed")
+                        Text("\(installedExternalCount) / \(totalExternalCount) \(appState.t("已安装", "Installed")) · \(RuntimeStorageManager.formatBytes(appState.totalManagedRuntimeBytes)) \(appState.t("已托管", "Managed"))")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
 
                         let updates = appState.updateChecker.availableUpdateCount
                         if updates > 0 {
-                            Text("\(updates) Update(s)")
+                            Text("\(updates) \(appState.t("个可更新", "Update(s)"))")
                                 .font(.system(size: 10, weight: .bold))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
@@ -56,37 +56,55 @@ struct RuntimeManagerView: View {
                         }
                     }
 
-                    Text("External GPL/LGPL engines install into ~/Library/Application Support/HakuPlay/Runtimes/ and run as isolated child processes.")
+                    Text(appState.t("外置开源引擎统一安装至 ~/Library/Application Support/HakuPlay/Runtimes/ 并以独立子进程隔离运行。", "External GPL/LGPL engines install into ~/Library/Application Support/HakuPlay/Runtimes/ and run as isolated child processes."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
 
                     HStack(spacing: 8) {
-                        Text("HakuPlay v\(appState.appUpdateChecker.currentVersion)")
+                        Text("HakuPlay \(appState.appUpdateManager.currentVersionBadge)")
                             .font(.caption2.monospaced())
                             .foregroundStyle(.tertiary)
 
-                        switch appState.appUpdateChecker.status {
+                        switch appState.appUpdateManager.state {
                         case .idle:
-                            Button("Check App Release") {
-                                Task { await appState.checkForAppUpdate() }
+                            Button(appState.t("检查主程序更新", "Check App Release")) {
+                                appState.checkForAppUpdate(userInitiated: true)
                             }
                             .buttonStyle(.link)
                             .font(.caption2)
                         case .checking:
-                            Text("Checking GitHub releases...")
+                            Text(appState.t("正在检测 GitHub Releases...", "Checking GitHub releases..."))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         case .upToDate(let current):
-                            Text("Up to date (v\(current))")
+                            Text("\(appState.t("已是最新版本", "Up to date")) (v\(current))")
                                 .font(.caption2)
                                 .foregroundStyle(.green)
-                        case .updateAvailable(_, let latest, let url):
-                            Link("Download v\(latest) ↗", destination: url)
-                                .font(.caption2.weight(.semibold))
+                        case .available(let release):
+                            Button("\(appState.t("更新至", "Update to")) v\(release.version.formatted)") {
+                                appState.selectedSettingsTab = .general
+                                appState.selectedSidebar = .settings
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption2.weight(.semibold))
+                        case .downloading(let release, let progress):
+                            Text("\(appState.t("正在下载更新", "Downloading")) v\(release.version.formatted) (\(Int((progress * 100).rounded()))%)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        case .preparingSignature:
+                            Text(appState.t("正在签名更新包...", "Signing update..."))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        case .readyToRestart(let release, _):
+                            Button(appState.t("重启升级 v\(release.version.formatted)", "Restart to v\(release.version.formatted)")) {
+                                appState.installAndRelaunchAppUpdate()
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption2.weight(.semibold))
                         case .failed:
-                            Button("Retry App Update Check") {
-                                Task { await appState.checkForAppUpdate() }
+                            Button(appState.t("重试检查更新", "Retry App Update Check")) {
+                                appState.checkForAppUpdate(userInitiated: true)
                             }
                             .buttonStyle(.link)
                             .font(.caption2)
@@ -102,29 +120,29 @@ struct RuntimeManagerView: View {
                     if appState.updateChecker.isChecking {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
-                            Text("Checking...")
+                            Text(appState.t("检测中...", "Checking..."))
                         }
                     } else {
-                        Label("Check Updates", systemImage: "arrow.triangle.2.circlepath")
+                        Label(appState.t("检查更新", "Check Updates"), systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(appState.updateChecker.isChecking)
 
-                Button("Open Folder") {
+                Button(appState.t("打开目录", "Open Folder")) {
                     appState.openRuntimesFolder()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("Install Log") {
+                Button(appState.t("安装日志", "Install Log")) {
                     appState.openInstallLog()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("Rescan") {
+                Button(appState.t("重新扫描", "Rescan")) {
                     Task { await appState.refreshRuntimes(forceRecalculateSizes: true) }
                 }
                 .buttonStyle(.bordered)
@@ -139,14 +157,14 @@ struct RuntimeManagerView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if !tier1Runtimes.isEmpty {
                         RuntimeTierSection(
-                            title: "Tier 1 · Built-in & Native Interpreters",
+                            title: appState.t("Tier 1 · 内置与原生解释器", "Tier 1 · Built-in & Native Interpreters"),
                             runtimes: tier1Runtimes,
                             onRequestUninstall: { dialogModel.pendingTarget = $0 }
                         )
                     }
                     if !tier2Runtimes.isEmpty {
                         RuntimeTierSection(
-                            title: "Tier 2 · Modular On-Demand Runtimes",
+                            title: appState.t("Tier 2 · 模块化按需运行时", "Tier 2 · Modular On-Demand Runtimes"),
                             runtimes: tier2Runtimes,
                             onRequestUninstall: { dialogModel.pendingTarget = $0 }
                         )
@@ -154,7 +172,7 @@ struct RuntimeManagerView: View {
                     if !tier3Runtimes.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             RuntimeTierSection(
-                                title: "Tier 3 · Windows Compatibility Layer (Micro-Wine)",
+                                title: appState.t("Tier 3 · Windows 兼容层 (Micro-Wine)", "Tier 3 · Windows Compatibility Layer (Micro-Wine)"),
                                 runtimes: tier3Runtimes,
                                 onRequestUninstall: { dialogModel.pendingTarget = $0 }
                             )
@@ -169,27 +187,27 @@ struct RuntimeManagerView: View {
             }
         }
         .confirmationDialog(
-            "Reset Default Micro-Wine Prefix?",
+            appState.t("重置默认 Micro-Wine 容器？", "Reset Default Micro-Wine Prefix?"),
             isPresented: Binding(
                 get: { dialogModel.confirmingPrefixReset },
                 set: { if !$0 { dialogModel.confirmingPrefixReset = false } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Reset Prefix", role: .destructive) {
+            Button(appState.t("确认重置容器", "Reset Prefix"), role: .destructive) {
                 Task {
                     await appState.resetDefaultWinePrefix()
                     dialogModel.confirmingPrefixReset = false
                 }
             }
-            Button("Cancel", role: .cancel) {
+            Button(appState.t("取消", "Cancel"), role: .cancel) {
                 dialogModel.confirmingPrefixReset = false
             }
         } message: {
-            Text("Deletes the shared Wine container (~Library/Application Support/HakuPlay/WinePrefixes/default) and stops wineserver. Your imported game folders are untouched.")
+            Text(appState.t("将清理共享容器目录 (~/Library/Application Support/HakuPlay/WinePrefixes/default) 并停止 wineserver，不会删除你的游戏原文件。", "Deletes the shared Wine container (~Library/Application Support/HakuPlay/WinePrefixes/default) and stops wineserver. Your imported game folders are untouched."))
         }
         .confirmationDialog(
-            "Uninstall \(dialogModel.pendingTarget?.descriptor.name ?? "Runtime")?",
+            appState.t("卸载 \(dialogModel.pendingTarget?.descriptor.name ?? "运行时")？", "Uninstall \(dialogModel.pendingTarget?.descriptor.name ?? "Runtime")?"),
             isPresented: Binding(
                 get: { dialogModel.pendingTarget != nil },
                 set: { if !$0 { dialogModel.pendingTarget = nil } }
@@ -197,25 +215,25 @@ struct RuntimeManagerView: View {
             titleVisibility: .visible
         ) {
             if let target = dialogModel.pendingTarget {
-                Button("Move to Trash (\(RuntimeStorageManager.formatBytes(target.diskSizeBytes)))") {
+                Button(appState.t("移至废纸篓 (\(RuntimeStorageManager.formatBytes(target.diskSizeBytes)))", "Move to Trash (\(RuntimeStorageManager.formatBytes(target.diskSizeBytes)))")) {
                     Task {
                         await appState.uninstallRuntime(target.descriptor.id, moveToTrash: true)
                         dialogModel.pendingTarget = nil
                     }
                 }
-                Button("Delete Permanently", role: .destructive) {
+                Button(appState.t("彻底删除", "Delete Permanently"), role: .destructive) {
                     Task {
                         await appState.uninstallRuntime(target.descriptor.id, moveToTrash: false)
                         dialogModel.pendingTarget = nil
                     }
                 }
-                Button("Cancel", role: .cancel) {
+                Button(appState.t("取消", "Cancel"), role: .cancel) {
                     dialogModel.pendingTarget = nil
                 }
             }
         } message: {
             if let target = dialogModel.pendingTarget {
-                Text("This removes HakuPlay's managed copy at ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ and reclaims \(RuntimeStorageManager.formatBytes(target.diskSizeBytes)). Game files and saves are untouched.")
+                Text(appState.t("将清理受管目录 ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ 并释放 \(RuntimeStorageManager.formatBytes(target.diskSizeBytes))，不会影响任何游戏与存档。", "This removes HakuPlay's managed copy at ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ and reclaims \(RuntimeStorageManager.formatBytes(target.diskSizeBytes)). Game files and saves are untouched."))
             }
         }
     }
@@ -293,7 +311,7 @@ private struct RuntimeRowCard: View {
                         }
                     }
 
-                    Text(desc.description)
+                    Text(desc.localizedDescription(appState.lang))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -305,7 +323,7 @@ private struct RuntimeRowCard: View {
                         Circle()
                             .fill(resolved.isAvailable ? Color.green : Color.orange)
                             .frame(width: 7, height: 7)
-                        Text(resolved.sourceDescription)
+                        Text(resolved.localizedSourceDescription(appState.lang))
                             .font(.caption.weight(.semibold))
                     }
                     .padding(.horizontal, 9)
@@ -328,7 +346,7 @@ private struct RuntimeRowCard: View {
             case .fetchingMetadata:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Resolving latest macOS build...")
+                    Text(appState.t("正在检索最新 macOS 构建...", "Resolving latest macOS build..."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -336,23 +354,23 @@ private struct RuntimeRowCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
-                    Text("Downloading \(detail)...")
+                    Text(appState.t("正在下载 \(detail)...", "Downloading \(detail)..."))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             case .extracting:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Extracting runtime & clearing macOS quarantine...")
+                    Text(appState.t("正在解压并清理 macOS 安全隔离标记...", "Extracting runtime & clearing macOS quarantine..."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             case .failed(let message):
                 HStack(spacing: 8) {
-                    Text("Install error: \(message)")
+                    Text(appState.t("安装失败：\(message)", "Install error: \(message)"))
                         .font(.caption)
                         .foregroundStyle(.red)
-                    Button("View Log") {
+                    Button(appState.t("查看日志", "View Log")) {
                         appState.openInstallLog()
                     }
                     .buttonStyle(.bordered)
@@ -366,7 +384,7 @@ private struct RuntimeRowCard: View {
                 HStack(spacing: 8) {
                     if canAutoInstall {
                         if installState.isInProgress {
-                            Button("Cancel") {
+                            Button(appState.t("取消", "Cancel")) {
                                 appState.cancelRuntimeInstall(desc.id)
                             }
                             .buttonStyle(.bordered)
@@ -376,7 +394,7 @@ private struct RuntimeRowCard: View {
                             Button {
                                 appState.installRuntime(desc.id)
                             } label: {
-                                Label("Update to \(latest)", systemImage: "arrow.up.circle.fill")
+                                Label("\(appState.t("升级至", "Update to")) \(latest)", systemImage: "arrow.up.circle.fill")
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
@@ -385,7 +403,9 @@ private struct RuntimeRowCard: View {
                                 appState.installRuntime(desc.id)
                             } label: {
                                 Label(
-                                    resolved.isAvailable ? "Reinstall Latest" : "One-Click Install",
+                                    resolved.isAvailable
+                                        ? appState.t("重装最新版", "Reinstall Latest")
+                                        : appState.t("一键安装", "One-Click Install"),
                                     systemImage: "arrow.down.circle.fill"
                                 )
                             }
@@ -394,7 +414,7 @@ private struct RuntimeRowCard: View {
                         }
                     }
 
-                    Button("Locate .app / Binary...") {
+                    Button(appState.t("手动定位 .app / 程序...", "Locate .app / Binary...")) {
                         appState.locateRuntimeBinary(for: desc.id)
                     }
                     .buttonStyle(.bordered)
@@ -404,7 +424,7 @@ private struct RuntimeRowCard: View {
                         Button {
                             appState.revealRuntimeInFinder(resolved)
                         } label: {
-                            Label("Reveal in Finder", systemImage: "folder")
+                            Label(appState.t("在 Finder 显示", "Reveal in Finder"), systemImage: "folder")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -414,7 +434,7 @@ private struct RuntimeRowCard: View {
                         Button(role: .destructive) {
                             onRequestUninstall()
                         } label: {
-                            Label("Uninstall", systemImage: "trash")
+                            Label(appState.t("卸载", "Uninstall"), systemImage: "trash")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -422,7 +442,7 @@ private struct RuntimeRowCard: View {
                     }
 
                     if resolved.sourceDescription == "Custom Path" {
-                        Button("Clear Custom Path") {
+                        Button(appState.t("清除自定义路径", "Clear Custom Path")) {
                             appState.clearRuntimeBinary(for: desc.id)
                         }
                         .buttonStyle(.bordered)
@@ -432,7 +452,7 @@ private struct RuntimeRowCard: View {
                     Spacer()
 
                     if let releaseURL = URL(string: desc.releasesURL), !desc.releasesURL.isEmpty {
-                        Link("Official Releases ↗", destination: releaseURL)
+                        Link(appState.t("官方发布页 ↗", "Official Releases ↗"), destination: releaseURL)
                             .font(.caption)
                     }
                 }
@@ -454,20 +474,20 @@ private struct RuntimeRowCard: View {
         case .checking:
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini)
-                Text("Checking...")
+                Text(appState.t("检测中...", "Checking..."))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         case .upToDate(let latest):
-            Text("Latest: \(latest)")
+            Text(appState.t("最新: \(latest)", "Latest: \(latest)"))
                 .font(.caption2)
                 .foregroundStyle(.green)
         case .updateAvailable(_, let latest):
-            Text("Update available: \(latest)")
+            Text(appState.t("有新版: \(latest)", "Update available: \(latest)"))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.orange)
         case .notInstalled(let latest):
-            Text("Available: \(latest)")
+            Text(appState.t("可下载: \(latest)", "Available: \(latest)"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         case .failed(let msg):
@@ -477,13 +497,13 @@ private struct RuntimeRowCard: View {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 9, weight: .bold))
-                    Text("Check failed · Retry")
+                    Text(appState.t("检查失败 · 重试", "Check failed · Retry"))
                         .font(.caption2.weight(.medium))
                 }
                 .foregroundStyle(.red)
             }
             .buttonStyle(.plain)
-            .help("\(msg)\nClick to retry checking this runtime.")
+            .help("\(msg)\n\(appState.t("点击单独重试检测该运行时。", "Click to retry checking this runtime."))")
         }
     }
 }
@@ -506,7 +526,7 @@ private struct MicroWineContainerCard: View {
                 Image(systemName: "shippingbox.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
-                Text("Micro-Wine Container & DXMT Tools")
+                Text(appState.t("Micro-Wine 容器与 DXMT 工具", "Micro-Wine Container & DXMT Tools"))
                     .font(.subheadline.weight(.semibold))
 
                 Spacer()
@@ -574,15 +594,18 @@ private struct MicroWineContainerCard: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Text("Recommended companion for modern Unity & Direct3D 11 visual novels on Apple Silicon.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text(appState.t(
+                        "推荐为现代 Unity 与 Direct3D 11 视觉小说安装，将 D3D10/11 实时转译为 Apple Metal。",
+                        "Recommended companion for modern Unity & Direct3D 11 visual novels on Apple Silicon."
+                    ))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
 
                 Spacer()
 
                 if dxmtState.isInProgress {
-                    Button("Cancel") {
+                    Button(appState.t("取消", "Cancel")) {
                         appState.cancelDXMTInstall()
                     }
                     .buttonStyle(.bordered)
@@ -592,7 +615,10 @@ private struct MicroWineContainerCard: View {
                     Button {
                         appState.installDXMT()
                     } label: {
-                        Label(wineStatus.dxmtInstalled ? "Reinstall DXMT" : "Install DXMT", systemImage: "arrow.down.circle.fill")
+                        Label(
+                            wineStatus.dxmtInstalled ? appState.t("重装 DXMT", "Reinstall DXMT") : appState.t("安装 DXMT", "Install DXMT"),
+                            systemImage: "arrow.down.circle.fill"
+                        )
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -606,7 +632,7 @@ private struct MicroWineContainerCard: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .tint(.red)
-                        .help("Remove managed DXMT package")
+                        .help(appState.t("移除托管的 DXMT 组件", "Remove managed DXMT package"))
                     }
                 }
             }
@@ -615,26 +641,26 @@ private struct MicroWineContainerCard: View {
             case .fetchingMetadata:
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Resolving latest DXMT release...")
+                    Text(appState.t("正在获取最新 DXMT 版本...", "Resolving latest DXMT release..."))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             case .downloading(let progress, let detail):
                 VStack(alignment: .leading, spacing: 3) {
                     ProgressView(value: progress).progressViewStyle(.linear)
-                    Text("Downloading DXMT: \(detail)")
+                    Text(appState.t("正在下载 DXMT: \(detail)", "Downloading DXMT: \(detail)"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             case .extracting:
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Extracting DXMT...")
+                    Text(appState.t("正在解压 DXMT...", "Extracting DXMT..."))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             case .failed(let msg):
-                Text("DXMT error: \(msg)")
+                Text(appState.t("DXMT 错误：\(msg)", "DXMT error: \(msg)"))
                     .font(.caption2)
                     .foregroundStyle(.red)
             case .idle, .installed:
@@ -648,11 +674,13 @@ private struct MicroWineContainerCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("Default Container Prefix")
+                            Text(appState.t("默认容器前缀 (Prefix)", "Default Container Prefix"))
                                 .font(.caption.weight(.semibold))
                             let prefixBadgeText: String = {
-                                if !wineStatus.defaultPrefixReady { return "Not Initialized" }
-                                return wineStatus.defaultPrefixNeedsUpgrade ? "CJK Font Update Ready" : "Initialized (CJK Fonts Ready)"
+                                if !wineStatus.defaultPrefixReady { return appState.t("未初始化", "Not Initialized") }
+                                return wineStatus.defaultPrefixNeedsUpgrade
+                                    ? appState.t("CJK 字体可升级", "CJK Font Update Ready")
+                                    : appState.t("已就绪 (CJK 字体完成)", "Initialized (CJK Fonts Ready)")
                             }()
                             let prefixBadgeColor: Color = {
                                 if !wineStatus.defaultPrefixReady { return .secondary }
@@ -665,9 +693,12 @@ private struct MicroWineContainerCard: View {
                                 .background(prefixBadgeColor.opacity(0.18), in: Capsule())
                                 .foregroundStyle(prefixBadgeColor)
                         }
-                        Text("\(wineStatus.prefixCount) prefix(es) · \(RuntimeStorageManager.formatBytes(wineStatus.totalPrefixBytes)) on disk")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        Text(appState.t(
+                            "\(wineStatus.prefixCount) 个容器目录 · 占用 \(RuntimeStorageManager.formatBytes(wineStatus.totalPrefixBytes))",
+                            "\(wineStatus.prefixCount) prefix(es) · \(RuntimeStorageManager.formatBytes(wineStatus.totalPrefixBytes)) on disk"
+                        ))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
@@ -676,7 +707,10 @@ private struct MicroWineContainerCard: View {
                     Button {
                         Task { await appState.initializeDefaultWinePrefix() }
                     } label: {
-                        Label(wineStatus.defaultPrefixReady ? "Re-verify Prefix" : "Init Prefix", systemImage: "wrench.and.screwdriver")
+                        Label(
+                            wineStatus.defaultPrefixReady ? appState.t("校验容器环境", "Re-verify Prefix") : appState.t("初始化容器", "Init Prefix"),
+                            systemImage: "wrench.and.screwdriver"
+                        )
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -689,13 +723,13 @@ private struct MicroWineContainerCard: View {
                     .controlSize(.small)
                     .disabled(!wineInstalled)
 
-                    Button("Open C: Drive") {
+                    Button(appState.t("打开 C: 盘", "Open C: Drive")) {
                         appState.openWinePrefixDriveC()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                    Button("Kill Wineserver") {
+                    Button(appState.t("结束 Wineserver", "Kill Wineserver")) {
                         appState.killWineServer()
                     }
                     .buttonStyle(.bordered)
@@ -705,7 +739,7 @@ private struct MicroWineContainerCard: View {
                     Spacer()
 
                     if wineStatus.defaultPrefixReady {
-                        Button("Reset Prefix", role: .destructive) {
+                        Button(appState.t("重置容器", "Reset Prefix"), role: .destructive) {
                             onRequestPrefixReset()
                         }
                         .buttonStyle(.bordered)

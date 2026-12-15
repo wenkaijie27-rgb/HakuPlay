@@ -375,6 +375,8 @@ public final class RunningSession: Identifiable {
     public private(set) var exitCode: Int32?
     public private(set) var logs: String = ""
 
+    public var processIdentifier: pid_t? { process?.processIdentifier }
+
     private var process: Process?
     private var outputPipe: Pipe?
     private var onExit: (@MainActor (TimeInterval) -> Void)?

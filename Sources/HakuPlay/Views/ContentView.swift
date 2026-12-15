@@ -23,10 +23,14 @@ struct ContentView: View {
                     switch appState.selectedSidebar {
                     case .allGames, .favorites, .engine:
                         LibraryView()
+                    case .discover:
+                        DiscoverGamesView()
                     case .runtimes:
                         RuntimeManagerView()
                     case .translationOCR:
                         TranslationSettingsView()
+                    case .settings:
+                        SettingsView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,6 +94,9 @@ struct ContentView: View {
         .sheet(item: $state.activeDiagnostic) { report in
             LaunchDiagnosticSheet(report: report)
         }
+        .sheet(isPresented: $state.showingOnboarding) {
+            OnboardingView()
+        }
     }
 
     // MARK: - Left Sidebar (LocalOCR Calm Native Style)
@@ -113,14 +120,14 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 34)
-            .padding(.bottom, 10)
+            .padding(.top, 28)
+            .padding(.bottom, 6)
 
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 4) {
-                    SidebarSectionHeader(title: "LIBRARY")
+            ScrollView(showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 3) {
+                    SidebarSectionHeader(title: appState.t("游戏库", "LIBRARY"))
                     SidebarRowButton(
-                        title: "All Games",
+                        title: appState.t("全部游戏", "All Games"),
                         symbol: "square.grid.2x2.fill",
                         badge: appState.games.count > 0 ? "\(appState.games.count)" : nil,
                         isSelected: appState.selectedSidebar == .allGames
@@ -130,7 +137,7 @@ struct ContentView: View {
 
                     let stats = computeSidebarStats()
                     SidebarRowButton(
-                        title: "Favorites",
+                        title: appState.t("收藏夹", "Favorites"),
                         symbol: "star.fill",
                         badge: stats.favoriteCount > 0 ? "\(stats.favoriteCount)" : nil,
                         isSelected: appState.selectedSidebar == .favorites
@@ -138,10 +145,19 @@ struct ContentView: View {
                         appState.selectedSidebar = .favorites
                     }
 
+                    SidebarRowButton(
+                        title: appState.t("发现 / 下载", "Discover"),
+                        symbol: "safari",
+                        badge: nil,
+                        isSelected: appState.selectedSidebar == .discover
+                    ) {
+                        appState.selectedSidebar = .discover
+                    }
+
                     let activeEngines = GameEngine.allCases.filter { (stats.engineCounts[$0] ?? 0) > 0 }
                     if !activeEngines.isEmpty {
-                        SidebarSectionHeader(title: "ENGINES")
-                            .padding(.top, 10)
+                        SidebarSectionHeader(title: appState.t("引擎分类", "ENGINES"))
+                            .padding(.top, 7)
                         ForEach(activeEngines) { engine in
                             let count = stats.engineCounts[engine] ?? 0
                             SidebarRowButton(
@@ -155,11 +171,11 @@ struct ContentView: View {
                         }
                     }
 
-                    SidebarSectionHeader(title: "SYSTEM")
-                        .padding(.top, 10)
+                    SidebarSectionHeader(title: appState.t("系统与工具", "SYSTEM"))
+                        .padding(.top, 7)
                     let updateCount = appState.updateChecker.availableUpdateCount
                     SidebarRowButton(
-                        title: "Runtime Manager",
+                        title: appState.t("运行时管理", "Runtime Manager"),
                         symbol: "cpu",
                         badge: updateCount > 0 ? "↑\(updateCount)" : nil,
                         badgeAccent: updateCount > 0,
@@ -168,17 +184,35 @@ struct ContentView: View {
                         appState.selectedSidebar = .runtimes
                     }
                     SidebarRowButton(
-                        title: "Translation & OCR",
+                        title: appState.t("翻译与 OCR", "Translation & OCR"),
                         symbol: "text.viewfinder",
                         badge: nil,
                         isSelected: appState.selectedSidebar == .translationOCR
                     ) {
                         appState.selectedSidebar = .translationOCR
                     }
+                    let hasAppUpdate = appState.appUpdateManager.state.hasActionableUpdate
+                    SidebarRowButton(
+                        title: appState.t("设置与弹窗", "Settings"),
+                        symbol: "gearshape.fill",
+                        badge: hasAppUpdate ? "↑" : nil,
+                        badgeAccent: hasAppUpdate,
+                        isSelected: appState.selectedSidebar == .settings
+                    ) {
+                        appState.selectedSidebar = .settings
+                    }
+                }
+                .padding(.bottom, 10)
+            }
+            .mask {
+                VStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 12)
                 }
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             Divider()
                 .padding(.horizontal, 12)
@@ -189,9 +223,9 @@ struct ContentView: View {
                     .fill(Color.green)
                     .frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Menu Bar Resident")
+                    Text(appState.t("菜单栏后台常驻", "Menu Bar Resident"))
                         .font(.caption.weight(.semibold))
-                    Text("Stays active when closed")
+                    Text(appState.t("关闭窗口保持后台运行", "Stays active when closed"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -224,16 +258,16 @@ struct ContentView: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
-                HeaderActionButton(title: "Import Folder", symbol: "folder.badge.plus", isProminent: false) {
+                HeaderActionButton(title: appState.t("导入文件夹", "Import Folder"), symbol: "folder.badge.plus", isProminent: false) {
                     appState.pickAndImportFolder()
                 }
-                HeaderActionButton(title: "Import Archive", symbol: "archivebox", isProminent: false) {
+                HeaderActionButton(title: appState.t("导入压缩包", "Import Archive"), symbol: "archivebox", isProminent: false) {
                     appState.pickAndImportArchive()
                 }
                 HeaderActionButton(title: "Local OCR", symbol: "text.viewfinder", isProminent: true) {
                     appState.toggleOCROverlay()
                 }
-                .help("Toggle floating Vision OCR translation overlay (⇧⌘T)")
+                .help(appState.t("切换 Apple Vision 悬浮翻译取景框 (⇧⌘T)", "Toggle floating Vision OCR translation overlay (⇧⌘T)"))
             }
             .layoutPriority(1)
         }
@@ -254,22 +288,43 @@ struct ContentView: View {
 
     private var sectionTitle: String {
         switch appState.selectedSidebar {
-        case .allGames: return "Game Library"
-        case .favorites: return "Favorites"
+        case .allGames: return appState.t("游戏库", "Game Library")
+        case .favorites: return appState.t("收藏夹", "Favorites")
+        case .discover: return appState.t("发现免费游戏与 URL 导入", "Discover Games & URL Import")
         case .engine(let e): return e.displayName
-        case .runtimes: return "Runtime Manager"
-        case .translationOCR: return "Translation & Local OCR"
+        case .runtimes: return appState.t("运行时管理中心", "Runtime Manager")
+        case .translationOCR: return appState.t("翻译与 Local OCR", "Translation & Local OCR")
+        case .settings: return appState.t("HakuPlay 设置与弹窗定制", "Settings & Popover Studio")
         }
     }
 
     private var sectionSubtitle: String {
         switch appState.selectedSidebar {
         case .allGames, .favorites, .engine:
-            return "Tier 1 / 2 / 3 native launcher · Drop folders, .exe, .zip, .7z, .rar, or .swf"
+            return appState.t(
+                "Tier 1 / 2 / 3 原生启动器 · 支持拖入文件夹、.exe、.zip、.7z、.rar 或 .swf",
+                "Tier 1 / 2 / 3 native launcher · Drop folders, .exe, .zip, .7z, .rar, or .swf"
+            )
+        case .discover:
+            return appState.t(
+                "BYOS 可选开源免费站（默认零启用）与直链 URL 一键下载解压",
+                "Bring Your Own Source (zero defaults enabled) & direct archive URL importer"
+            )
         case .runtimes:
-            return "One-click open-source runtime governance & isolated process manager"
+            return appState.t(
+                "开源运行时一键安装、版本巡检与进程沙盒治理",
+                "One-click open-source runtime governance & isolated process manager"
+            )
         case .translationOCR:
-            return "Apple Vision floating OCR overlay, MTool dictionaries & Ollama/OpenAI fallback"
+            return appState.t(
+                "Apple Vision 悬浮翻译取景框、MTool 词典及 Ollama / OpenAI 备选翻译",
+                "Apple Vision floating OCR overlay, MTool dictionaries & Ollama/OpenAI fallback"
+            )
+        case .settings:
+            return appState.t(
+                "中英文语言切换、常驻生命周期、控制中心菜单栏弹窗实时定制与默认倍速",
+                "Bilingual switcher, resident lifecycle, WYSIWYG menu bar popover & default gameplay boost"
+            )
         }
     }
 }
@@ -388,16 +443,21 @@ private struct ActiveSessionsFloatingBar: View {
                                 Circle()
                                     .fill(session.isRunning ? Color.green : Color.secondary)
                                     .frame(width: 7, height: 7)
-                                Text(session.game.title)
-                                    .font(.caption.weight(.semibold))
-                                    .lineLimit(1)
+                                Button {
+                                    appState.focusSession(session)
+                                } label: {
+                                    Text(session.game.title)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
                                 Text(session.backend.shortBadgeName)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
 
                                 if let report = appState.sessionDiagnostics[session.id] {
-                                    Button("Diagnose") {
+                                    Button(appState.t("诊断", "Diagnose")) {
                                         appState.activeDiagnostic = report
                                     }
                                     .buttonStyle(.glass)
@@ -406,21 +466,34 @@ private struct ActiveSessionsFloatingBar: View {
                                 }
 
                                 if !session.logs.isEmpty {
-                                    Button("Logs") {
+                                    Button(appState.t("日志", "Logs")) {
                                         appState.viewingSessionLogs = session
                                     }
                                     .buttonStyle(.glass)
                                     .controlSize(.mini)
                                 }
 
-                                if session.isRunning && session.backend != .wkWebView {
-                                    Button("Stop") {
-                                        session.terminate()
+                                if session.isRunning {
+                                    Button {
+                                        appState.openHDUpscaler(
+                                            preferredTitle: session.game.title,
+                                            engineHint: session.game.engine
+                                        )
+                                    } label: {
+                                        Label(appState.t("超清", "HD"), systemImage: "sparkles.tv")
+                                    }
+                                    .buttonStyle(.glass)
+                                    .controlSize(.mini)
+                                    .tint(.accentColor)
+                                    .help(appState.t("使用超清画质增强放大此游戏画面 (⌥⌘U)", "Open HD Upscale Viewport for this game (⌥⌘U)"))
+
+                                    Button(appState.t("停止", "Stop")) {
+                                        appState.stopSession(session)
                                     }
                                     .buttonStyle(.glass)
                                     .controlSize(.mini)
                                     .tint(.red)
-                                } else if !session.isRunning {
+                                } else {
                                     Button {
                                         appState.dismissSession(session)
                                     } label: {
@@ -429,7 +502,7 @@ private struct ActiveSessionsFloatingBar: View {
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(.secondary)
-                                    .help("Dismiss finished session")
+                                    .help(appState.t("关闭已退出会话记录", "Dismiss finished session"))
                                 }
                             }
                             .padding(.horizontal, 10)
@@ -457,7 +530,7 @@ private struct ActiveSessionsFloatingBar: View {
                         .frame(width: 1, height: 16)
                         .padding(.horizontal, 6)
 
-                    Button("Clear") {
+                    Button(appState.t("清空", "Clear")) {
                         appState.clearExitedSessions()
                     }
                     .buttonStyle(.glass)

@@ -3,7 +3,27 @@ import Foundation
 /// Builds a self-contained RPG Maker MV-compatible interactive demo game so users can immediately
 /// test WKWebView runtime, synchronous Node `fs` saving, speed multiplier, trainer controls, MTool hooks, and Local OCR.
 public struct DemoGameBuilder: Sendable {
+    public static let currentDemoVersion = 2
+    public static let versionMarkerFile = ".haku_demo_version"
+
     public init() {}
+
+    @discardableResult
+    public func upgradeDemoGameIfNeeded(at rootURL: URL) -> Bool {
+        let systemJSON = rootURL.appendingPathComponent("www/data/System.json")
+        let isDemoDir = rootURL.lastPathComponent == "HakuPlay-Demo-RPG"
+            || ((try? String(contentsOf: systemJSON, encoding: .utf8))?.contains("HakuPlay Demo") == true)
+        guard isDemoDir else { return false }
+
+        let markerURL = rootURL.appendingPathComponent(Self.versionMarkerFile)
+        if let raw = try? String(contentsOf: markerURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           let ver = Int(raw), ver >= Self.currentDemoVersion {
+            return false
+        }
+
+        _ = try? createDemoGame(at: rootURL)
+        return true
+    }
 
     public func createDemoGame(at rootURL: URL) throws -> URL {
         let fm = FileManager.default
@@ -35,9 +55,21 @@ public struct DemoGameBuilder: Sendable {
         // HakuPlay MV Demo Core Stub
         window.$gameParty = {
             _gold: 500,
+            _actors: [{
+                name: "Hero",
+                _hp: 45,
+                mhp: 100,
+                _mp: 12,
+                mmp: 50,
+                get hp() { return this._hp; },
+                get mp() { return this._mp; },
+                recoverAll: function() { this._hp = this.mhp; this._mp = this.mmp; }
+            }],
             gold: function() { return this._gold; },
-            gainGold: function(n) { this._gold = Math.max(0, this._gold + n); }
+            gainGold: function(n) { this._gold = Math.max(0, this._gold + n); },
+            members: function() { return this._actors; }
         };
+        window.$gamePlayer = { _through: false };
         window.$gameVariables = {
             _data: { 1: 1, 2: 100 },
             value: function(id) { return this._data[id] || 0; },
@@ -121,6 +153,7 @@ public struct DemoGameBuilder: Sendable {
             <div class="controls">
               <button onclick="nextLine()">Next Dialogue (Space)</button>
               <button class="secondary" onclick="earnGold()">+100 Gold</button>
+              <button class="secondary" onclick="playTestChime()">Test Audio Chime</button>
               <button class="secondary" onclick="saveProgress()">Test Sync fs.writeFileSync Save</button>
               <button class="secondary" onclick="loadProgress()">Test Sync fs.readFileSync Load</button>
             </div>
@@ -195,9 +228,33 @@ public struct DemoGameBuilder: Sendable {
             }
 
             function updateStats() {
+              const hero = $gameParty.members()[0];
+              const clip = $gamePlayer._through ? " · NoClip" : "";
               document.getElementById("stats").textContent =
-                `Gold: ${$gameParty.gold()} G · Var[1]: ${$gameVariables.value(1)} · Frame: ${frame}`;
+                `Gold: ${$gameParty.gold()} G · HP: ${hero.hp}/${hero.mhp}${clip} · Var[1]: ${$gameVariables.value(1)} · Frame: ${frame}`;
             }
+
+            let sharedAudioCtx = null;
+            function playTestChime() {
+              try {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+                const now = sharedAudioCtx.currentTime;
+                const osc = sharedAudioCtx.createOscillator();
+                const gain = sharedAudioCtx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(523.25, now);
+                osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.16);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                osc.connect(gain);
+                gain.connect(sharedAudioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.30);
+              } catch (e) {}
+            }
+
+            window.addEventListener("haku-trainer-updated", updateStats);
 
             const canvas = document.getElementById("scene");
             const ctx = canvas.getContext("2d");
@@ -239,6 +296,11 @@ public struct DemoGameBuilder: Sendable {
         </html>
         """
         try indexHTML.write(to: wwwURL.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+        try "\(Self.currentDemoVersion)".write(
+            to: rootURL.appendingPathComponent(Self.versionMarkerFile),
+            atomically: true,
+            encoding: .utf8
+        )
 
         return rootURL
     }

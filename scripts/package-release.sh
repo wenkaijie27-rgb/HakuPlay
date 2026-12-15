@@ -24,8 +24,8 @@ fi
 
 echo "==> Packaging HakuPlay v${VERSION} release artifacts..."
 "$ROOT_DIR/scripts/test.sh"
-"$ROOT_DIR/scripts/build-app.sh"
-"$ROOT_DIR/scripts/build-app.sh" --lite-intel
+"$ROOT_DIR/scripts/build-app.sh" --adhoc
+"$ROOT_DIR/scripts/build-app.sh" --lite-intel --adhoc
 
 RELEASE_DIR="$ROOT_DIR/dist/release"
 STAGING_ROOT="$ROOT_DIR/dist/.release-staging"
