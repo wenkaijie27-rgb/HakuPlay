@@ -74,6 +74,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     private let startedAt = Date()
 
     private var processingLimit: EnhancementLimit = .window
+    private weak var activeFilePanel: NSSavePanel?
     public var currentSpeed: Double { hudState.speedMultiplier }
     public var currentVolume: Double { hudState.volume }
     public var currentMuted: Bool { hudState.isMuted }
@@ -301,9 +302,18 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     }
 
     public func showAndFocus() {
+        guard let window else {
+            showWindow(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
         showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -456,14 +466,48 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         }
     }
 
+    private func presentFilePanel(
+        _ panel: NSSavePanel,
+        completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+    ) {
+        if let existing = activeFilePanel {
+            activeFilePanel = nil
+            existing.cancel(nil)
+            existing.orderOut(nil)
+        }
+        activeFilePanel = panel
+        NSApp.activate(ignoringOtherApps: true)
+
+        let finish: @MainActor (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            panel.orderOut(nil)
+            if self?.activeFilePanel === panel {
+                self?.activeFilePanel = nil
+            }
+            completion(response)
+        }
+
+        if let window, window.isVisible {
+            panel.beginSheetModal(for: window) { response in
+                Task { @MainActor in
+                    finish(response)
+                }
+            }
+        } else {
+            panel.begin { response in
+                Task { @MainActor in
+                    finish(response)
+                }
+            }
+        }
+    }
+
     private func pickMToolDictionary() {
         let panel = NSOpenPanel()
         panel.title = "Select MTool ManualTransFile.json"
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
+        presentFilePanel(panel) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -486,8 +530,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         panel.title = "Export MTool ManualTransFile.json (with untranslated lines)"
         panel.nameFieldStringValue = "ManualTransFile.json"
         panel.allowedContentTypes = [.json]
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
+        presentFilePanel(panel) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }

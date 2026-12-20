@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 private final class TranslationTestModel: ObservableObject {
-    @Published var testInput = "ようこそ、冒険者さん！ここはハクプレイのテスト村です。"
+    @Published var testInput = "ようこそ、冒険者さん！ここはプレイフォリオのテスト村です。"
     @Published var testOutput = ""
     @Published var isTesting = false
     @Published var testError = ""

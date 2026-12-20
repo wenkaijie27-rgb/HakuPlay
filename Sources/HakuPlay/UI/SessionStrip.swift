@@ -124,7 +124,10 @@ struct SessionStrip: View {
                     state.expanded = false
                     appState.selectControlSession(session.id)
                     onFocus()
-                    appState.focusSession(session)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(90))
+                        appState.focusSession(session)
+                    }
                 }
             }
             HStack {

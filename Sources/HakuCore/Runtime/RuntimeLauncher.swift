@@ -117,7 +117,7 @@ public struct RuntimeLauncher: Sendable {
             } else {
                 env["DYLD_INSERT_LIBRARIES"] = dylibPath
             }
-            notes.append("HakuCompanion attached (per-game speed, CoreAudio volume/mute & native FPS hook).")
+            notes.append("\(PlayfolioBrand.name) Companion attached (per-game speed, CoreAudio volume/mute & native FPS hook).")
         }
         return LaunchPlan(
             backend: rawPlan.backend,

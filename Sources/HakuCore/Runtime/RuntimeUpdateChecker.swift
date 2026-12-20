@@ -80,6 +80,56 @@ public final class RuntimeUpdateChecker {
         statuses[backend] ?? .unknown
     }
 
+    nonisolated public static func localizedFailureSummary(for rawMessage: String, lang: AppLanguage) -> String {
+        let trimmed = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+
+        if lower.contains("403") {
+            return L10n.t("源站限流 (HTTP 403)", "Rate limited (HTTP 403)", lang)
+        }
+        if lower.contains("429") {
+            return L10n.t("源站限流 (HTTP 429)", "Rate limited (HTTP 429)", lang)
+        }
+        if lower.contains("rate limit") {
+            return L10n.t("源站限流", "Rate limited", lang)
+        }
+        if lower.contains("404") {
+            return L10n.t("发布页未找到 (HTTP 404)", "Not found (HTTP 404)", lang)
+        }
+        if let http5xx = extractHTTP5xxCode(from: lower) {
+            return L10n.t("源站异常 (HTTP \(http5xx))", "Upstream error (HTTP \(http5xx))", lang)
+        }
+        if lower.contains("timed out") || lower.contains("timeout") {
+            return L10n.t("请求超时", "Request timed out", lang)
+        }
+        if lower.contains("offline")
+            || lower.contains("not connected")
+            || lower.contains("cannot connect")
+            || lower.contains("hostname")
+            || lower.contains("network")
+            || lower.contains("connection lost") {
+            return L10n.t("网络连接失败", "Network error", lang)
+        }
+        if lower.contains("compatible macos release asset") || lower.contains("nomatchingmacosasset") {
+            return L10n.t("暂无匹配 macOS 构建", "No macOS build found", lang)
+        }
+        if trimmed.count > 36 {
+            return String(trimmed.prefix(36)) + "…"
+        }
+        return trimmed.isEmpty ? L10n.t("未知错误", "Unknown error", lang) : trimmed
+    }
+
+    nonisolated private static let httpStatusRegex = try? NSRegularExpression(pattern: #"\b(5\d{2})\b"#)
+
+    nonisolated private static func extractHTTP5xxCode(from lower: String) -> String? {
+        guard let regex = httpStatusRegex,
+              let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
+              let range = Range(match.range(at: 1), in: lower) else {
+            return nil
+        }
+        return String(lower[range])
+    }
+
     public var availableUpdateCount: Int {
         statuses.values.filter {
             if case .updateAvailable = $0 { return true }

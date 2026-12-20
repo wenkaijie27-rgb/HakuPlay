@@ -199,7 +199,7 @@ public struct SaveArchiveCodec: Sendable {
             appVersion: appVersion,
             exportedAt: Date(),
             gameID: game.id,
-            gameTitle: game.title,
+            gameTitle: game.displayTitle,
             engine: game.engine,
             includesSnapshots: includeSnapshots,
             saveFileCount: saveFileCount,

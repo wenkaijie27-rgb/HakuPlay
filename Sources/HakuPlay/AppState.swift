@@ -417,6 +417,9 @@ public final class AppState {
             showToast(t("\(backend.shortBadgeName) 有新版本: \(latest)", "Update available for \(backend.shortBadgeName): \(latest)"))
         } else if case .upToDate(let latest) = updateChecker.status(for: backend) {
             showToast(t("\(backend.shortBadgeName) 已是最新版 (\(latest))", "\(backend.shortBadgeName) is up to date (\(latest))"))
+        } else if case .failed(let raw) = updateChecker.status(for: backend) {
+            let reason = RuntimeUpdateChecker.localizedFailureSummary(for: raw, lang: lang)
+            showToast(t("\(backend.shortBadgeName) 检查失败：\(reason)", "\(backend.shortBadgeName) check failed: \(reason)"))
         }
     }
 
@@ -568,10 +571,8 @@ public final class AppState {
         if let swfType = UTType(filenameExtension: "swf") { types.append(swfType) }
         if let exeType = UTType(filenameExtension: "exe") { types.append(exeType) }
         panel.allowedContentTypes = types
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
             guard response == .OK else { return }
-            let urls = panel.urls
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 for url in urls {
@@ -591,9 +592,8 @@ public final class AppState {
         if let sevenZ = UTType(filenameExtension: "7z") { types.append(sevenZ) }
         if let rar = UTType(filenameExtension: "rar") { types.append(rar) }
         panel.allowedContentTypes = types
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
             Task { @MainActor [weak self] in
                 await self?.importURL(url)
             }
@@ -628,7 +628,7 @@ public final class AppState {
                 if results.count == 1 {
                     let ready = resolvedRuntime(for: last.preferredBackend)?.isAvailable ?? false
                     let hint = ready ? "\(last.preferredBackend.shortBadgeName) ready" : "Install \(last.preferredBackend.shortBadgeName) in 1 click"
-                    showToast("Imported \"\(last.title)\" (\(last.engine.shortBadge) · \(hint))")
+                    showToast("Imported \"\(last.displayTitle)\" (\(last.engine.shortBadge) · \(hint))")
                 } else {
                     showToast("Imported \(results.count) games from \"\(url.lastPathComponent)\"")
                 }
@@ -666,7 +666,7 @@ public final class AppState {
             if let last = lastEntry {
                 selectedGameID = last.id
                 if results.count == 1 {
-                    showToast("Extracted \(extractResult.extractedFileCount) files (\(extractResult.detectedFilenameEncoding)) → \"\(last.title)\"")
+                    showToast("Extracted \(extractResult.extractedFileCount) files (\(extractResult.detectedFilenameEncoding)) → \"\(last.displayTitle)\"")
                 } else {
                     showToast("Extracted & imported \(results.count) games (\(extractResult.detectedFilenameEncoding))")
                 }
@@ -1142,9 +1142,8 @@ public final class AppState {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.treatsFilePackagesAsDirectories = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 try? await self.libraryStore.setCustomRuntimePath(url.path, for: backend)
@@ -1189,9 +1188,8 @@ public final class AppState {
         panel.title = "Load Global MTool ManualTransFile.json for OCR"
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
@@ -1210,9 +1208,8 @@ public final class AppState {
         panel.title = "Export Shared MTool ManualTransFile.json"
         panel.nameFieldStringValue = "ManualTransFile.json"
         panel.allowedContentTypes = [.json]
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentSave(panel) { [weak self] response, url in
+            guard response == .OK, let url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
@@ -1264,9 +1261,8 @@ public final class AppState {
         df.dateFormat = "yyyyMMdd"
         panel.nameFieldStringValue = "\(PlayfolioBrand.name)-Backup-\(df.string(from: Date())).json"
         panel.allowedContentTypes = [.json]
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentSave(panel) { [weak self] response, url in
+            guard response == .OK, let url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
@@ -1279,8 +1275,11 @@ public final class AppState {
                     )
                     try data.write(to: url, options: .atomic)
                     let msg = self.t("已导出配置备份：\(url.lastPathComponent)", "Exported settings backup: \(url.lastPathComponent)")
-                    self.flashSettingsNotice(msg)
-                    self.showToast(msg)
+                    if self.selectedSidebar == .settings {
+                        self.flashSettingsNotice(msg)
+                    } else {
+                        self.showToast(msg)
+                    }
                 } catch {
                     self.bannerError = error.localizedDescription
                 }
@@ -1294,9 +1293,8 @@ public final class AppState {
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
@@ -1317,8 +1315,11 @@ public final class AppState {
                     self.setAppLanguage(self.settings.appLanguage)
                     self.applyAppearanceAndHoverStyle()
                     let msg = importOut.result.summaryText(lang: self.lang)
-                    self.flashSettingsNotice(msg)
-                    self.showToast(msg)
+                    if self.selectedSidebar == .settings {
+                        self.flashSettingsNotice(msg)
+                    } else {
+                        self.showToast(msg)
+                    }
                 } catch {
                     self.bannerError = error.localizedDescription
                 }
@@ -1331,9 +1332,8 @@ public final class AppState {
         panel.title = "Merge Community / Patch ManualTransFile.json"
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
@@ -1384,12 +1384,9 @@ public final class AppState {
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                onPicked(url)
-            }
+        FilePanelPresenter.presentOpen(panel) { response, urls in
+            guard response == .OK, let url = urls.first else { return }
+            onPicked(url)
         }
     }
 
@@ -1484,15 +1481,14 @@ public final class AppState {
         panel.title = t("导出便携存档归档", "Export Portable Save Archive")
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd"
-        let safeTitle = game.title
+        let safeTitle = game.displayTitle
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         panel.nameFieldStringValue = "\(safeTitle.isEmpty ? "Game" : safeTitle)-Saves-\(df.string(from: Date())).\(SaveArchiveCodec.fileExtension)"
         panel.allowedContentTypes = [.zip]
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentSave(panel) { [weak self] response, url in
+            guard response == .OK, let url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
@@ -1523,9 +1519,8 @@ public final class AppState {
         panel.allowedContentTypes = [.zip]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {

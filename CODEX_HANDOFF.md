@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-20 10:10 PST · 首轮 `v0.9.1` Gemini Computer Use QA 整改完成（`0.9.1 build 21` 本地持久签名包 + 本地提交，未推送 GitHub）。** 已修复报告中的全部 2 项 P1 与 4 项 P2：新增 [FilePanelPresenter.swift](Sources/HakuPlay/UI/FilePanelPresenter.swift) 统一 `NSOpenPanel`/`NSSavePanel` 为单实例 `beginSheetModal(for:)` 并显式 `orderOut(nil)`（含 `WebGameWindowController`）；合并备份导出/恢复双 Toast 并加大常规设置页底距；完成 `HakuCompanion` / `ハクプレイ` / `(HakuPlay Demo)` 等界面与归档导出命名统一（保留内部目录/Bundle ID/签名证书名不变）；移除「外观与菜单栏弹窗」双层嵌套 `ScrollView` 并补充底部渐隐与滚动条提示；修复 `SessionStrip` `⋯ → 切换到游戏` 与菜单栏弹窗聚焦抢焦点；为运行时管理中心单组件检查失败补充可读原因摘要与重试 Toast。111/111 单测全过（`0.717s`）；双架构持久签名包已更新至 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 / 21`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 21`）。`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪。待用户复测并决定是否发布 `v0.9.2` / `v1.0.0`。
+
 **2026-12-20 07:36 PST · Stage P5 完成，`Playfolio v0.9.1 (build 20)` 已正式发布至 GitHub Releases。** 已更新 [README.md](README.md)、[PROGRESS.md](PROGRESS.md) 与 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md)（10 大像素级验收场景）；打包双架构公开 ad-hoc 发布包至 `dist/release/`（`Playfolio-0.9.1-arm64-macOS27.dmg/.zip`、`Playfolio-Lite-0.9.1-x86_64-macOS26.dmg/.zip`、`SHA256SUMS.txt`）；确认无运行中主程序后更新本机持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 build 20`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 build 20`）；推送 `main` 与 `v0.9.1` 标签并创建 GitHub Release（`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪）。待用户按 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 执行 Gemini Computer Use 像素级实机验收。
 
 **2026-12-20 07:21 PST · Stage P4 已完成（`0.9.1 build 19` 本地候选包）。** 交付便携存档与快照归档 `.playfolio-save.zip`（`SaveArchiveCodec` 导出/安全校验防符号链接逃逸/替换前自动备份或仅存为新快照，无损合并历史快照）、零默认链接 BYOS 社区 MTool 词典与兼容配方订阅（`CommunityFeedManager` 只读预览、自动剔除并告警不安全字段 `dllOverrides`/`customArguments`/`env`/`executablePath` 等、冲突安全合并），以及菜单栏弹窗深/浅液态玻璃对比度衬底、色阶增强与勾选/无障碍选中态打磨（`StatusPopoverView` + `StatusBarController.showPopup` 同步外观）。109/109 单测全过；双架构签名包位于 [dist/P4/Playfolio.app](dist/P4/Playfolio.app) 与 [dist/P4/Playfolio Lite.app](<dist/P4/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P5（文档/Prompt 更新、Gemini Computer Use 像素级 QA、及经用户明确授权后发布 GitHub Release）。
@@ -38,6 +40,29 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-20 10:10 PST · 首轮 `v0.9.1` Gemini Computer Use QA 整改（2 P1 + 4 P2，`0.9.1 build 21`）
+
+- **需求与接手基线**：用户提交 Gemini Computer Use 对 `Playfolio v0.9.1 (build 20)` 的实机验收报告（综合 8.6 / 10，含 2 项 P1 与 4 项 P2），要求核实并全面修复。接手基线为 `main` 分支 `cdbf199`（tag `v0.9.1`，与 `origin/main` 同步；历史未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。本轮未执行 `git push`、未改动 GitHub Releases。
+- **问题核实与实际变更（文件与符号）**：
+  1. **P1-2 连续 `NSOpenPanel`/`NSSavePanel` 叠层残留**：新增 [FilePanelPresenter.swift](Sources/HakuPlay/UI/FilePanelPresenter.swift)（单实例 `activePanel` 自动取消旧面板、解析可见宿主窗口及顶层 `.attachedSheet`、排除菜单栏与 OCR 等 `NSPanel`、统一 `beginSheetModal(for:)` 并在回调先 `orderOut(nil)` 再清引用）；替换 [AppState.swift](Sources/HakuPlay/AppState.swift) 全部 11 处与 [GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift) 的 `pickDictionary()`；在 [WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift) 新增 `activeFilePanel` 与 `presentFilePanel(_:completion:)` 覆盖 `pickMToolDictionary()` / `exportMissingMToolKeys()`。
+  2. **P1-1 备份导出/恢复双 Toast 叠层遮挡底部开关**：[AppState.swift](Sources/HakuPlay/AppState.swift) 的 `exportSettingsBackup` / `importSettingsBackup` 在 `selectedSidebar == .settings` 时仅调用 `flashSettingsNotice(msg)`，否则调用 `showToast(msg)`；[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 顶部绿色提示胶囊增加 `.truncationMode(.tail)` / `.help(notice)`，`.general` 标签页底部边距 `20 → 28`。
+  3. **P2-1 残留旧品牌文案与默认文件名**：[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 权限清单副文案改为 `\(PlayfolioBrand.name) 内置原生伴生组件`；[TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift) 连通性测试默认句改为 `ここはプレイフォリオのテスト村です。`；[AppState.swift](Sources/HakuPlay/AppState.swift) 导入 Toast 与 `.playfolio-save.zip` 默认文件名改用 `displayTitle`；[SaveArchiveCodec.swift](Sources/HakuCore/Library/SaveArchiveCodec.swift) 归档 `manifest.gameTitle` 改用 `game.displayTitle`（保留库内旧存储标题兼容升级）；[GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift) `GameInspectorModel.init` 展示名归一化为 `displayTitle`；[RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift) 日志提示改为 `\(PlayfolioBrand.name) Companion attached`。
+  4. **P2-2 「外观与菜单栏弹窗」裁切与嵌套滚动**：[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 在 `SettingsStudioNoticeModel` 新增 `studioStageWidth`（保持零 `@State`），移除 Split Workspace 内左右两处嵌套 `ScrollView`（左侧改用 `.onGeometryChange(for: CGFloat.self)` 动态传宽，右侧直接展开全部 11 项组件），收紧顶部视差预览块高度（`54 → 46`），外层 `ScrollView` 启用 `.scrollIndicators(.visible)`、`bottom: 36` 与 16pt 底部渐隐 `.mask`。
+  5. **P2-3 底栏 `⋯ → 切换到游戏` 未置前**：[SessionStrip.swift](Sources/HakuPlay/UI/SessionStrip.swift) 在收起 `popover` 后延迟 `90ms` 再调用 `appState.focusSession(session)` 避免 AppKit 关闭浮层时抢回主窗焦点；[StatusPopoverView.swift](Sources/HakuPlay/Views/StatusPopoverView.swift) 在 `closePopoverImmediately()` 后延迟 `60ms` 聚焦；[WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift) `showAndFocus()` 增加 `isMiniaturized` 解最小化与 `orderFrontRegardless()`。
+  6. **P2-4 运行时管理中心单组件更新失败缺少原因**：[RuntimeUpdateChecker.swift](Sources/HakuCore/Runtime/RuntimeUpdateChecker.swift) 新增 `nonisolated static func localizedFailureSummary(for:lang:)` 映射 HTTP `403`/`429`/`404`/`5xx`、超时、断网与无匹配构建；[RuntimeManagerView.swift](Sources/HakuPlay/Views/RuntimeManagerView.swift) 在 `检查失败 · 重试` 下方直接展示紧凑原因行（悬停保留完整原文）；[AppState.swift](Sources/HakuPlay/AppState.swift) `checkSingleRuntimeUpdate` 单项重试失败时弹出含原因的 Toast。
+  7. **构建号与测试/文档**：[Info.plist](Resources/Info.plist) 与 [Info-Lite.plist](Resources/Info-Lite.plist) `CFBundleVersion` 由 `20` 递增至 `21`（保持 `0.9.1`）；新增 [Stage5QAFixTests.swift](Tests/HakuCoreTests/Stage5QAFixTests.swift)（2 项单测）；更新 [PROGRESS.md](PROGRESS.md)（`Phase 13.1`）。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净；`Sources/HakuPlay/Views/` 仅剩有意保留的 `Application Support/HakuPlay/...` 路径与内部属性名 `isManagedByHakuPlay`。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**18 个套件共 111 项测试全部通过**（`0.717s`，且已消除 `nonisolated(unsafe)` 编译警告）。
+  - 双架构构建与签名校验（确认无运行中 `Playfolio.app`/`HakuPlay.app` 后直接更新）：
+    - [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 / 21`, `HakuPlay Local Dev` 持久签名通过 `codesign --verify --deep --strict`，`libHakuCompanion.dylib: x86_64 arm64`）
+    - [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 21`, `HakuPlay Local Dev` 持久签名通过 `codesign --verify --deep --strict`，`libHakuCompanion.dylib: x86_64 arm64`）
+- **限制与说明**：本轮修复尚未重新走 Gemini Computer Use 实机像素级复测（特别是 `GameInspectorSheet` 内 `beginSheetModal(for:)` 连续唤起导出/导入存档面板、`⋯ → 切换到游戏` 置前、以及外置 Micro-Wine 等比缩放/9.4 红点常驻恢复）；物理 Intel Mac、1× 外接屏与 120Hz 屏幕仍待跨设备实测。
+- **产物与回退**：仅暂存本轮产品、测试、plist 与交接/进度文档执行本地提交（不推送 GitHub、不改 Release、不暂存 `docs/F1*`/`docs/G*`/`scripts/qa/`）。回退可使用 `git revert <本轮SHA>` 或从 `v0.9.1` Release 重新下载 `build 20`。
+- **待办**：
+  1. 用新版 [dist/Playfolio.app](dist/Playfolio.app)（`0.9.1 build 21`）复测上述 6 项修复点及原报告未覆盖边界（`.playfolio-save.zip` 完整导出落盘与回导、外置 Micro-Wine 拖拽缩放、9.4 红点常驻恢复）；
+  2. 经用户确认后再决定是否发布 `v0.9.2` / `v1.0.0` 到 GitHub Releases。
 
 ### 2026-12-20 07:36 PST · Stage P5 全面收尾、文档/QA Prompt 更新与 `v0.9.1` GitHub Release 正式发布
 

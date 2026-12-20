@@ -523,18 +523,25 @@ private struct RuntimeRowCard: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         case .failed(let msg):
-            Button {
-                Task { await appState.checkSingleRuntimeUpdate(for: resolved.descriptor.id) }
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 9, weight: .bold))
-                    Text(appState.t("检查失败 · 重试", "Check failed · Retry"))
-                        .font(.caption2.weight(.medium))
+            VStack(alignment: .trailing, spacing: 2) {
+                Button {
+                    Task { await appState.checkSingleRuntimeUpdate(for: resolved.descriptor.id) }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(appState.t("检查失败 · 重试", "Check failed · Retry"))
+                            .font(.caption2.weight(.medium))
+                    }
+                    .foregroundStyle(.red)
                 }
-                .foregroundStyle(.red)
+                .buttonStyle(.plain)
+
+                Text(RuntimeUpdateChecker.localizedFailureSummary(for: msg, lang: appState.lang))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.red.opacity(0.82))
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
             .help("\(msg)\n\(appState.t("点击单独重试检测该运行时。", "Click to retry checking this runtime."))")
         }
     }

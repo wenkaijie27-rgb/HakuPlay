@@ -824,7 +824,10 @@ struct StatusPopoverView: View {
                     ) {
                         closePopoverImmediately()
                         if let running = appState.runningSession(for: game.id) {
-                            appState.focusSession(running)
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(60))
+                                appState.focusSession(running)
+                            }
                         } else {
                             Task { await appState.launch(game) }
                         }

@@ -6,6 +6,7 @@ import SwiftUI
 private final class SettingsStudioNoticeModel: ObservableObject {
     @Published var saveNotice: String?
     @Published var includeAPIKeyInBackup: Bool = false
+    @Published var studioStageWidth: CGFloat = 560
 
     func flashNotice(_ text: String) {
         saveNotice = text
@@ -65,6 +66,8 @@ struct SettingsView: View {
                         .padding(.vertical, 4)
                         .background(Color.green.opacity(0.14), in: Capsule())
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(notice)
                         .transition(.opacity)
                 }
             }
@@ -82,13 +85,21 @@ struct SettingsView: View {
                     .frame(maxWidth: 860, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
             case .popoverStudio:
-                ScrollView {
+                ScrollView(.vertical) {
                     popoverStudioContent
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 20)
+                .scrollIndicators(.visible)
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 36)
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 16)
+                    }
+                }
             case .gameplayBoost:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -291,7 +302,10 @@ struct SettingsView: View {
 
                     permissionRow(
                         title: t("单窗口自由缩放 / 画面增强 / 游戏变速 / 独立静音", "Aspect Resize / Enhancement / Speedhack / Per-Game Mute"),
-                        subtitle: t("由 HakuCompanion 在游戏进程内直接执行，全程零录屏、零第二窗口、零隐私弹窗。", "Runs natively inside the game window with zero Screen Recording and zero privacy prompts."),
+                        subtitle: t(
+                            "由 \(PlayfolioBrand.name) 内置原生伴生组件在游戏进程内直接执行，全程零录屏、零第二窗口、零隐私弹窗。",
+                            "Runs natively inside the game window via \(PlayfolioBrand.name)'s built-in companion with zero Screen Recording and zero privacy prompts."
+                        ),
                         badgeText: t("无需权限 ✓", "No Permission Needed ✓"),
                         badgeColor: .green,
                         buttonTitle: nil,
@@ -371,7 +385,7 @@ struct SettingsView: View {
     // MARK: - Tab 2: Appearance, Hover Effects & WYSIWYG Menu Bar Popover Studio
 
     private var popoverStudioContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             settingsCard(title: t("外观主题与按钮交互动效", "Theme Appearance & Button Hover Effects"), symbol: "paintpalette.fill") {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -449,7 +463,7 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(Color.accentColor.opacity(hovered ? 0.96 : 0.86), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            .frame(height: 54)
+                            .frame(height: 46)
 
                             AppleTVParallaxButton(
                                 id: "settings-preview-glass",
@@ -478,7 +492,7 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(Color.primary.opacity(hovered ? 0.10 : 0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            .frame(height: 54)
+                            .frame(height: 46)
                         }
                         .padding(.top, 2)
                     }
@@ -552,44 +566,45 @@ struct SettingsView: View {
 
             // Split Workspace: WYSIWYG Live Popover Stage + Component Library
             HStack(alignment: .top, spacing: 14) {
-                GeometryReader { stageGeo in
-                    ScrollView(.vertical, showsIndicators: true) {
-                        VStack(spacing: 10) {
-                            simulatedMenuBarStrip
+                VStack(spacing: 10) {
+                    simulatedMenuBarStrip
 
-                            Text(t("拖拽组件到上方菜单栏可常驻状态栏 · 弹窗内拖拽卡片换位或角弧改跨度 · 外框蓝条改列数", "Drag pinnable widgets to the Menu Bar above · Drag tiles to reorder · Corner arc resizes span"))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                    Text(t("拖拽组件到上方菜单栏可常驻状态栏 · 弹窗内拖拽卡片换位或角弧改跨度 · 外框蓝条改列数", "Drag pinnable widgets to the Menu Bar above · Drag tiles to reorder · Corner arc resizes span"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
 
-                            WYSIWYGResizablePopoverStage(
-                                studioState: appState.popoverStudio,
-                                minWidth: 290,
-                                maxWidth: 620,
-                                minHeight: 320,
-                                maxHeight: 600,
-                                availableWidth: stageGeo.size.width,
-                                lang: lang,
-                                onCommitResize: { w, h in
-                                    appState.settings.popoverCustomWidth = w
-                                    appState.settings.popoverCustomHeight = h
-                                    appState.notifyPopoverLayoutChanged()
-                                    noticeModel.flashNotice(t("已更新弹窗尺寸 \(Int(w))×\(Int(h)) ✓", "Saved size \(Int(w))×\(Int(h)) ✓"))
-                                }
-                            ) {
-                                StatusPopoverView(
-                                    appState: appState,
-                                    isEditMode: true,
-                                    studioState: appState.popoverStudio
-                                )
-                            }
+                    WYSIWYGResizablePopoverStage(
+                        studioState: appState.popoverStudio,
+                        minWidth: 290,
+                        maxWidth: 620,
+                        minHeight: 320,
+                        maxHeight: 600,
+                        availableWidth: noticeModel.studioStageWidth,
+                        lang: lang,
+                        onCommitResize: { w, h in
+                            appState.settings.popoverCustomWidth = w
+                            appState.settings.popoverCustomHeight = h
+                            appState.notifyPopoverLayoutChanged()
+                            noticeModel.flashNotice(t("已更新弹窗尺寸 \(Int(w))×\(Int(h)) ✓", "Saved size \(Int(w))×\(Int(h)) ✓"))
                         }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .padding(14)
+                    ) {
+                        StatusPopoverView(
+                            appState: appState,
+                            isEditMode: true,
+                            studioState: appState.popoverStudio
+                        )
                     }
-                    .clipped()
                 }
-                .frame(maxWidth: .infinity, minHeight: 500)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .top)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { newWidth in
+                    if newWidth > 0 && abs(noticeModel.studioStageWidth - newWidth) > 0.5 {
+                        noticeModel.studioStageWidth = newWidth
+                    }
+                }
                 .background(
                     LinearGradient(
                         colors: [Color.primary.opacity(0.05), Color.accentColor.opacity(0.06)],
@@ -609,20 +624,15 @@ struct SettingsView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    ScrollView(.vertical) {
-                        VStack(spacing: 7) {
-                            ForEach(HakuPopoverWidgetID.allCases) { widget in
-                                libraryWidgetRow(widget)
-                            }
+                    VStack(spacing: 6) {
+                        ForEach(HakuPopoverWidgetID.allCases) { widget in
+                            libraryWidgetRow(widget)
                         }
-                        .padding(.vertical, 2)
                     }
-                    .macOSInnerTextScrollGutter(trailing: 10, indicatorTrailing: 2)
                 }
-                .frame(width: 272)
-                .frame(minHeight: 500, alignment: .topLeading)
+                .frame(width: 272, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, minHeight: 500)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .coordinateSpace(name: PopoverStudioCoordinateSpace.name)
         .overlay {

@@ -15,7 +15,11 @@ private final class GameInspectorModel: ObservableObject {
     @Published var easyRPGFPSLimitText: String
 
     init(game: GameEntry) {
-        self.draft = game
+        var copy = game
+        if copy.title != copy.displayTitle {
+            copy.title = copy.displayTitle
+        }
+        self.draft = copy
         if let fps = game.engineOverrides?.easyRPG?.fpsLimit {
             self.easyRPGFPSLimitText = "\(fps)"
         } else {
@@ -1081,12 +1085,9 @@ struct GameInspectorSheet: View {
         panel.title = t("选择 ManualTransFile.json 翻译词典", "Select ManualTransFile.json")
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                model.draft.mtoolDictionaryPath = url.path
-            }
+        FilePanelPresenter.presentOpen(panel) { response, urls in
+            guard response == .OK, let url = urls.first else { return }
+            model.draft.mtoolDictionaryPath = url.path
         }
     }
 }
