@@ -22,7 +22,13 @@ if [[ -z "$VERSION" ]]; then
   VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT_DIR/Resources/Info.plist" 2>/dev/null || echo "0.5.0")"
 fi
 
-echo "==> Packaging HakuPlay v${VERSION} release artifacts..."
+for plist in "$ROOT_DIR/Resources/Info.plist" "$ROOT_DIR/Resources/Info-Lite.plist"; do
+  [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")" == "$VERSION" ]] || {
+    echo "Version mismatch between $plist and release tag $VERSION" >&2; exit 1;
+  }
+done
+
+echo "==> Packaging Playfolio v${VERSION} release artifacts..."
 "$ROOT_DIR/scripts/test.sh"
 "$ROOT_DIR/scripts/build-app.sh" --adhoc
 "$ROOT_DIR/scripts/build-app.sh" --lite-intel --adhoc
@@ -62,8 +68,8 @@ package_target() {
     "$dmg_path" >/dev/null
 }
 
-package_target "HakuPlay.app" "HakuPlay-${VERSION}-arm64-macOS27" "HakuPlay ${VERSION}"
-package_target "HakuPlay Lite.app" "HakuPlay-Lite-${VERSION}-x86_64-macOS26" "HakuPlay Lite ${VERSION}"
+package_target "Playfolio.app" "Playfolio-${VERSION}-arm64-macOS27" "Playfolio ${VERSION}"
+package_target "Playfolio Lite.app" "Playfolio-Lite-${VERSION}-x86_64-macOS26" "Playfolio Lite ${VERSION}"
 
 rm -rf "$STAGING_ROOT"
 

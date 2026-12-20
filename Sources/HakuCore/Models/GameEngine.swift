@@ -53,7 +53,7 @@ public enum RuntimeBackend: String, Codable, CaseIterable, Identifiable, Sendabl
 
     public var displayName: String {
         switch self {
-        case .wkWebView: return "Haku WebRuntime (WKWebView)"
+        case .wkWebView: return "Playfolio WebRuntime (WKWebView)"
         case .nwjs: return "NW.js"
         case .mkxpZ: return "mkxp-z"
         case .easyRPG: return "EasyRPG Player"
@@ -96,7 +96,7 @@ public enum RuntimeBackend: String, Codable, CaseIterable, Identifiable, Sendabl
 
     public func localizedDisplayName(_ lang: AppLanguage) -> String {
         switch self {
-        case .wkWebView: return L10n.t("Haku WebRuntime (内置)", "Haku WebRuntime (WKWebView)", lang)
+        case .wkWebView: return L10n.t("Playfolio WebRuntime (内置)", "Playfolio WebRuntime (WKWebView)", lang)
         case .nwjs: return L10n.t("NW.js (Tier 2 回退)", "NW.js (Tier 2 Fallback)", lang)
         case .mkxpZ: return "mkxp-z"
         case .easyRPG: return "EasyRPG Player"
@@ -360,6 +360,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
     public var prefixMode: WinePrefixMode
     public var windowsVersion: WineWindowsVersion
     public var enableESync: Bool
+    public var useNativeWindow: Bool
     public var enableRetinaMode: Bool
     public var enableMetalHUD: Bool
     public var virtualDesktop: String?
@@ -370,6 +371,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         prefixMode: WinePrefixMode = .shared,
         windowsVersion: WineWindowsVersion = .win10,
         enableESync: Bool = true,
+        useNativeWindow: Bool = false,
         enableRetinaMode: Bool = false,
         enableMetalHUD: Bool = false,
         virtualDesktop: String? = nil,
@@ -379,6 +381,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         self.prefixMode = prefixMode
         self.windowsVersion = windowsVersion
         self.enableESync = enableESync
+        self.useNativeWindow = useNativeWindow
         self.enableRetinaMode = enableRetinaMode
         self.enableMetalHUD = enableMetalHUD
         self.virtualDesktop = virtualDesktop
@@ -391,6 +394,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         prefixMode = try c.decodeIfPresent(WinePrefixMode.self, forKey: .prefixMode) ?? .shared
         windowsVersion = try c.decodeIfPresent(WineWindowsVersion.self, forKey: .windowsVersion) ?? .win10
         enableESync = try c.decodeIfPresent(Bool.self, forKey: .enableESync) ?? true
+        useNativeWindow = try c.decodeIfPresent(Bool.self, forKey: .useNativeWindow) ?? false
         enableRetinaMode = try c.decodeIfPresent(Bool.self, forKey: .enableRetinaMode) ?? false
         enableMetalHUD = try c.decodeIfPresent(Bool.self, forKey: .enableMetalHUD) ?? false
         virtualDesktop = try c.decodeIfPresent(String.self, forKey: .virtualDesktop)
@@ -413,6 +417,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
     public var mtoolDictionaryPath: String?
     public var warnings: [String]
     public var wineConfig: WineGameConfig?
+    public var usesNativeWineWindow: Bool {
+        preferredBackend == .microWine && wineConfig?.useNativeWindow == true
+    }
     public var defaultSpeed: Double?
     public var defaultVolume: Double?
     public var startMuted: Bool?

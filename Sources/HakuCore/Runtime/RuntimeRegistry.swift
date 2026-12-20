@@ -18,7 +18,7 @@ public struct ResolvedRuntime: Sendable, Hashable {
         case "Built-in":
             return L10n.t("内置", "Built-in", lang)
         case "HakuPlay Managed":
-            return L10n.t("HakuPlay 已托管", "HakuPlay Managed", lang)
+            return L10n.t("\(PlayfolioBrand.name) 已托管", "\(PlayfolioBrand.name) Managed", lang)
         case "Custom Path":
             return L10n.t("自定义路径", "Custom Path", lang)
         case "Detected on Mac":
@@ -63,7 +63,7 @@ public struct RuntimeRegistry: Sendable {
     public static let descriptors: [RuntimeDescriptor] = [
         RuntimeDescriptor(
             id: .wkWebView,
-            name: "Haku WebRuntime (WKWebView)",
+            name: "Playfolio WebRuntime (WKWebView)",
             description: "Built-in WebKit runtime with synchronous Node fs/path/nw shims, MTool dictionary hook, trainer, and speed control. Runs RPG Maker MV/MZ, TyranoScript, Construct, and HTML5 with zero extra disk footprint.",
             license: "MIT (Apple WebKit)",
             homepageURL: "https://webkit.org",

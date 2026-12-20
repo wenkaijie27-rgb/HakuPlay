@@ -182,6 +182,8 @@ struct GameInspectorSheet: View {
                         }
 
                         Toggle(t("启用 ESync 线程同步", "Enable ESync"), isOn: wineConfigBinding.enableESync)
+                        Toggle(t("使用 Wine 原生窗口（停用拉伸与超分）", "Use native Wine window (disable resizing and upscaling)"), isOn: wineConfigBinding.useNativeWindow)
+                            .help(t("仅对本游戏生效。下次启动时绕过画面和鼠标坐标处理。", "Bypass display and pointer adjustments for this game on next launch."))
                         Toggle(t("Retina 高分屏模式", "Retina HiDPI Mode"), isOn: wineConfigBinding.enableRetinaMode)
                         Toggle(t("显示 Apple Metal 性能 HUD (FPS/GPU)", "Show Apple Metal Performance HUD (FPS/GPU)"), isOn: wineConfigBinding.enableMetalHUD)
                         TextField(t("虚拟桌面分辨率（如 1280x720）", "Virtual Desktop (e.g. 1280x720)"), text: virtualDesktopBinding)

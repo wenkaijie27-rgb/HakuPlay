@@ -1,11 +1,11 @@
-# Contributing to HakuPlay
+# Contributing to Playfolio
 
-Thank you for helping improve **HakuPlay** — an open-source, lightweight, native macOS All-in-One launcher for classic & indie PC games.
+Thank you for helping improve **Playfolio** — an open-source, lightweight, native macOS All-in-One launcher for classic & indie PC games.
 
 ## Project Values & Boundaries
 
 1. **MIT Host Shell / Out-of-Process GPL Isolation**:
-   - The host Swift packages (`HakuCore`, `HakuWebRuntime`, `HakuOCR`, `HakuPlay`) remain **MIT-licensed**.
+   - The host Swift packages (`HakuCore`, `HakuWebRuntime`, `HakuOCR`, `Playfolio`) remain **MIT-licensed**.
    - Never link GPL/LGPL runtime libraries (EasyRPG Player, mkxp-z, KirikiriSDL2, ONScripter-Yuri, Wine, etc.) statically or dynamically into the host binary. All external runtimes run as isolated child processes managed by `RuntimeLauncher` and `RuntimeStorageManager`.
 2. **User-First Compatibility**:
    - Features should prioritize helping players actually run, translate, and troubleshoot their games cleanly (MTool dictionaries, Shift-JIS/GBK ZIP decoding, Apple Vision Local OCR, actionable `LaunchDiagnostics`, and CJK font provisioning).
@@ -39,3 +39,5 @@ Thank you for helping improve **HakuPlay** — an open-source, lightweight, nati
 1. Add or update unit tests under `Tests/HakuCoreTests/` for core logic changes (fingerprinting, archive decoding, diagnostics, runtime governance, Wine registry/CJK fonts).
 2. Run `./scripts/test.sh` and both `./scripts/build-app.sh` variants before submitting a pull request.
 3. Keep `PROGRESS.md` updated when introducing user-facing capabilities or compatibility fixes.
+
+The Swift executable product is Playfolio. Keep the internal HakuPlay target, existing bundle identifiers, preference keys, update repository and storage roots compatible with earlier releases. The V7 icon sources are in `Resources/AppIcon.icon` with matching light and dark ICNS files.

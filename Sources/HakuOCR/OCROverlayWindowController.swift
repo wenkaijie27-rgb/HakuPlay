@@ -46,7 +46,7 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
             backing: .buffered,
             defer: false
         )
-        panel.title = L10n.t("HakuPlay 本地 OCR 与实时翻译", "HakuPlay Local OCR & Live Translator", language)
+        panel.title = L10n.t("\(PlayfolioBrand.name) 本地 OCR 与实时翻译", "\(PlayfolioBrand.name) Local OCR & Live Translator", language)
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isFloatingPanel = true
@@ -95,7 +95,7 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
         let prevDefaultZh = Self.defaultIdleStatus(.zhHans)
         let prevDefaultEn = Self.defaultIdleStatus(.en)
         state.language = lang
-        window?.title = L10n.t("HakuPlay 本地 OCR 与实时翻译", "HakuPlay Local OCR & Live Translator", lang)
+        window?.title = L10n.t("\(PlayfolioBrand.name) 本地 OCR 与实时翻译", "\(PlayfolioBrand.name) Local OCR & Live Translator", lang)
         if state.statusText.isEmpty || state.statusText == prevDefaultZh || state.statusText == prevDefaultEn {
             state.statusText = Self.defaultIdleStatus(lang)
         }

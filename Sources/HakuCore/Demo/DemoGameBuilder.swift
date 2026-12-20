@@ -3,7 +3,7 @@ import Foundation
 /// Builds a self-contained RPG Maker MV-compatible interactive demo game so users can immediately
 /// test WKWebView runtime, synchronous Node `fs` saving, speed multiplier, trainer controls, MTool hooks, and Local OCR.
 public struct DemoGameBuilder: Sendable {
-    public static let currentDemoVersion = 2
+    public static let currentDemoVersion = 3
     public static let versionMarkerFile = ".haku_demo_version"
 
     public init() {}
@@ -11,8 +11,9 @@ public struct DemoGameBuilder: Sendable {
     @discardableResult
     public func upgradeDemoGameIfNeeded(at rootURL: URL) -> Bool {
         let systemJSON = rootURL.appendingPathComponent("www/data/System.json")
+        let system = try? String(contentsOf: systemJSON, encoding: .utf8)
         let isDemoDir = rootURL.lastPathComponent == "HakuPlay-Demo-RPG"
-            || ((try? String(contentsOf: systemJSON, encoding: .utf8))?.contains("HakuPlay Demo") == true)
+            || system?.contains("HakuPlay Demo") == true || system?.contains("Playfolio Demo") == true
         guard isDemoDir else { return false }
 
         let markerURL = rootURL.appendingPathComponent(Self.versionMarkerFile)
@@ -21,8 +22,7 @@ public struct DemoGameBuilder: Sendable {
             return false
         }
 
-        _ = try? createDemoGame(at: rootURL)
-        return true
+        return (try? createDemoGame(at: rootURL)) != nil
     }
 
     public func createDemoGame(at rootURL: URL) throws -> URL {
@@ -36,23 +36,23 @@ public struct DemoGameBuilder: Sendable {
 
         let packageJSON = """
         {
-          "name": "HakuPlay Sample RPG",
+          "name": "Playfolio Sample RPG",
           "main": "www/index.html",
-          "window": { "title": "HakuPlay Sample RPG" }
+          "window": { "title": "Playfolio Sample RPG" }
         }
         """
         try packageJSON.write(to: rootURL.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
 
         let systemJSON = """
         {
-          "gameTitle": "星屑の冒険者 (HakuPlay Demo)"
+          "gameTitle": "星屑の冒険者 (Playfolio Demo)"
         }
         """
         try systemJSON.write(to: dataURL.appendingPathComponent("System.json"), atomically: true, encoding: .utf8)
 
         // Minimal marker file so EngineFingerprinter classifies as RPG Maker MV
         let rpgCoreJS = """
-        // HakuPlay MV Demo Core Stub
+        // Playfolio MV Demo Core Stub
         window.$gameParty = {
             _gold: 500,
             _actors: [{
@@ -89,7 +89,7 @@ public struct DemoGameBuilder: Sendable {
 
         let mtoolJSON = """
         {
-          "ようこそ、冒険者さん！ここはハクプレイのテスト村です。": "欢迎，冒险者！这里是 HakuPlay 的测试村庄。",
+          "ようこそ、冒険者さん！ここはプレイフォリオのテスト村です。": "欢迎，冒险者！这里是 Playfolio 的测试村庄。",
           "上の「MTool」スイッチをオンにすると、MTool辞書でリアルタイム翻訳されます！": "打开上方的「MTool」开关，即可通过 MTool 词典实时翻译！",
           "「Local OCR」を使えば、どんなゲーム画面でも文字認識して翻訳できます。": "使用「Local OCR」功能，任何游戏画面都可以直接识别文字并翻译。",
           "セーブ完了！macOS のサンドボックス外でも安全に保存されました。": "存档完成！已安全保存至隔离的存档目录。"
@@ -102,7 +102,7 @@ public struct DemoGameBuilder: Sendable {
         <html lang="ja">
         <head>
           <meta charset="utf-8" />
-          <title>星屑の冒険者 (HakuPlay Demo)</title>
+          <title>星屑の冒険者 (Playfolio Demo)</title>
           <style>
             * { box-sizing: border-box; user-select: none; }
             body {
@@ -140,7 +140,7 @@ public struct DemoGameBuilder: Sendable {
         </head>
         <body>
           <div class="hud">
-            <div><strong>星屑の冒険者</strong> · HakuWebRuntime Demo</div>
+            <div><strong>星屑の冒険者</strong> · Playfolio Demo</div>
             <div id="stats">Gold: 500 G · Var[1]: 1 · Frame: 0</div>
           </div>
 
@@ -162,7 +162,7 @@ public struct DemoGameBuilder: Sendable {
           <script src="js/rpg_core.js"></script>
           <script>
             const lines = [
-              "ようこそ、冒険者さん！ここはハクプレイのテスト村です。",
+              "ようこそ、冒険者さん！ここはプレイフォリオのテスト村です。",
               "上の「MTool」スイッチをオンにすると、MTool辞書でリアルタイム翻訳されます！",
               "「Local OCR」を使えば、どんなゲーム画面でも文字認識して翻訳できます。"
             ];
@@ -280,7 +280,7 @@ public struct DemoGameBuilder: Sendable {
               ctx.font = "600 12px -apple-system";
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillText("HakuPlay", cx, cy);
+              ctx.fillText("Playfolio", cx, cy);
               if (frame % 10 === 0) updateStats();
               requestAnimationFrame(tick);
             }

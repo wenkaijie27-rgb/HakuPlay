@@ -103,14 +103,10 @@ struct ContentView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(width: 30, height: 30)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                PlayfolioIcon(size: 40)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("HakuPlay")
+                    Text(PlayfolioBrand.name)
                         .font(.headline.weight(.bold))
                     Text(appState.hardwareProfile.editionLabel)
                         .font(.caption2)
@@ -247,7 +243,7 @@ struct ContentView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help(appState.t("关闭主窗口后保持菜单栏常驻，点击顶部状态栏图标可随时唤回主库", "Closing main window keeps HakuPlay running in the Menu Bar. Click the menu bar icon anytime to reopen."))
+            .help(appState.t("关闭主窗口后保持菜单栏常驻，点击顶部状态栏图标可随时唤回主库", "Closing main window keeps \(PlayfolioBrand.name) running in the Menu Bar. Click the menu bar icon anytime to reopen."))
             .padding(.horizontal, 10)
             .padding(.bottom, 14)
         }
@@ -322,7 +318,7 @@ struct ContentView: View {
         case .engine(let e): return e.displayName
         case .runtimes: return appState.t("运行时管理中心", "Runtime Manager")
         case .translationOCR: return appState.t("翻译与 Local OCR", "Translation & Local OCR")
-        case .settings: return appState.t("HakuPlay 设置与弹窗定制", "Settings & Popover Studio")
+        case .settings: return appState.t("\(PlayfolioBrand.name) 设置与弹窗定制", "Settings & Popover Studio")
         }
     }
 
@@ -330,8 +326,8 @@ struct ContentView: View {
         switch appState.selectedSidebar {
         case .allGames, .favorites, .engine:
             return appState.t(
-                "Tier 1 / 2 / 3 原生启动器 · 支持拖入文件夹、.exe、.zip、.7z、.rar 或 .swf",
-                "Tier 1 / 2 / 3 native launcher · Drop folders, .exe, .zip, .7z, .rar, or .swf"
+                "拖入文件夹、.exe、.zip、.7z、.rar 或 .swf 即可导入",
+                "Drop folders, .exe, .zip, .7z, .rar, or .swf"
             )
         case .discover:
             return appState.t(
@@ -460,122 +456,50 @@ private struct ActiveSessionsFloatingBar: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        let exitedCount = appState.activeSessions.filter { !$0.isRunning }.count
+        let sessions = appState.activeSessions
+        let exitedCount = sessions.filter { !$0.isRunning }.count
+        let s = appState.settings
 
         GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(appState.activeSessions) { session in
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(session.isRunning ? Color.green : Color.secondary)
-                                    .frame(width: 7, height: 7)
-                                Button {
-                                    appState.focusSession(session)
-                                } label: {
-                                    Text(session.game.title)
-                                        .font(.caption.weight(.semibold))
-                                        .lineLimit(1)
-                                }
-                                .buttonStyle(.plain)
-                                Text(session.backend.shortBadgeName)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-
-                                if let report = appState.sessionDiagnostics[session.id] {
-                                    Button(appState.t("诊断", "Diagnose")) {
-                                        appState.activeDiagnostic = report
-                                    }
-                                    .buttonStyle(.glass)
-                                    .controlSize(.mini)
-                                    .tint(.orange)
-                                }
-
-                                if !session.logs.isEmpty {
-                                    Button(appState.t("日志", "Logs")) {
-                                        appState.viewingSessionLogs = session
-                                    }
-                                    .buttonStyle(.glass)
-                                    .controlSize(.mini)
-                                }
-
-                                if session.isRunning {
-                                    let upscalerActive = appState.isUpscalerVisible
-                                    Button {
-                                        appState.toggleHDUpscaler(
-                                            preferredTitle: session.game.title,
-                                            engineHint: session.game.engine
-                                        )
-                                    } label: {
-                                        Label(
-                                            upscalerActive ? appState.t("超清中", "HD On") : appState.t("超清视口", "HD View"),
-                                            systemImage: upscalerActive ? "checkmark.circle.fill" : "sparkles.tv"
-                                        )
-                                    }
-                                    .buttonStyle(.glass)
-                                    .controlSize(.mini)
-                                    .tint(upscalerActive ? .accentColor : .primary)
-                                    .help(upscalerActive
-                                          ? appState.t("点击关闭超清放大视口 (⌥⌘U)", "Click to close HD Upscale Viewport (⌥⌘U)")
-                                          : appState.t("打开独立超清放大视口并连接此游戏 (⌥⌘U)", "Open HD Upscale Viewport for this game (⌥⌘U)"))
-
-                                    Button(appState.t("停止", "Stop")) {
-                                        appState.stopSession(session)
-                                    }
-                                    .buttonStyle(.glass)
-                                    .controlSize(.mini)
-                                    .tint(.red)
-                                } else {
-                                    Button {
-                                        appState.dismissSession(session)
-                                    } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: 9, weight: .bold))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .foregroundStyle(.secondary)
-                                    .help(appState.t("关闭已退出会话记录", "Dismiss finished session"))
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                }
-                .mask {
-                    if exitedCount >= 2 {
-                        HStack(spacing: 0) {
-                            Rectangle()
-                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: 16)
-                        }
-                    } else {
-                        Rectangle()
-                    }
-                }
-
+            VStack(alignment: .trailing, spacing: 6) {
                 if exitedCount >= 2 {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.14))
-                        .frame(width: 1, height: 16)
-                        .padding(.horizontal, 6)
-
-                    Button(appState.t("清空", "Clear")) {
+                    Button(appState.t("清空已退出 (\(exitedCount))", "Clear Exited (\(exitedCount))")) {
                         appState.clearExitedSessions()
                     }
                     .buttonStyle(.glass)
                     .controlSize(.mini)
-                    .padding(.trailing, 10)
-                    .padding(.vertical, 6)
+                    .shadow(color: .black.opacity(0.20), radius: 5, y: 2)
+                }
+
+                if sessions.count > 3 {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(spacing: 6) {
+                            ForEach(sessions) { session in
+                                sessionCard(session: session, settings: s)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .frame(maxHeight: 168)
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(sessions) { session in
+                            sessionCard(session: session, settings: s)
+                        }
+                    }
                 }
             }
-            .glassEffect(.regular, in: Capsule())
-            .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
         }
         .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder
+    private func sessionCard(session: RunningSession, settings: AppSettings) -> some View {
+        let running = appState.activeSessions.filter(\.isRunning)
+        let number = running.count > 1 ? (running.firstIndex { $0.id == session.id }.map { $0 + 1 } ?? 0) : 0
+        SessionStrip(appState: appState, session: session, layout: settings.resolvedSessionBar,
+                     number: number, selected: appState.selectedControlSession?.id == session.id)
+            .padding(4)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
     }
 }

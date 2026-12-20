@@ -252,7 +252,7 @@ public enum LaunchDiagnosticsAnalyzer {
                 evidenceExcerpt: excerpt,
                 suggestions: [
                     backend == .microWine ? "点击下方按钮重装自包含全部动态库的 CrossOver 23.7.1（wine32on64）完整包。" : "前往 Runtime Manager 重新安装该引擎组件。",
-                    "新版 HakuPlay 安装器已在提交前内置 `wineserver --version` 自检，可彻底拦截残缺包体。"
+                    "新版 \(PlayfolioBrand.name) 安装器已在提交前内置 `wineserver --version` 自检，可彻底拦截残缺包体。"
                 ],
                 quickActions: actions,
                 sessionID: sessionID

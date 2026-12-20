@@ -11,10 +11,23 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var defaultGameVolume: Double
     public var defaultStartMuted: Bool
     public var autoSnapshotBeforeTrainer: Bool
-    public var enableHDUpscaling: Bool
-    public var upscaleStyle: HDUpscaleStyle
-    public var upscaleWindowPreset: UpscaleWindowPreset
+    public var enhancementMode: EnhancementMode?
+    public var enhancementLimit: EnhancementLimit?
+    public var defaultUpscaleFactor: HDUpscaleFactor?
+    public var upscaleStyle: HDUpscaleStyle?
+    // Legacy decode-only compatibility keys from <= v0.8
+    public var enableHDUpscaling: Bool?
+    public var upscaleWindowPreset: String?
     public var autoAttachUpscalerOnLaunch: Bool?
+    public var sessionBarLayout: SessionLayout?
+    public var sessionPopupLayout: SessionLayout?
+    public var showSessionBarFPS: Bool?
+    public var showSessionBarMemory: Bool?
+    public var showSessionBarCPU: Bool?
+    public var showSessionBarSpeed: Bool?
+    public var showSessionBarAudio: Bool?
+    public var showSessionBarUpscale: Bool?
+    public var showSessionBarLogs: Bool?
     public var autoCheckAppUpdates: Bool
     public var autoDownloadAppUpdates: Bool
     public var popoverWidgets: [HakuPopoverWidgetID]
@@ -36,10 +49,19 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         defaultGameVolume: Double,
         defaultStartMuted: Bool,
         autoSnapshotBeforeTrainer: Bool,
-        enableHDUpscaling: Bool,
-        upscaleStyle: HDUpscaleStyle,
-        upscaleWindowPreset: UpscaleWindowPreset,
-        autoAttachUpscalerOnLaunch: Bool = true,
+        enhancementMode: EnhancementMode? = nil,
+        enhancementLimit: EnhancementLimit? = nil,
+        defaultUpscaleFactor: HDUpscaleFactor = .off1x,
+        upscaleStyle: HDUpscaleStyle = .artworkAndText,
+        sessionBarLayout: SessionLayout? = nil,
+        sessionPopupLayout: SessionLayout? = nil,
+        showSessionBarFPS: Bool? = true,
+        showSessionBarMemory: Bool? = true,
+        showSessionBarCPU: Bool? = false,
+        showSessionBarSpeed: Bool? = true,
+        showSessionBarAudio: Bool? = true,
+        showSessionBarUpscale: Bool? = true,
+        showSessionBarLogs: Bool? = true,
         autoCheckAppUpdates: Bool,
         autoDownloadAppUpdates: Bool,
         popoverWidgets: [HakuPopoverWidgetID],
@@ -60,10 +82,22 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         self.defaultGameVolume = defaultGameVolume
         self.defaultStartMuted = defaultStartMuted
         self.autoSnapshotBeforeTrainer = autoSnapshotBeforeTrainer
-        self.enableHDUpscaling = enableHDUpscaling
+        self.enhancementMode = enhancementMode
+        self.enhancementLimit = enhancementLimit
+        self.defaultUpscaleFactor = defaultUpscaleFactor
         self.upscaleStyle = upscaleStyle
-        self.upscaleWindowPreset = upscaleWindowPreset
-        self.autoAttachUpscalerOnLaunch = autoAttachUpscalerOnLaunch
+        self.enableHDUpscaling = nil
+        self.upscaleWindowPreset = nil
+        self.autoAttachUpscalerOnLaunch = nil
+        self.sessionBarLayout = sessionBarLayout
+        self.sessionPopupLayout = sessionPopupLayout
+        self.showSessionBarFPS = showSessionBarFPS
+        self.showSessionBarMemory = showSessionBarMemory
+        self.showSessionBarCPU = showSessionBarCPU
+        self.showSessionBarSpeed = showSessionBarSpeed
+        self.showSessionBarAudio = showSessionBarAudio
+        self.showSessionBarUpscale = showSessionBarUpscale
+        self.showSessionBarLogs = showSessionBarLogs
         self.autoCheckAppUpdates = autoCheckAppUpdates
         self.autoDownloadAppUpdates = autoDownloadAppUpdates
         self.popoverWidgets = popoverWidgets
@@ -206,7 +240,7 @@ public enum SettingsBackupError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unsupportedSchema(let ver):
-            return "Unsupported backup format version (schema v\(ver)). Please update HakuPlay and try again."
+            return "Unsupported backup format version (schema v\(ver)). Please update \(PlayfolioBrand.name) and try again."
         case .corruptedFile(let detail):
             return "Unable to parse settings backup file: \(detail)"
         }
@@ -250,10 +284,19 @@ extension AppSettings {
             defaultGameVolume: defaultGameVolume,
             defaultStartMuted: defaultStartMuted,
             autoSnapshotBeforeTrainer: autoSnapshotBeforeTrainer,
-            enableHDUpscaling: enableHDUpscaling,
+            enhancementMode: enhancementMode,
+            enhancementLimit: enhancementLimit,
+            defaultUpscaleFactor: defaultUpscaleFactor,
             upscaleStyle: upscaleStyle,
-            upscaleWindowPreset: upscaleWindowPreset,
-            autoAttachUpscalerOnLaunch: autoAttachUpscalerOnLaunch,
+            sessionBarLayout: sessionBarLayout,
+            sessionPopupLayout: sessionPopupLayout,
+            showSessionBarFPS: showSessionBarFPS,
+            showSessionBarMemory: showSessionBarMemory,
+            showSessionBarCPU: showSessionBarCPU,
+            showSessionBarSpeed: showSessionBarSpeed,
+            showSessionBarAudio: showSessionBarAudio,
+            showSessionBarUpscale: showSessionBarUpscale,
+            showSessionBarLogs: showSessionBarLogs,
             autoCheckAppUpdates: autoCheckAppUpdates,
             autoDownloadAppUpdates: autoDownloadAppUpdates,
             popoverWidgets: popoverWidgets,
@@ -281,12 +324,23 @@ extension AppSettings {
         defaultGameVolume = snapshot.defaultGameVolume
         defaultStartMuted = snapshot.defaultStartMuted
         autoSnapshotBeforeTrainer = snapshot.autoSnapshotBeforeTrainer
-        enableHDUpscaling = snapshot.enableHDUpscaling
-        upscaleStyle = snapshot.upscaleStyle
-        upscaleWindowPreset = snapshot.upscaleWindowPreset
-        if let autoAttach = snapshot.autoAttachUpscalerOnLaunch {
-            autoAttachUpscalerOnLaunch = autoAttach
+        if let factor = snapshot.defaultUpscaleFactor {
+            defaultUpscaleFactor = factor
+            enhancementMode = snapshot.enhancementMode
         }
+        if let limit = snapshot.enhancementLimit { enhancementLimit = limit }
+        if let style = snapshot.upscaleStyle {
+            upscaleStyle = style
+        }
+        sessionBarLayout = snapshot.sessionBarLayout
+        sessionPopupLayout = snapshot.sessionPopupLayout
+        if let v = snapshot.showSessionBarFPS { showSessionBarFPS = v }
+        if let v = snapshot.showSessionBarMemory { showSessionBarMemory = v }
+        if let v = snapshot.showSessionBarCPU { showSessionBarCPU = v }
+        if let v = snapshot.showSessionBarSpeed { showSessionBarSpeed = v }
+        if let v = snapshot.showSessionBarAudio { showSessionBarAudio = v }
+        if let v = snapshot.showSessionBarUpscale { showSessionBarUpscale = v }
+        if let v = snapshot.showSessionBarLogs { showSessionBarLogs = v }
         autoCheckAppUpdates = snapshot.autoCheckAppUpdates
         autoDownloadAppUpdates = snapshot.autoDownloadAppUpdates
         if !snapshot.popoverWidgets.isEmpty {
@@ -353,7 +407,7 @@ extension AppSettings {
         }
 
         let summary = SettingsBackupImportResult(
-            restoredSettingCount: 22,
+            restoredSettingCount: 27,
             restoredTranslationSettings: restoredTranslation,
             matchedGameRecipeCount: updatedGames.count,
             sourceEdition: envelope.appEdition,

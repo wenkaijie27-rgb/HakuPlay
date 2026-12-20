@@ -52,7 +52,7 @@ public enum RuntimeStorageError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .notManagedByHakuPlay(let b):
-            return "\(b.displayName) is externally installed and cannot be uninstalled by HakuPlay."
+            return "\(b.displayName) is externally installed and cannot be uninstalled by \(PlayfolioBrand.name)."
         case .unsafePathOutsideRuntimesRoot(let path):
             return "Blocked unsafe deletion outside managed runtimes directory: \(path)"
         case .notFound(let b):

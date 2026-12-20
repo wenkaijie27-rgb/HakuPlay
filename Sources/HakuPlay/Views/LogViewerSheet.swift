@@ -11,7 +11,7 @@ struct LogViewerSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(session.game.title) — \(appState.t("运行输出日志", "Runtime Output"))")
+                    Text("\(session.game.displayTitle) — \(appState.t("运行输出日志", "Runtime Output"))")
                         .font(.headline)
                     Text(session.backend.localizedDisplayName(appState.lang))
                         .font(.caption)

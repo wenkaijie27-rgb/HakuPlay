@@ -20,7 +20,7 @@ private enum OnboardingStep: Int, CaseIterable, Identifiable {
 
     func headline(_ lang: AppLanguage) -> String {
         switch self {
-        case .welcome: L10n.t("欢迎来到 HakuPlay", "Welcome to HakuPlay", lang)
+        case .welcome: L10n.t("欢迎来到 \(PlayfolioBrand.name)", "Welcome to \(PlayfolioBrand.name)", lang)
         case .architecture: L10n.t("三层 All-in-One 原生架构", "3-Tier All-in-One Architecture", lang)
         case .toolsAndOCR: L10n.t("翻译、倍速、音量与存档保护", "Translation, Speed, Audio & Snapshots", lang)
         case .getStarted: L10n.t("一切就绪，立即开启游戏", "Ready to Play", lang)
@@ -31,8 +31,8 @@ private enum OnboardingStep: Int, CaseIterable, Identifiable {
         switch self {
         case .welcome:
             L10n.t(
-                "轻量级、纯原生的 macOS 经典独立与视觉小说全能启动器，全面兼容正版与玩家自备本地游戏。",
-                "Lightweight, native macOS All-in-One launcher for classic indie PC games & visual novels.",
+                "把经典游戏和视觉小说放进同一个游戏库，随时接着上次的进度玩。",
+                "Keep your classic games and visual novels together and pick up where you left off.",
                 lang
             )
         case .architecture:
@@ -136,11 +136,15 @@ struct OnboardingView: View {
 
     private var headerSection: some View {
         HStack(spacing: 14) {
-            Image(systemName: vm.step.symbolName)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.black)
-                .frame(width: 48, height: 48)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            if vm.step == .welcome {
+                PlayfolioIcon(size: 64)
+            } else {
+                Image(systemName: vm.step.symbolName)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 48, height: 48)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -176,10 +180,10 @@ struct OnboardingView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "desktopcomputer")
                         .foregroundStyle(Color.accentColor)
-                    Text("\(t("当前设备", "Hardware")): \(appState.hardwareProfile.editionLabel) · \(appState.hardwareProfile.architecture)")
+                    Text("\(t("当前设备", "Hardware")): \(appState.hardwareProfile.editionLabel)")
                         .font(.caption.weight(.semibold))
                     Spacer()
-                    Text(appState.hardwareProfile.isRosettaInstalled ? "Rosetta 2 Ready" : "Native Only")
+                    Text(appState.hardwareProfile.isAppleSilicon ? (appState.hardwareProfile.isRosettaInstalled ? "Rosetta 2 Ready" : "Native Only") : "x86_64")
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -191,28 +195,24 @@ struct OnboardingView: View {
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     featureCard(
-                        icon: "square.stack.3d.up.fill",
-                        tint: .orange,
-                        title: t("All-in-One 引擎自动指纹识别", "All-in-One Engine Fingerprinting"),
-                        detail: t("导入文件夹或 Shift-JIS/GBK 压缩包即可自动识别 RPG Maker 全系、KiriKiri2/Z、ONS、Tyrano、Ren'Py、Flash 与 Windows .exe。", "Detects RPG Maker 2000–MZ, KiriKiri2/Z, ONScripter, Tyrano, Ren'Py, Flash, HTML5, and Win32 .exe automatically.")
+                        icon: "folder.badge.plus", tint: .orange,
+                        title: t("导入本地游戏", "Add your games"),
+                        detail: t("拖入文件夹或压缩包，自动识别游戏引擎。缺少的组件可以按需安装。", "Drop a folder or archive to identify the engine. Install missing components as needed.")
                     )
                     featureCard(
-                        icon: "text.viewfinder",
-                        tint: Color.accentColor,
-                        title: t("MTool + ⇧⌘T Apple Vision OCR", "MTool + ⇧⌘T Apple Vision OCR"),
-                        detail: t("WebRuntime 原生支持 MTool JSON 词典即时替换；其余任意窗口均可按下 ⇧⌘T 实时框选识别并翻译日/英文对话。", "Live MTool JSON replacement inside WebRuntime plus global Apple Vision screen OCR overlay for any engine.")
+                        icon: "text.viewfinder", tint: Color.accentColor,
+                        title: t("读懂游戏对白", "Translate dialogue"),
+                        detail: t("按 ⇧⌘T 框选屏幕上的对白进行翻译。网页游戏还可使用 MTool 词典。", "Press ⇧⌘T to select and translate dialogue. Web games also support MTool dictionaries.")
                     )
                     featureCard(
-                        icon: "gauge.with.needle.fill",
-                        tint: .teal,
-                        title: t("倍速、静音与修改器 + 快照", "Speed, Mute, Trainer & Snapshots"),
-                        detail: t("支持 1.2x/1.5x/2.0x 到 5.0x 安全变速、游戏音频独立静音、RPG Maker 金币/变量/穿墙修改与一键存档快照回档。", "0.5x–5.0x fractional speed pacing, independent audio mute, RPG Maker Trainer, and timestamped save snapshots.")
+                        icon: "sparkles", tint: .teal,
+                        title: t("按游戏调节画面和声音", "Tune each game"),
+                        detail: t("自由缩放窗口，分别调整音量和倍速。画面增强默认关闭，开启后可选插画或像素风格。", "Resize the window, change volume and speed, or try optional artwork and pixel filters.")
                     )
                     featureCard(
-                        icon: "menubar.rectangle",
-                        tint: .indigo,
-                        title: t("后台常驻 & 可定制控制中心弹窗", "Menu Bar Resident & Custom Popover"),
-                        detail: t("关闭主窗口后自动转入顶部菜单栏后台常驻，点击菜单栏图标可自由拖拽布局控制中心组件与尺寸。", "Stays resident in the macOS menu bar with a LocalOCR-style draggable 2D grid popover.")
+                        icon: "menubar.rectangle", tint: .indigo,
+                        title: t("从菜单栏切换游戏", "Switch from the menu bar"),
+                        detail: t("点编号切换控制目标，点名称回到游戏。底栏和弹窗可以分别定制。", "Select a number to target controls or a title to return to the game. Customize both layouts independently.")
                     )
                 }
             }
@@ -225,7 +225,7 @@ struct OnboardingView: View {
                     badge: "Tier 1",
                     tint: .green,
                     title: t("内置 WKWebView 与原生解析器", "Built-in WKWebView & Native Interpreters"),
-                    detail: t("RPG Maker MV/MZ、TyranoScript、HTML5 直接通过内置 Haku WebRuntime 运行（零额外体积）；EasyRPG、mkxp-z、KirikiriSDL2、ONScripter-Yuri、Ruffle 按需一键安装。", "MV/MZ/Tyrano/HTML5 launch immediately via built-in WKWebView; EasyRPG, mkxp-z, KirikiriSDL2, ONS-Yuri & Ruffle install in 1 click.")
+                    detail: t("RPG Maker MV/MZ、TyranoScript、HTML5 直接通过内置 Playfolio WebRuntime 运行（零额外体积）；EasyRPG、mkxp-z、KirikiriSDL2、ONScripter-Yuri、Ruffle 按需一键安装。", "MV/MZ/Tyrano/HTML5 launch immediately via built-in WKWebView; EasyRPG, mkxp-z, KirikiriSDL2, ONS-Yuri & Ruffle install in 1 click.")
                 )
                 tierRow(
                     badge: "Tier 2",
@@ -266,8 +266,8 @@ struct OnboardingView: View {
                 tierRow(
                     badge: "HD / 5x",
                     tint: .teal,
-                    title: t("画质超清增强、倍速、静音与存档快照", "HD Upscaling, Speed, Audio & Snapshots"),
-                    detail: t("零门槛三档超清画质增强（自动适配 Apple MetalFX / Intel FSR 1.0）、1.2x/1.5x/2.0x–5.0x 变速、独立静音与全引擎存档快照。", "Zero-jargon HD upscaling (Apple MetalFX / Intel FSR 1.0), 0.5x–5.0x speed pacing, mute control, and universal save snapshots.")
+                    title: t("单窗口画面增强、倍速、静音与存档快照", "Single-Window HD Upscaling, Speed, Audio & Snapshots"),
+                    detail: t("老游戏窗口自由等比缩放，按设备能力增强画面（默认关闭）、0.5x–5.0x 变速、独立静音与全引擎存档快照。", "Resize any game window freely with aspect lock, enable device-aware enhancement (off by default), 0.5x–5.0x speed, per-game mute & save snapshots.")
                 )
                 tierRow(
                     badge: "Auto",
@@ -443,7 +443,7 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(.borderedProminent)
             } else {
-                Button(t("进入 HakuPlay", "Get Started")) {
+                Button(t("进入 \(PlayfolioBrand.name)", "Get Started")) {
                     finishOnboarding()
                 }
                 .buttonStyle(.borderedProminent)

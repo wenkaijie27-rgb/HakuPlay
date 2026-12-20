@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "HakuPlay",
+    name: "Playfolio",
     platforms: [
         .macOS(.v26)
     ],
@@ -10,8 +10,7 @@ let package = Package(
         .library(name: "HakuCore", targets: ["HakuCore"]),
         .library(name: "HakuWebRuntime", targets: ["HakuWebRuntime"]),
         .library(name: "HakuOCR", targets: ["HakuOCR"]),
-        .library(name: "HakuUpscaler", targets: ["HakuUpscaler"]),
-        .executable(name: "HakuPlay", targets: ["HakuPlay"])
+        .executable(name: "Playfolio", targets: ["HakuPlay"])
     ],
     targets: [
         .target(
@@ -22,7 +21,9 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("Carbon"),
-                .linkedFramework("IOKit")
+                .linkedFramework("IOKit"),
+                .linkedFramework("Metal"),
+                .linkedFramework("MetalFX")
             ]
         ),
         .target(
@@ -52,26 +53,9 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit")
             ]
         ),
-        .target(
-            name: "HakuUpscaler",
-            dependencies: ["HakuCore"],
-            path: "Sources/HakuUpscaler",
-            swiftSettings: [
-                .swiftLanguageMode(.v6)
-            ],
-            linkerSettings: [
-                .linkedFramework("AppKit"),
-                .linkedFramework("SwiftUI"),
-                .linkedFramework("Metal"),
-                .linkedFramework("MetalKit"),
-                .linkedFramework("MetalFX"),
-                .linkedFramework("ScreenCaptureKit"),
-                .linkedFramework("CoreVideo")
-            ]
-        ),
         .executableTarget(
             name: "HakuPlay",
-            dependencies: ["HakuCore", "HakuWebRuntime", "HakuOCR", "HakuUpscaler"],
+            dependencies: ["HakuCore", "HakuWebRuntime", "HakuOCR"],
             path: "Sources/HakuPlay",
             swiftSettings: [
                 .swiftLanguageMode(.v6)

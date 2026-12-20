@@ -143,14 +143,14 @@ final class StatusBarController: NSObject {
         } else if runningCount > 0 {
             symbolName = "play.circle.fill"
             title = " \(runningCount)"
-            tooltip = t("HakuPlay — \(runningCount) 个游戏正在运行", "HakuPlay — \(runningCount) active game session(s)")
+            tooltip = t("\(PlayfolioBrand.name) — \(runningCount) 个游戏正在运行", "\(PlayfolioBrand.name) — \(runningCount) active game session(s)")
         } else {
             symbolName = "gamecontroller.fill"
             title = ""
-            tooltip = t("HakuPlay — 后台常驻游戏启动器与 Local OCR (⇧⌘T)", "HakuPlay — Resident Game Launcher & Local OCR (⇧⌘T)")
+            tooltip = t("\(PlayfolioBrand.name) — 后台常驻游戏启动器与 Local OCR (⇧⌘T)", "\(PlayfolioBrand.name) — Resident Game Launcher & Local OCR (⇧⌘T)")
         }
 
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "HakuPlay")
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: PlayfolioBrand.name)
         image?.isTemplate = true
         button.image = image
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
@@ -259,10 +259,20 @@ final class StatusBarController: NSObject {
             }
         }
 
-        let telemetry = appState.telemetryMonitor.primaryTelemetry
+        let targetSession = appState.selectedControlSession
+        let targetTel = targetSession.flatMap { appState.telemetryMonitor.telemetryBySession[$0.id] }
+            ?? appState.telemetryMonitor.primaryTelemetry
+        let aggTelemetry = appState.telemetryMonitor.aggregateTelemetry
         for pin in desiredPins {
             if let item = pinnedStatusItems[pin], let button = item.button {
-                configurePinnedButton(button, for: pin, telemetry: telemetry, hasRunningGames: hasRunningGames)
+                configurePinnedButton(
+                    button,
+                    for: pin,
+                    targetSession: targetSession,
+                    telemetry: targetTel,
+                    aggregate: aggTelemetry,
+                    hasRunningGames: hasRunningGames
+                )
             }
         }
     }
@@ -270,7 +280,9 @@ final class StatusBarController: NSObject {
     private func configurePinnedButton(
         _ button: NSStatusBarButton,
         for pin: HakuMenuBarPinID,
+        targetSession: RunningSession?,
         telemetry: GameSessionTelemetry?,
+        aggregate: AggregateGameTelemetry?,
         hasRunningGames: Bool
     ) {
         let monospacedFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -289,35 +301,71 @@ final class StatusBarController: NSObject {
             button.toolTip = tooltip
         }
 
+        let breakdownTooltip: String = {
+            let running = appState.activeSessions.filter(\.isRunning)
+            guard running.count >= 2 else { return "" }
+            return running.map { s in
+                if let st = appState.telemetryMonitor.telemetryBySession[s.id] {
+                    return "• \(s.game.displayTitle): \(st.formattedFPS) FPS · \(st.compactMemory) · \(st.formattedCPU)"
+                }
+                return "• \(s.game.displayTitle)"
+            }.joined(separator: "\n")
+        }()
+
         switch pin {
         case .fps:
             let val = telemetry.map { "\($0.formattedFPS) FPS" } ?? (hasRunningGames ? "— FPS" : "0 FPS")
-            setMonoText(val, symbolName: nil, tooltip: t("实时游戏帧率 · 点击打开控制中心 · 右键取消固定", "Live Game FPS · Click for Control Center · Right-click to unpin"))
+            let targetName = targetSession?.game.displayTitle ?? ""
+            let tip = targetName.isEmpty
+                ? t("实时游戏帧率 · 点击打开控制中心 · 右键取消固定", "Live Game FPS · Click for Control Center · Right-click to unpin")
+                : t("「\(targetName)」实时帧率 · 右键可切换目标或取消固定", "\(targetName) Live FPS · Right-click to switch target or unpin")
+            setMonoText(val, symbolName: nil, tooltip: tip)
         case .memory:
-            let val = telemetry?.compactMemory ?? "— MB"
-            setMonoText(val, symbolName: "memorychip", tooltip: t("游戏进程树物理内存 · 右键取消固定", "Game Process RAM · Right-click to unpin"))
+            if let agg = aggregate, agg.activeGameCount >= 2 {
+                setMonoText(agg.compactTotalMemory, symbolName: "memorychip", tooltip: t("全部运行中游戏合计内存:\n\(breakdownTooltip)", "Total RAM across active games:\n\(breakdownTooltip)"))
+            } else {
+                let val = telemetry?.compactMemory ?? "— MB"
+                setMonoText(val, symbolName: "memorychip", tooltip: t("游戏进程树物理内存 · 右键取消固定", "Game Process RAM · Right-click to unpin"))
+            }
         case .cpu:
-            let val = telemetry.map { "CPU \($0.formattedCPU)" } ?? "CPU —"
-            setMonoText(val, symbolName: nil, tooltip: t("游戏进程树 CPU 利用率 · 右键取消固定", "Game CPU Utilization · Right-click to unpin"))
+            if let agg = aggregate, agg.activeGameCount >= 2 {
+                setMonoText("CPU \(agg.formattedTotalCPU)", symbolName: nil, tooltip: t("全部运行中游戏合计 CPU:\n\(breakdownTooltip)", "Total CPU across active games:\n\(breakdownTooltip)"))
+            } else {
+                let val = telemetry.map { "CPU \($0.formattedCPU)" } ?? "CPU —"
+                setMonoText(val, symbolName: nil, tooltip: t("游戏进程树 CPU 利用率 · 右键取消固定", "Game CPU Utilization · Right-click to unpin"))
+            }
         case .gpu:
-            let val = telemetry.map { "GPU \($0.formattedGPU)" } ?? "GPU —"
+            let val = (aggregate?.formattedGPU ?? telemetry?.formattedGPU).map { "GPU \($0)" } ?? "GPU —"
             setMonoText(val, symbolName: nil, tooltip: t("Apple GPU 实时负载 · 右键取消固定", "Apple GPU Load · Right-click to unpin"))
         case .telemetryCombo:
-            let text: String = if let tel = telemetry {
-                "\(tel.formattedFPS) FPS · \(tel.compactMemory) · \(tel.formattedCPU)"
+            if let agg = aggregate, agg.activeGameCount >= 2 {
+                let text = "\(agg.activeGameCount)\(t("款", "x")) · \(agg.compactTotalMemory) · CPU \(agg.formattedTotalCPU)"
+                setMonoText(text, symbolName: nil, tooltip: t("多游戏总览:\n\(breakdownTooltip)\n右键可切换控制目标", "Multi-game Load:\n\(breakdownTooltip)\nRight-click to switch target"))
             } else {
-                "— FPS · —"
+                let text: String = if let tel = telemetry {
+                    "\(tel.formattedFPS) FPS · \(tel.compactMemory) · \(tel.formattedCPU)"
+                } else {
+                    "— FPS · —"
+                }
+                setMonoText(text, symbolName: nil, tooltip: t("实时性能总览 · 点击展开图表 · 右键取消固定", "Live Telemetry · Click for Charts · Right-click to unpin"))
             }
-            setMonoText(text, symbolName: nil, tooltip: t("实时性能总览 · 点击展开图表 · 右键取消固定", "Live Telemetry · Click for Charts · Right-click to unpin"))
         case .localOCR:
             let active = appState.isOCROverlayVisible
             setMonoText(active ? "•" : "", symbolName: "text.viewfinder", tooltip: t("切换 Local OCR 悬浮翻译 (⇧⌘T) · 右键取消固定", "Toggle Local OCR Overlay (⇧⌘T) · Right-click to unpin"))
         case .hdUpscaler:
-            let active = appState.isUpscalerVisible
-            setMonoText(active ? "HD" : "", symbolName: active ? "sparkles.tv.fill" : "sparkles.tv", tooltip: t("切换超清放大视口 (⌥⌘U) · 右键取消固定", "Toggle HD Upscale Viewport (⌥⌘U) · Right-click to unpin"))
+            if let target = targetSession {
+                let active = target.isUpscalingActive
+                let badge = target.displayBadge(appState.lang, telemetry: appState.telemetryMonitor.telemetryBySession[target.id])
+                setMonoText(badge, symbolName: active ? "sparkles" : "sparkles.tv", tooltip: t("一键切换「\(target.game.displayTitle)」画面增强 · 右键选择模式或切换目标", "Toggle native HD upscaling for \(target.game.displayTitle) · Right-click to change mode"))
+            } else {
+                setMonoText("", symbolName: "sparkles.tv", tooltip: t("无运行中游戏 · 启游后可在此快速开启超分", "No active game · Launch a game to toggle native upscaling"))
+            }
         case .quickMute:
-            let muted = appState.settings.defaultStartMuted
-            setMonoText("", symbolName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill", tooltip: t("一键静音/恢复 WebRuntime · 右键取消固定", "Toggle WebRuntime Mute · Right-click to unpin"))
+            let muted = targetSession?.isMuted ?? appState.settings.defaultStartMuted
+            let targetTip = targetSession != nil
+                ? t("一键静音/恢复「\(targetSession!.game.displayTitle)」 · 右键可切换目标或全部静音", "Toggle mute for \(targetSession!.game.displayTitle) · Right-click for all games")
+                : t("默认静音设置 · 右键取消固定", "Default mute preset · Right-click to unpin")
+            setMonoText("", symbolName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill", tooltip: targetTip)
         }
     }
 
@@ -327,10 +375,18 @@ final class StatusBarController: NSObject {
             hidePopupImmediately()
             appState.toggleOCROverlay()
         case .hdUpscaler:
-            hidePopupImmediately()
-            appState.toggleHDUpscaler()
+            if let target = appState.selectedControlSession, target.allowsEnhancement {
+                let next: HDUpscaleFactor = target.toggledFactor
+                appState.updateSessionControl(target, upscaleFactor: next)
+            } else {
+                togglePopup()
+            }
         case .quickMute:
-            appState.applyLiveWebBoost(muted: !appState.settings.defaultStartMuted)
+            if let running = appState.selectedControlSession, running.supportsLiveAudio {
+                appState.updateSessionControl(running, muted: !running.isMuted)
+            } else {
+                appState.applyLiveWebBoost(muted: !appState.settings.defaultStartMuted)
+            }
         case .fps, .memory, .cpu, .gpu, .telemetryCombo:
             togglePopup()
         }
@@ -339,6 +395,51 @@ final class StatusBarController: NSObject {
     private func showPinnedItemContextMenu(_ pin: HakuMenuBarPinID, anchorView: NSView) {
         contextMenuTargetPin = pin
         let menu = NSMenu()
+        let runningSessions = appState.activeSessions.filter(\.isRunning)
+        let currentTargetID = appState.selectedControlSession?.id
+
+        if runningSessions.count >= 2 {
+            let header = NSMenuItem(title: t("切换操作/监控目标游戏", "Target Game Session"), action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            for s in runningSessions {
+                let item = NSMenuItem(
+                    title: s.game.displayTitle,
+                    action: #selector(menuSelectTargetSession(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = s.id
+                item.state = (s.id == currentTargetID) ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+
+        if pin == .quickMute && !runningSessions.isEmpty {
+            let allMuted = runningSessions.filter(\.supportsLiveAudio).allSatisfy(\.isMuted)
+            let muteAllItem = NSMenuItem(
+                title: allMuted ? t("全部游戏恢复声音", "Unmute All Running Games") : t("全部游戏一键静音", "Mute All Running Games"),
+                action: #selector(menuToggleMuteAll),
+                keyEquivalent: ""
+            )
+            muteAllItem.target = self
+            menu.addItem(muteAllItem)
+            menu.addItem(.separator())
+        }
+
+        if pin == .hdUpscaler, let target = appState.selectedControlSession, target.allowsEnhancement {
+            for mode in EnhancementMode.allCases {
+                let item = NSMenuItem(title: mode.title(appState.lang),
+                                      action: #selector(menuSelectUpscaleFactor(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = target.id
+                item.tag = mode.rawValue
+                item.state = (!target.legacyEnhancement && target.enhancement == mode) ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
 
         let unpinItem = NSMenuItem(
             title: t("从菜单栏取消固定「\(pin.localizedTitle(appState.settings.appLanguage))」", "Unpin \"\(pin.localizedTitle(appState.settings.appLanguage))\""),
@@ -377,6 +478,23 @@ final class StatusBarController: NSObject {
         appState.notifyMenuBarPinsChanged()
     }
 
+    @objc private func menuSelectTargetSession(_ sender: NSMenuItem) {
+        if let sid = sender.representedObject as? UUID {
+            appState.selectControlSession(sid)
+        }
+    }
+
+    @objc private func menuToggleMuteAll() {
+        appState.toggleMuteAllRunningSessions()
+    }
+
+    @objc private func menuSelectUpscaleFactor(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let target = appState.activeSessions.first(where: { $0.id == id && $0.isRunning }),
+              let mode = EnhancementMode(rawValue: sender.tag) else { return }
+        appState.updateSessionControl(target, upscaleFactor: mode.factor, upscaleStyle: mode.style)
+    }
+
     @objc private func menuToggleOnlyShowWhileGaming() {
         appState.settings.showTelemetryInMenuBarOnlyWhenGaming.toggle()
         appState.notifyMenuBarPinsChanged()
@@ -393,9 +511,6 @@ final class StatusBarController: NSObject {
     }
 
     func applyLayoutFromSettings() {
-        if let hostingView {
-            hostingView.rootView = makePopoverView()
-        }
         guard isPopupVisible,
               let panel = popupPanel,
               !panel.isActivelyResizing,
@@ -410,6 +525,9 @@ final class StatusBarController: NSObject {
         let clampedHeight = min(targetSize.height, max(320, buttonRectInScreen.minY - screenFrame.minY - 12))
         let finalY = max(screenFrame.minY + 6, buttonRectInScreen.minY - clampedHeight - 6)
         let nextFrame = NSRect(x: originX, y: finalY, width: targetSize.width, height: clampedHeight)
+        guard abs(panel.frame.width - nextFrame.width) > 0.5 || abs(panel.frame.height - nextFrame.height) > 0.5 else {
+            return
+        }
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.16
@@ -500,7 +618,7 @@ final class StatusBarController: NSObject {
         guard let button = statusItem.button else { return }
 
         let menu = NSMenu()
-        let openItem = NSMenuItem(title: t("打开 HakuPlay 主窗口", "Open HakuPlay"), action: #selector(menuOpenLibrary), keyEquivalent: "")
+        let openItem = NSMenuItem(title: t("打开 \(PlayfolioBrand.name) 主窗口", "Open \(PlayfolioBrand.name)"), action: #selector(menuOpenLibrary), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
@@ -522,7 +640,7 @@ final class StatusBarController: NSObject {
         customizeItem.target = self
         menu.addItem(customizeItem)
 
-        let settingsItem = NSMenuItem(title: t("HakuPlay 设置...", "Settings..."), action: #selector(menuOpenSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: t("\(PlayfolioBrand.name) 设置...", "Settings..."), action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
@@ -532,7 +650,7 @@ final class StatusBarController: NSObject {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: t("退出 HakuPlay", "Quit HakuPlay"), action: #selector(menuQuitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: t("退出 \(PlayfolioBrand.name)", "Quit \(PlayfolioBrand.name)"), action: #selector(menuQuitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -594,7 +712,13 @@ final class StatusBarController: NSObject {
 
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, self.isPopupVisible, let panel = self.popupPanel else { return event }
-            if event.window === panel || event.window === self.statusItem.button?.window {
+            // A SwiftUI popover can receive clicks in its own child window.
+            var ancestor = event.window
+            while let window = ancestor {
+                if window === panel { return event }
+                ancestor = window.parent
+            }
+            if event.window === self.statusItem.button?.window {
                 return event
             }
             self.hidePopup()

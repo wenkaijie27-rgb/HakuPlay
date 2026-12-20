@@ -155,7 +155,7 @@ struct MicroWineAndPerfTests {
         )
         #expect(unityBuilt.environment["WINEDLLOVERRIDES"]?.contains("d3d11,d3d10core,dxgi=n,b") == true)
         #expect(built.environment["WINEDLLOVERRIDES"]?.contains("dinput8=n,b") == true)
-        #expect(built.arguments == ["explorer", "/desktop=HakuPlay,1280x720", targetExe.path])
+        #expect(built.arguments == ["explorer", "/desktop=Playfolio,1280x720", targetExe.path])
 
         let reg = MicroWineManager.buildPrefixRegistryFile(config: config)
         #expect(reg.contains("\"RetinaMode\"=\"y\""))

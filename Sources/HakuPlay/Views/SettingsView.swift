@@ -1,6 +1,5 @@
 import AppKit
 import HakuCore
-import HakuUpscaler
 import SwiftUI
 
 @MainActor
@@ -27,8 +26,6 @@ struct SettingsView: View {
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
 
     var body: some View {
-        @Bindable var state = appState
-
         VStack(alignment: .leading, spacing: 14) {
             // LocalOCR-style top pill sub-tab switcher
             HStack(spacing: 8) {
@@ -111,9 +108,7 @@ struct SettingsView: View {
     // MARK: - Tab 1: General & Lifecycle
 
     private var generalSettingsContent: some View {
-        @Bindable var settings = appState.settings
-
-        return VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
             settingsCard(title: t("界面语言 (Interface Language)", "Interface Language"), symbol: "globe") {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -141,16 +136,17 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(t("关闭主窗口后保持菜单栏后台常驻", "Keep HakuPlay resident in Menu Bar when closed"))
+                            Text(t("关闭主窗口后保持菜单栏后台常驻", "Keep \(PlayfolioBrand.name) resident in Menu Bar when closed"))
                                 .font(.callout.weight(.medium))
                             Text(t("符合 macOS 菜单栏工具体验：点击红点关闭窗口后继续托管运行中游戏与 ⇧⌘T 全局热键。", "Closing the main window keeps active game sessions, drop target, and global ⇧⌘T OCR alive."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle("", isOn: $settings.keepResidentInMenuBar)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                        HakuToggleSwitch(isOn: Binding(
+                            get: { appState.settings.keepResidentInMenuBar },
+                            set: { appState.settings.keepResidentInMenuBar = $0 }
+                        ))
                     }
 
                     Divider().opacity(0.35)
@@ -179,20 +175,20 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 8) {
-                                    Text("HakuPlay \(appState.appUpdateManager.currentVersionBadge) · \(appState.hardwareProfile.editionLabel)")
+                                    Text("\(PlayfolioBrand.name) \(appState.appUpdateManager.currentVersionBadge) · \(appState.hardwareProfile.editionLabel)")
                                         .font(.callout.weight(.semibold))
                                         .fixedSize(horizontal: true, vertical: false)
                                     signatureStatusPill
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("HakuPlay \(appState.appUpdateManager.currentVersionBadge) · \(appState.hardwareProfile.editionLabel)")
+                                    Text("\(PlayfolioBrand.name) \(appState.appUpdateManager.currentVersionBadge) · \(appState.hardwareProfile.editionLabel)")
                                         .font(.callout.weight(.semibold))
                                     signatureStatusPill
                                 }
                             }
                             Text(t(
-                                "通过本机钥匙串证书持久签名后，自动更新替换应用将永久保留「屏幕录制」与「辅助功能」权限，且无 Gatekeeper 拦截。",
-                                "Signing once with a local keychain certificate preserves Screen Recording & Accessibility permissions across every seamless update.",
+                                "更新时沿用本机签名有助于保留授权。若系统提示，请在隐私与安全性中核对屏幕录制和辅助功能权限。",
+                                "Keeping the same local signature helps preserve permissions. Review Screen Recording and Accessibility if macOS asks.",
                             ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -240,9 +236,10 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle("", isOn: $settings.autoCheckAppUpdates)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                        HakuToggleSwitch(isOn: Binding(
+                            get: { appState.settings.autoCheckAppUpdates },
+                            set: { appState.settings.autoCheckAppUpdates = $0 }
+                        ))
                     }
 
                     HStack {
@@ -254,16 +251,78 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle("", isOn: $settings.autoDownloadAppUpdates)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .disabled(!settings.autoCheckAppUpdates)
+                        HakuToggleSwitch(
+                            isOn: Binding(
+                                get: { appState.settings.autoDownloadAppUpdates },
+                                set: { appState.settings.autoDownloadAppUpdates = $0 }
+                            ),
+                            isDisabled: !appState.settings.autoCheckAppUpdates
+                        )
                     }
-                    .opacity(settings.autoCheckAppUpdates ? 1.0 : 0.45)
+                    .opacity(appState.settings.autoCheckAppUpdates ? 1.0 : 0.45)
 
                     Divider().opacity(0.35)
 
                     appUpdateStatusBar
+                }
+            }
+
+            settingsCard(title: t("系统权限清单", "System Permissions Checklist"), symbol: "checkmark.shield.fill") {
+                VStack(alignment: .leading, spacing: 11) {
+                    HStack {
+                        Text(t(
+                            "日常游玩、单窗口等比缩放、画面增强、倍速与独立静音全程零权限；仅可选的悬浮 Local OCR (⇧⌘T) 需要以下系统授权。",
+                            "Gameplay, aspect-locked resizing, native upscaling, speedhack, and per-game mute need zero permissions. Only the optional floating Local OCR tool (⇧⌘T) requires system access."
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Button {
+                            appState.permissionsManager.refresh()
+                        } label: {
+                            Label(t("刷新状态", "Refresh"), systemImage: "arrow.clockwise")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    Divider().opacity(0.30)
+
+                    permissionRow(
+                        title: t("单窗口自由缩放 / 画面增强 / 游戏变速 / 独立静音", "Aspect Resize / Enhancement / Speedhack / Per-Game Mute"),
+                        subtitle: t("由 HakuCompanion 在游戏进程内直接执行，全程零录屏、零第二窗口、零隐私弹窗。", "Runs natively inside the game window with zero Screen Recording and zero privacy prompts."),
+                        badgeText: t("无需权限 ✓", "No Permission Needed ✓"),
+                        badgeColor: .green,
+                        buttonTitle: nil,
+                        action: nil
+                    )
+
+                    Divider().opacity(0.22)
+
+                    permissionRow(
+                        title: t("屏幕录制权限", "Screen Recording Permission"),
+                        subtitle: t("仅在使用可选工具「Local OCR 悬浮翻译 (⇧⌘T)」框选识别文字时需要。", "Only required when using the optional floating Local OCR viewfinder (⇧⌘T)."),
+                        badgeText: appState.permissionsManager.hasScreenRecording
+                            ? t("已授权 ✓", "Granted ✓")
+                            : t("按需开启", "Optional / On Demand"),
+                        badgeColor: appState.permissionsManager.hasScreenRecording ? .green : .secondary,
+                        buttonTitle: t("申请 / 打开设置", "Grant / Open Settings"),
+                        action: { appState.permissionsManager.requestScreenRecording() }
+                    )
+
+                    Divider().opacity(0.22)
+
+                    permissionRow(
+                        title: t("辅助功能权限", "Accessibility Permission"),
+                        subtitle: t("仅用于后台全局热键 (⇧⌘T) 唤起 Local OCR 悬浮窗。", "Only needed for background global hotkey (⇧⌘T) to toggle Local OCR."),
+                        badgeText: appState.permissionsManager.hasAccessibility
+                            ? t("已授权 ✓", "Granted ✓")
+                            : t("按需开启", "Optional / On Demand"),
+                        badgeColor: appState.permissionsManager.hasAccessibility ? .green : .secondary,
+                        buttonTitle: t("打开设置", "Open Settings"),
+                        action: { appState.permissionsManager.openAccessibilitySettings() }
+                    )
                 }
             }
 
@@ -297,9 +356,12 @@ struct SettingsView: View {
 
                         Spacer()
 
-                        Toggle(t("备份包含翻译 API Key", "Include API Key"), isOn: $noticeModel.includeAPIKeyInBackup)
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
+                        HStack(spacing: 8) {
+                            Text(t("备份包含翻译 API Key", "Include API Key"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HakuToggleSwitch(isOn: $noticeModel.includeAPIKeyInBackup, isMini: true)
+                        }
                     }
                 }
             }
@@ -309,9 +371,7 @@ struct SettingsView: View {
     // MARK: - Tab 2: Appearance, Hover Effects & WYSIWYG Menu Bar Popover Studio
 
     private var popoverStudioContent: some View {
-        @Bindable var settings = appState.settings
-
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             settingsCard(title: t("外观主题与按钮交互动效", "Theme Appearance & Button Hover Effects"), symbol: "paintpalette.fill") {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -435,7 +495,7 @@ struct SettingsView: View {
                     ForEach(HakuPopoverLayoutPreset.allCases) { preset in
                         Button(preset.localizedTitle(lang)) {
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
-                                settings.popoverWidgets = preset.widgets
+                                appState.settings.popoverWidgets = preset.widgets
                                 appState.syncPopoverStudioFromSettings(force: true)
                             }
                             appState.notifyPopoverLayoutChanged()
@@ -449,7 +509,7 @@ struct SettingsView: View {
 
                     Button(t("恢复默认布局", "Reset Default")) {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
-                            settings.resetPopoverLayout()
+                            appState.settings.resetPopoverLayout()
                             appState.syncPopoverStudioFromSettings(force: true)
                         }
                         appState.notifyPopoverLayoutChanged()
@@ -468,8 +528,8 @@ struct SettingsView: View {
                     dimensionButton(title: t("标准 384×520", "Standard 384×520"), w: 384, h: 520)
                     dimensionButton(title: t("宽屏 520×560", "Wide 520×560"), w: 520, h: 560)
                     Button(t("自动尺寸", "Auto Size")) {
-                        settings.popoverCustomWidth = 0
-                        settings.popoverCustomHeight = 0
+                        appState.settings.popoverCustomWidth = 0
+                        appState.settings.popoverCustomHeight = 0
                         appState.syncPopoverStudioFromSettings(force: true)
                         appState.notifyPopoverLayoutChanged()
                         noticeModel.flashNotice(t("已切回自动弹窗尺寸 ✓", "Reset to auto dimensions ✓"))
@@ -511,8 +571,8 @@ struct SettingsView: View {
                                 availableWidth: stageGeo.size.width,
                                 lang: lang,
                                 onCommitResize: { w, h in
-                                    settings.popoverCustomWidth = w
-                                    settings.popoverCustomHeight = h
+                                    appState.settings.popoverCustomWidth = w
+                                    appState.settings.popoverCustomHeight = h
                                     appState.notifyPopoverLayoutChanged()
                                     noticeModel.flashNotice(t("已更新弹窗尺寸 \(Int(w))×\(Int(h)) ✓", "Saved size \(Int(w))×\(Int(h)) ✓"))
                                 }
@@ -747,19 +807,18 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 8) {
-                Toggle(
-                    t("仅在游戏运行时在菜单栏显示性能指标", "Only show telemetry in Menu Bar while gaming"),
+                HakuToggleSwitch(
                     isOn: Binding(
                         get: { appState.settings.showTelemetryInMenuBarOnlyWhenGaming },
                         set: { newVal in
                             appState.settings.showTelemetryInMenuBarOnlyWhenGaming = newVal
                             appState.notifyMenuBarPinsChanged()
                         }
-                    )
+                    ),
+                    isMini: true
                 )
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption2)
+                Text(t("仅在游戏运行时在菜单栏显示性能指标", "Only show telemetry in Menu Bar while gaming"))
+                    .font(.caption2)
 
                 Spacer(minLength: 4)
 
@@ -857,29 +916,29 @@ struct SettingsView: View {
     // MARK: - Tab 3: Gameplay Boost & Shortcuts
 
     private var gameplayBoostContent: some View {
-        @Bindable var settings = appState.settings
         let presets: [Double] = [0.5, 1.0, 1.2, 1.5, 2.0, 3.0]
+        let cap = MetalFXCapability.current
 
         return VStack(alignment: .leading, spacing: 14) {
-            settingsCard(title: t("默认游戏倍速与音量策略 (WebRuntime)", "Default Speed & Audio Policy (WebRuntime)"), symbol: "gauge.with.needle.fill") {
+            settingsCard(title: t("新游戏启动默认倍速与音量策略", "New-Game Default Speed & Audio Policy"), symbol: "gauge.with.needle.fill") {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(t("默认运行倍速", "Default Game Speed"))
+                            Text(t("新游戏默认运行倍速", "Default Launch Speed"))
                                 .font(.callout.weight(.medium))
-                            Text(t("支持 1.2x / 1.5x / 2.0x 细粒度加速与实时滑块调节；安全上限锁在 5.0x 以防止音频与事件循环失真。", "Supports fine-grained 1.2x / 1.5x / 2.0x presets and live slider; safely capped at 5.0x to prevent timer/audio drift."))
+                            Text(t("仅作为新启动游戏的初始默认值；已运行中的每款游戏可在控制栏或菜单栏弹窗中彼此独立调节。", "Sets the initial speed for newly launched games only. Each running game keeps its own independent speed & mute controls."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(String(format: "%.1fx", settings.defaultGameSpeed))
+                        Text(String(format: "%.1fx", appState.settings.defaultGameSpeed))
                             .font(.system(.title3, design: .monospaced).weight(.bold))
                             .foregroundStyle(Color.accentColor)
                     }
 
                     HStack(spacing: 8) {
                         ForEach(presets, id: \.self) { mult in
-                            let selected = abs(settings.defaultGameSpeed - mult) < 0.05
+                            let selected = abs(appState.settings.defaultGameSpeed - mult) < 0.05
                             Button(mult == 1.0 ? "1.0x" : String(format: "%.1fx", mult)) {
                                 appState.applyLiveWebBoost(speed: mult)
                             }
@@ -892,7 +951,7 @@ struct SettingsView: View {
 
                     Slider(
                         value: Binding(
-                            get: { settings.defaultGameSpeed },
+                            get: { appState.settings.defaultGameSpeed },
                             set: { appState.applyLiveWebBoost(speed: $0) }
                         ),
                         in: 0.5...5.0,
@@ -902,144 +961,77 @@ struct SettingsView: View {
                     Divider().opacity(0.35)
 
                     HStack {
-                        Text(t("默认游戏音量", "Default Game Volume"))
+                        Text(t("新游戏默认音量", "Default Launch Volume"))
                             .font(.callout.weight(.medium))
                         Spacer()
-                        Text(settings.defaultStartMuted ? t("默认静音", "Muted") : "\(Int((settings.defaultGameVolume * 100).rounded()))%")
+                        Text(appState.settings.defaultStartMuted ? t("默认静音", "Muted") : "\(Int((appState.settings.defaultGameVolume * 100).rounded()))%")
                             .font(.caption.monospaced())
-                            .foregroundStyle(settings.defaultStartMuted ? .red : .secondary)
+                            .foregroundStyle(appState.settings.defaultStartMuted ? .red : .secondary)
                     }
 
                     HStack(spacing: 10) {
                         Slider(
                             value: Binding(
-                                get: { settings.defaultGameVolume },
+                                get: { appState.settings.defaultGameVolume },
                                 set: { appState.applyLiveWebBoost(volume: $0) }
                             ),
                             in: 0.0...1.0,
                             step: 0.05
                         )
-                        Toggle(t("启动即静音", "Start Muted"), isOn: Binding(
-                            get: { settings.defaultStartMuted },
-                            set: { appState.applyLiveWebBoost(muted: $0) }
-                        ))
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
+                        Text(t("启动即静音", "Start Muted"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HakuToggleSwitch(
+                            isOn: Binding(
+                                get: { appState.settings.defaultStartMuted },
+                                set: { appState.applyLiveWebBoost(muted: $0) }
+                            )
+                        )
                     }
                 }
             }
 
-            settingsCard(title: t("画质超清增强 (HD Upscaling)", "HD Upscaling (Retina Crisp Display)"), symbol: "sparkles.tv") {
-                let cap = MetalFXCapability.detect()
+            settingsCard(title: t("画面增强", "Image enhancement"), symbol: "sparkles") {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
-                        Text(cap.supportsMetalFXSpatial
-                             ? t("Apple Silicon · MetalFX 硬件超分就绪", "Apple Silicon · MetalFX Hardware Ready")
-                             : t("Intel · Metal FSR 1.0 硬件超分就绪", "Intel · Metal FSR 1.0 Hardware Ready"))
+                        Text(cap.deviceName == "Unavailable" ? t("未检测到 Metal 设备", "No Metal device detected") :
+                             cap.supportsMetalFXSpatial
+                             ? t("支持 MetalFX 空间缩放", "MetalFX spatial supported")
+                             : t("未检测到 MetalFX 支持，运行时尝试 FSR 1.0", "MetalFX unavailable · Will try FSR 1.0"))
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background((cap.supportsMetalFXSpatial ? Color.green : Color.blue).opacity(0.18), in: Capsule())
                             .foregroundStyle(cap.supportsMetalFXSpatial ? .green : .blue)
                         Spacer()
-                        Button {
-                            appState.toggleHDUpscaler()
-                        } label: {
-                            Label(
-                                appState.isUpscalerVisible
-                                    ? t("关闭超清放大视口", "Close HD Upscale Viewport")
-                                    : t("打开超清放大视口...", "Open HD Upscale Viewport..."),
-                                systemImage: appState.isUpscalerVisible ? "checkmark.circle.fill" : "sparkles.tv"
-                            )
-                            .font(.caption.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(appState.isUpscalerVisible ? .accentColor : .primary)
-                        .controlSize(.small)
                     }
 
-                    Text(t(
-                        "只需选择画面风格与视口大小，HakuPlay 会自动匹配最佳硬件管线：静止对白画面近 0% GPU 占用，超过 2 倍自动启用两级级联防伪影。",
-                        "Zero-jargon HD scaling: automatically routes artwork or pixel games to the optimal Metal pipeline with ~0% idle GPU on static dialogue."
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t("开启画质超清增强", "Enable HD Upscaling"))
-                                .font(.callout.weight(.medium))
-                            Text(t("为所有内置引擎与独立超清视口 (⌥⌘U) 自动套用下方偏好设置。", "Applies your preferred visual style to built-in games and the standalone HD viewport (⌥⌘U)."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { settings.enableHDUpscaling },
-                            set: { appState.applyHDUpscalingSettings(enabled: $0) }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-
-                    Divider().opacity(0.35)
-
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                        GridRow {
-                            Text(t("画面风格", "Visual Style"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 140, alignment: .leading)
-                            Picker("", selection: Binding(
-                                get: { settings.upscaleStyle },
-                                set: { appState.applyHDUpscalingSettings(style: $0) }
-                            )) {
-                                ForEach(HDUpscaleStyle.allCases) { style in
-                                    Text(style.localizedTitle(lang)).tag(style)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 220)
-                        }
-                        GridRow {
-                            Text(t("超清视口默认尺寸", "Default Viewport Size"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Picker("", selection: Binding(
-                                get: { settings.upscaleWindowPreset },
-                                set: { appState.applyHDUpscalingSettings(preset: $0) }
-                            )) {
-                                ForEach(UpscaleWindowPreset.allCases) { preset in
-                                    Text(preset.localizedTitle(lang)).tag(preset)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 220)
+                    Text(t("新游戏默认使用原画。运行中调整只影响当前会话。", "Original by default. Live changes only affect the current session."))
+                        .font(.caption).foregroundStyle(.secondary)
+                    let settings = appState.settings
+                    let legacy = settings.enhancementMode == nil && settings.defaultUpscaleFactor.isEnabled
+                    if legacy {
+                        Text(t("✓ 已沿用旧版处理。选择下方任一模式即可切换。", "✓ Legacy processing retained. Choose a mode to switch."))
+                    } else if settings.defaultUpscaleFactor.isEnabled {
+                        Button(t("恢复升级前的处理方式", "Restore pre-upgrade processing")) {
+                            settings.enhancementMode = nil
                         }
                     }
-
-                    Text(settings.upscaleStyle.localizedDescription(lang))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Divider().opacity(0.35)
-
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t("启动外置游戏时自动打开超清放大视口", "Auto-open HD Viewport for external games"))
-                                .font(.callout.weight(.medium))
-                            Text(t("启动 Micro-Wine / KiriKiri / RPG Maker 等外置游戏窗口后自动捕捉并套用硬件超分（需屏幕录制权限）。", "Automatically attaches the hardware HD Upscale Viewport when launching Micro-Wine or native external game windows."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Toggle("", isOn: $settings.autoAttachUpscalerOnLaunch)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .disabled(!settings.enableHDUpscaling)
+                    EnhancementChoices(lang: lang, selection: legacy ? nil : (settings.enhancementMode ?? .original)) {
+                        settings.enhancementMode = $0
                     }
-                    .opacity(settings.enableHDUpscaling ? 1.0 : 0.45)
+                    if settings.enhancementMode == .automatic {
+                        EnhancementLimitPicker(lang: lang, limit: Binding(get: { settings.enhancementLimit },
+                                                                         set: { settings.enhancementLimit = $0 }))
+                        Text(t("只限制处理开销，不限制窗口。FSR 兼容路径每边最多增强至两倍，其余等比缩放。",
+                               "This limits processing, not the window. FSR-compatible scaling enhances up to twice each dimension."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+            }
+
+            settingsCard(title: t("游戏控制布局", "Game control layouts"), symbol: "rectangle.grid.2x2") {
+                SessionLayoutEditor(appState: appState)
             }
 
             settingsCard(title: t("存档快照安全保护", "Save Snapshot Safety"), symbol: "clock.arrow.circlepath") {
@@ -1052,18 +1044,18 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: $settings.autoSnapshotBeforeTrainer)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
+                    HakuToggleSwitch(isOn: Binding(
+                        get: { appState.settings.autoSnapshotBeforeTrainer },
+                        set: { appState.settings.autoSnapshotBeforeTrainer = $0 }
+                    ))
                 }
             }
 
             settingsCard(title: t("全局快捷键与翻译中心", "Global Shortcuts & Translation"), symbol: "keyboard") {
                 VStack(alignment: .leading, spacing: 10) {
                     shortcutRow(keys: "⇧⌘T", label: t("开关 Local OCR 悬浮翻译取景框", "Toggle Floating Local OCR Translation Overlay"))
-                    shortcutRow(keys: "⌥⌘U", label: t("打开画质超清放大视口", "Open HD Upscale Viewport"))
                     shortcutRow(keys: "⌘O / ⇧⌘O", label: t("导入游戏文件夹或加密编码压缩包 (.zip/.7z/.rar)", "Import Game Folder or Shift-JIS/GBK Archive"))
-                    shortcutRow(keys: "⌘,", label: t("打开 HakuPlay 设置中心", "Open HakuPlay Settings"))
+                    shortcutRow(keys: "⌘,", label: t("打开 \(PlayfolioBrand.name) 设置中心", "Open \(PlayfolioBrand.name) Settings"))
 
                     HStack {
                         Spacer()
@@ -1074,6 +1066,39 @@ struct SettingsView: View {
                         .controlSize(.small)
                     }
                 }
+            }
+        }
+    }
+
+    private func permissionRow(
+        title: String,
+        subtitle: String,
+        badgeText: String,
+        badgeColor: Color,
+        buttonTitle: String?,
+        action: (() -> Void)?
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.callout.weight(.medium))
+                    Text(badgeText)
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(badgeColor.opacity(0.18), in: Capsule())
+                        .foregroundStyle(badgeColor)
+                }
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if let buttonTitle, let action {
+                Button(buttonTitle, action: action)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
         }
     }

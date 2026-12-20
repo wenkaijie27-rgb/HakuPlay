@@ -88,12 +88,12 @@ public enum HakuMenuBarPinID: String, CaseIterable, Codable, Identifiable, Hasha
     public func localizedTitle(_ lang: AppLanguage) -> String {
         switch self {
         case .fps: L10n.t("实时帧率 FPS", "Live FPS", lang)
-        case .memory: L10n.t("内存占用", "Memory", lang)
-        case .cpu: L10n.t("CPU 占用", "CPU %", lang)
+        case .memory: L10n.t("总内存", "Total RAM", lang)
+        case .cpu: L10n.t("总 CPU %", "Total CPU", lang)
         case .gpu: L10n.t("GPU 占用", "GPU %", lang)
-        case .telemetryCombo: L10n.t("性能总览条", "FPS · RAM · CPU", lang)
+        case .telemetryCombo: L10n.t("总性能状态条", "Total Telemetry", lang)
         case .localOCR: "Local OCR"
-        case .hdUpscaler: L10n.t("超清视口", "HD Viewport", lang)
+        case .hdUpscaler: L10n.t("画面增强", "Enhancement", lang)
         case .quickMute: L10n.t("一键静音", "Quick Mute", lang)
         }
     }
@@ -104,9 +104,9 @@ public enum HakuMenuBarPinID: String, CaseIterable, Codable, Identifiable, Hasha
         case .memory: "1.2G"
         case .cpu: "CPU 24%"
         case .gpu: "GPU 18%"
-        case .telemetryCombo: "60 FPS · 1.2G"
+        case .telemetryCombo: L10n.t("3款 · 1.2G", "3 Live · 1.2G", lang)
         case .localOCR: "OCR"
-        case .hdUpscaler: L10n.t("超清", "HD", lang)
+        case .hdUpscaler: L10n.t("增强", "HD", lang)
         case .quickMute: L10n.t("静音", "Mute", lang)
         }
     }
@@ -235,7 +235,7 @@ public enum HakuPopoverWidgetID: String, CaseIterable, Codable, Identifiable, Ha
         case .importFolder: L10n.t("导入目录", "Folder", lang)
         case .importArchive: L10n.t("导入压缩包", "Archive", lang)
         case .discoverGames: L10n.t("发现", "Discover", lang)
-        case .upscalerToggle: L10n.t("超清", "HD", lang)
+        case .upscalerToggle: L10n.t("增强", "HD", lang)
         case .activeSessions: L10n.t("运行中", "Active", lang)
         case .telemetryOverview: L10n.t("性能监控", "Telemetry", lang)
         case .fpsMeter: "FPS"
@@ -256,14 +256,14 @@ public enum HakuPopoverWidgetID: String, CaseIterable, Codable, Identifiable, Ha
         case .importFolder: L10n.t("导入游戏目录", "Import Folder", lang)
         case .importArchive: L10n.t("导入压缩包", "Import Archive", lang)
         case .discoverGames: L10n.t("发现与 URL 导入", "Discover Games", lang)
-        case .upscalerToggle: L10n.t("超清放大视口开关", "HD Upscale Viewport", lang)
+        case .upscalerToggle: L10n.t("画面增强开关", "Image Enhancement", lang)
         case .activeSessions: L10n.t("运行中会话控制", "Active Sessions", lang)
-        case .telemetryOverview: L10n.t("游戏实时性能总览", "Live Game Telemetry", lang)
-        case .fpsMeter: L10n.t("实时帧率 (FPS)", "Live FPS Meter", lang)
-        case .memoryMeter: L10n.t("游戏内存占用 (RAM)", "Game Memory Meter", lang)
-        case .cpuMeter: L10n.t("处理器占用 (CPU%)", "CPU Usage Meter", lang)
+        case .telemetryOverview: L10n.t("多游戏资源总览", "Game Resource Overview", lang)
+        case .fpsMeter: L10n.t("单游戏实时帧率 (FPS)", "Per-Game Live FPS", lang)
+        case .memoryMeter: L10n.t("游戏总内存 (RAM)", "Total Game RAM", lang)
+        case .cpuMeter: L10n.t("游戏总 CPU (%)", "Total Game CPU %", lang)
         case .gpuMeter: L10n.t("显卡负载 (GPU%)", "GPU Load Meter", lang)
-        case .gameBoostBar: L10n.t("倍速与静音控制栏", "Speed & Mute Boost Bar", lang)
+        case .gameBoostBar: L10n.t("单游戏快捷控制条", "Per-Game Boost Bar", lang)
         case .quickLaunch: L10n.t("快速启动游戏", "Quick Launch Games", lang)
         case .runtimeHealth: L10n.t("运行时状态条", "Runtime Health Bar", lang)
         case .quickDropZone: L10n.t("文件拖放导入区", "Quick Drop Zone", lang)
@@ -273,18 +273,18 @@ public enum HakuPopoverWidgetID: String, CaseIterable, Codable, Identifiable, Ha
     public func localizedSubtitle(_ lang: AppLanguage) -> String {
         switch self {
         case .localOCR: L10n.t("⇧⌘T 唤出悬浮翻译取景框 · 可拖到顶部菜单栏固定", "Toggle floating Vision OCR (⇧⌘T) · Pinnable to Menu Bar", lang)
-        case .openLibrary: L10n.t("一键唤醒 HakuPlay 主库与分类面板", "Open the main HakuPlay library window", lang)
+        case .openLibrary: L10n.t("一键唤醒 \(PlayfolioBrand.name) 主库与分类面板", "Open the main \(PlayfolioBrand.name) library window", lang)
         case .importFolder: L10n.t("选择游戏目录、.exe 或 .swf 并自动指纹识别", "Pick game folders, .exe, or .swf with auto-fingerprinting", lang)
         case .importArchive: L10n.t("自动识别 Shift-JIS / GBK 编码并解压 .zip/.7z/.rar", "Extract .zip/.7z/.rar with Shift-JIS / GBK decoding", lang)
         case .discoverGames: L10n.t("打开 BYOS 游戏源浏览或直链 URL 一键下载", "Browse optional free indie feeds & direct URL importer", lang)
-        case .upscalerToggle: L10n.t("⌥⌘U 一键开关 MetalFX 超清视口 · 可拖到菜单栏固定", "Toggle MetalFX HD Viewport (⌥⌘U) · Pinnable to Menu Bar", lang)
-        case .activeSessions: L10n.t("查看当前运行中的游戏并快速切回、超清或停止", "Monitor running games, focus windows, or stop processes", lang)
-        case .telemetryOverview: L10n.t("实时显示运行游戏的 FPS、内存、CPU 与 GPU 负载曲线 · 可固定", "Live FPS, RAM, CPU & GPU charts · Pinnable to Menu Bar", lang)
-        case .fpsMeter: L10n.t("来自 WebRuntime rAF 或超清视口的实时帧率 · 可拖入菜单栏", "Live frame rate from rAF or SCStream · Pinnable to Menu Bar", lang)
-        case .memoryMeter: L10n.t("追踪游戏及 Wine 子进程物理内存足迹 · 可拖入菜单栏", "Game & Wine child tree physical RAM · Pinnable to Menu Bar", lang)
-        case .cpuMeter: L10n.t("按多核时间片统计游戏进程树 CPU 利用率 · 可拖入菜单栏", "Per-process-tree CPU utilization · Pinnable to Menu Bar", lang)
+        case .upscalerToggle: L10n.t("免录屏权限，直接开关当前目标游戏的画面增强 · 可固定", "Zero-permission native render-layer HD toggle for target game · Pinnable", lang)
+        case .activeSessions: L10n.t("查看全部并发游戏并快速切回、超清或停止", "Monitor all concurrent games, switch targets, or stop processes", lang)
+        case .telemetryOverview: L10n.t("单款显示 FPS/内存/CPU/GPU；多款同时运行自动汇总总内存、总 CPU 与 GPU 负载", "Single game FPS/RAM/CPU/GPU; auto-aggregates Total RAM, CPU & GPU when multi-running", lang)
+        case .fpsMeter: L10n.t("多款游戏运行时点击卡片即可循环切换监控目标 · 可固定", "Live per-game FPS; click card to cycle target game · Pinnable", lang)
+        case .memoryMeter: L10n.t("统计所有运行中游戏及 Wine 子进程合计物理内存 · 可固定", "Total physical RAM across all active games & Wine trees · Pinnable", lang)
+        case .cpuMeter: L10n.t("汇总全部运行中游戏进程树 CPU 占用率 · 可固定", "Aggregate CPU usage across all running game trees · Pinnable", lang)
         case .gpuMeter: L10n.t("通过 Apple IOKit IOAccelerator 采样实时 GPU 负载 · 可固定", "IOKit IOAccelerator GPU load · Pinnable to Menu Bar", lang)
-        case .gameBoostBar: L10n.t("实时切换倍速与静音 · 可将静音快捷按钮固定到菜单栏", "Live speed presets & mute · Mute pin supported", lang)
+        case .gameBoostBar: L10n.t("多游戏时支持下拉切换目标，独立调节倍速、静音与画面增强", "Switch target game in dropdown to control speed, mute & native HD", lang)
         case .quickLaunch: L10n.t("直接从菜单栏点击启动收藏或最近玩过的游戏", "Launch favorite and recent games with one click", lang)
         case .runtimeHealth: L10n.t("显示已安装 Tier 1/2/3 模块数量与更新提醒", "Shows installed runtime count and update badge", lang)
         case .quickDropZone: L10n.t("直接把游戏文件夹或压缩包拖入弹窗即可导入", "Drag game folders or archives directly into the popover", lang)

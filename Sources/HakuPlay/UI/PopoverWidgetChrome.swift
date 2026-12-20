@@ -749,9 +749,7 @@ public struct PopoverWidgetEditWrapper<Content: View>: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .onHover { hovering in
-                if hovering { NSCursor.openHand.push() } else { NSCursor.pop() }
-            }
+            .balancedCursorOnHover(.openHand)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 4, coordinateSpace: .named(PopoverStudioCoordinateSpace.name))
                     .onChanged { val in
@@ -821,9 +819,7 @@ public struct PopoverWidgetEditWrapper<Content: View>: View {
                         .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                         .offset(x: 3, y: 3)
-                        .onHover { hovering in
-                            if hovering { NSCursor.crosshair.push() } else { NSCursor.pop() }
-                        }
+                        .balancedCursorOnHover(.crosshair)
                         .highPriorityGesture(
                             DragGesture(minimumDistance: 2, coordinateSpace: .named(PopoverStudioCoordinateSpace.name))
                                 .onChanged { val in
@@ -1025,9 +1021,7 @@ public struct WYSIWYGResizablePopoverStage<Content: View>: View {
                     .frame(width: 6, height: 68)
                     .overlay { Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.8) }
                     .contentShape(Rectangle().inset(by: -10))
-                    .onHover { hovering in
-                        if hovering { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-                    }
+                    .balancedCursorOnHover(.resizeLeftRight)
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .named(PopoverStudioCoordinateSpace.name))
                             .onChanged { val in
@@ -1058,9 +1052,7 @@ public struct WYSIWYGResizablePopoverStage<Content: View>: View {
                     .frame(width: 72, height: 6)
                     .overlay { Capsule().strokeBorder(.white.opacity(0.45), lineWidth: 0.8) }
                     .contentShape(Rectangle().inset(by: -8))
-                    .onHover { hovering in
-                        if hovering { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
-                    }
+                    .balancedCursorOnHover(.resizeUpDown)
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .named(PopoverStudioCoordinateSpace.name))
                             .onChanged { val in
@@ -1096,9 +1088,7 @@ public struct WYSIWYGResizablePopoverStage<Content: View>: View {
                     .foregroundStyle(.secondary)
                     .padding(5)
                     .background(Color.primary.opacity(0.08), in: Circle())
-                    .onHover { hovering in
-                        if hovering { NSCursor.crosshair.push() } else { NSCursor.pop() }
-                    }
+                    .balancedCursorOnHover(.crosshair)
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .named(PopoverStudioCoordinateSpace.name))
                             .onChanged { val in

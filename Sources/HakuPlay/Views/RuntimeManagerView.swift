@@ -62,7 +62,7 @@ struct RuntimeManagerView: View {
                         .lineLimit(2)
 
                     HStack(spacing: 8) {
-                        Text("HakuPlay \(appState.appUpdateManager.currentVersionBadge)")
+                        Text("\(PlayfolioBrand.name) \(appState.appUpdateManager.currentVersionBadge)")
                             .font(.caption2.monospaced())
                             .foregroundStyle(.tertiary)
 
@@ -232,7 +232,7 @@ struct RuntimeManagerView: View {
             }
         } message: {
             if let target = dialogModel.pendingTarget {
-                Text(appState.t("将清理受管目录 ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ 并释放 \(RuntimeStorageManager.formatBytes(target.diskSizeBytes))，不会影响任何游戏与存档。", "This removes HakuPlay's managed copy at ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ and reclaims \(RuntimeStorageManager.formatBytes(target.diskSizeBytes)). Game files and saves are untouched."))
+                Text(appState.t("将清理受管目录 ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ 并释放 \(RuntimeStorageManager.formatBytes(target.diskSizeBytes))，不会影响任何游戏与存档。", "This removes the managed copy at ~/Library/Application Support/HakuPlay/Runtimes/\(target.descriptor.id.rawValue)/ and reclaims \(RuntimeStorageManager.formatBytes(target.diskSizeBytes)). Game files and saves are untouched."))
             }
         }
     }

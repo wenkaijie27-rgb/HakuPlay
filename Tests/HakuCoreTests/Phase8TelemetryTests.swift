@@ -142,7 +142,7 @@ struct Phase8TelemetryTests {
         var trans = TranslationSettings()
         let (summary, _) = try dst.importBackupData(data, translationSettings: &trans)
 
-        #expect(summary.restoredSettingCount == 22)
+        #expect(summary.restoredSettingCount == 27)
         #expect(dst.pinnedMenuBarItems == [.localOCR, .fps, .memory])
         #expect(dst.showTelemetryInMenuBarOnlyWhenGaming == false)
     }
@@ -183,5 +183,66 @@ struct Phase8TelemetryTests {
         )
         #expect(built.environment["MTL_HUD_ENABLED"] == "1")
         #expect(built.notes.contains("Metal HUD: ON"))
+    }
+
+    @Test("AggregateGameTelemetry sums multi-game RAM, CPU, process counts, and preserves rolling histories")
+    func testMultiGameAggregateTelemetry() {
+        #expect(GameTelemetryMonitor.buildAggregate(from: [], previous: nil, gpu: (nil, nil)) == nil)
+
+        let g1 = GameSessionTelemetry(
+            sessionID: UUID(),
+            gameTitle: "God of Arena",
+            backend: .microWine,
+            processCount: 4,
+            fps: 60,
+            memoryBytes: 500 * 1024 * 1024,
+            cpuPercent: 120.5
+        )
+        let g2 = GameSessionTelemetry(
+            sessionID: UUID(),
+            gameTitle: "传说陨落",
+            backend: .microWine,
+            processCount: 3,
+            fps: 30,
+            memoryBytes: 600 * 1024 * 1024,
+            cpuPercent: 45.0
+        )
+        let g3 = GameSessionTelemetry(
+            sessionID: UUID(),
+            gameTitle: "Demo RPG",
+            backend: .wkWebView,
+            processCount: 2,
+            fps: 120,
+            memoryBytes: 200 * 1024 * 1024,
+            cpuPercent: 15.0
+        )
+
+        let agg1 = GameTelemetryMonitor.buildAggregate(from: [g1, g2, g3], previous: nil, gpu: (32.4, 512 * 1024 * 1024))
+        #expect(agg1 != nil)
+        #expect(agg1?.activeGameCount == 3)
+        #expect(agg1?.totalProcessCount == 9)
+        #expect(agg1?.totalMemoryBytes == UInt64(1300) * 1024 * 1024)
+        #expect(agg1?.compactTotalMemory == "1.3G")
+        #expect(agg1?.formattedTotalCPU == "181%")
+        #expect(agg1?.formattedGPU == "32%")
+        #expect(agg1?.formattedGPUMemory == "512 MB")
+        #expect(agg1?.totalMemoryHistoryMB.count == 1)
+
+        var rolling = agg1
+        for _ in 0..<35 {
+            rolling = GameTelemetryMonitor.buildAggregate(from: [g1, g2], previous: rolling, gpu: (20.0, nil))
+        }
+        #expect(rolling?.totalMemoryHistoryMB.count == GameSessionTelemetry.maxHistorySamples)
+        #expect(rolling?.totalCPUHistory.count == GameSessionTelemetry.maxHistorySamples)
+        #expect(rolling?.gpuHistory.count == GameSessionTelemetry.maxHistorySamples)
+    }
+
+    @MainActor
+    @Test("SystemPermissionsManager initializes and refreshes safely")
+    func testSystemPermissionsManagerRefresh() {
+        let mgr = SystemPermissionsManager()
+        let firstDate = mgr.lastCheckedAt
+        mgr.refresh()
+        #expect(mgr.lastCheckedAt >= firstDate)
     }
 }

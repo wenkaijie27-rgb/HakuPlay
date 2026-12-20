@@ -152,14 +152,10 @@ struct StatusPopoverView: View {
     private func headerRow(isCompact: Bool) -> some View {
         let runningCount = appState.activeSessions.filter(\.isRunning).count
         return HStack(spacing: 10) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundStyle(.black)
-                .frame(width: 30, height: 30)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            PlayfolioIcon(size: 36)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("HakuPlay")
+                Text(PlayfolioBrand.name)
                     .font(.headline.weight(.bold))
                     .lineLimit(1)
                 if !isCompact {
@@ -372,66 +368,114 @@ struct StatusPopoverView: View {
             }
 
         case .upscalerToggle:
-            let running = appState.activeSessions.first(where: \.isRunning)
+            let target = appState.selectedControlSession
+            let active = target?.isUpscalingActive ?? false
+            let factorBadge = target.map { $0.displayBadge(lang, telemetry: appState.telemetryMonitor.telemetryBySession[$0.id]) } ?? t("待机", "Idle")
             actionTile(
                 id: "popover.tile.upscalerToggle",
-                title: widget.compactTileTitle(lang),
-                fullTitle: appState.isUpscalerVisible ? t("超清开启中", "HD Active") : t("超清视口", "HD Viewport"),
-                subtitle: appState.isUpscalerVisible ? t("点击关闭 · ⌥⌘U", "Active · ⌥⌘U") : "MetalFX · ⌥⌘U",
-                symbol: appState.isUpscalerVisible ? "sparkles.tv.fill" : "sparkles.tv",
+                title: target != nil ? factorBadge : widget.compactTileTitle(lang),
+                fullTitle: target != nil
+                    ? (active ? factorBadge : t("原画", "Original"))
+                    : t("画面增强", "Enhancement"),
+                subtitle: target?.game.displayTitle ?? t("运行时可调节画面", "Adjust while playing"),
+                symbol: active ? "sparkles" : "sparkles.tv",
                 tint: .cyan,
-                isActive: appState.isUpscalerVisible,
+                isActive: active,
                 span: visibleSpan
             ) {
-                closePopoverImmediately()
-                appState.toggleHDUpscaler(
-                    preferredTitle: running?.game.title,
-                    preferredPID: running?.processIdentifier,
-                    engineHint: running?.game.engine
-                )
+                if let target {
+                    let next: HDUpscaleFactor = target.toggledFactor
+                    appState.updateSessionControl(target, upscaleFactor: next)
+                }
             }
+            .disabled(target?.allowsEnhancement == false)
 
         case .telemetryOverview:
             telemetryOverviewWidget(span: visibleSpan)
 
         case .fpsMeter:
-            let tel = appState.telemetryMonitor.primaryTelemetry
-            singleTelemetryTile(
+            let running = appState.activeSessions.filter(\.isRunning)
+            let target = appState.selectedControlSession
+            let tel = target.flatMap { appState.telemetryMonitor.telemetryBySession[$0.id] } ?? appState.telemetryMonitor.primaryTelemetry
+            let targetIdx = target.flatMap { t in running.firstIndex(where: { $0.id == t.id }) } ?? 0
+            let fpsSubtitle: String = if running.count >= 2, let target {
+                "\(target.game.displayTitle) (\(targetIdx + 1)/\(running.count))"
+            } else {
+                tel?.fpsSource.localizedLabel(lang) ?? t("等待游戏帧率", "Idle")
+            }
+            let tile = singleTelemetryTile(
                 title: "FPS",
                 valueText: tel?.formattedFPS ?? "—",
-                unitOrSubtitle: tel?.fpsSource.localizedLabel(lang) ?? t("等待游戏帧率", "Idle"),
+                unitOrSubtitle: fpsSubtitle,
                 symbol: "speedometer",
                 tint: .green,
                 history: tel?.fpsHistory ?? [],
                 maxDomain: 120,
                 span: visibleSpan
             )
+            if running.count >= 2 && !isEditMode {
+                Button {
+                    appState.cycleSelectedControlSession()
+                } label: {
+                    tile
+                }
+                .buttonStyle(.plain)
+                .help(t("多款游戏并发中 · 点击切换监测帧率的目标游戏", "Click to cycle monitored target game"))
+            } else {
+                tile
+            }
 
         case .memoryMeter:
-            let tel = appState.telemetryMonitor.primaryTelemetry
-            singleTelemetryTile(
-                title: t("内存", "RAM"),
-                valueText: tel?.compactMemory ?? "—",
-                unitOrSubtitle: tel.map { "\($0.formattedMemory) · \($0.processCount) proc" } ?? t("未运行游戏", "Idle"),
-                symbol: "memorychip",
-                tint: .purple,
-                history: tel?.memoryHistoryMB ?? [],
-                maxDomain: max(512, (tel?.memoryHistoryMB.max() ?? 512) * 1.25),
-                span: visibleSpan
-            )
+            if let agg = appState.telemetryMonitor.aggregateTelemetry, agg.activeGameCount >= 2 {
+                singleTelemetryTile(
+                    title: t("总内存", "Total RAM"),
+                    valueText: agg.compactTotalMemory,
+                    unitOrSubtitle: "\(agg.activeGameCount) \(t("款合计", "games")) · \(agg.totalProcessCount) proc",
+                    symbol: "memorychip",
+                    tint: .purple,
+                    history: agg.totalMemoryHistoryMB,
+                    maxDomain: max(512, (agg.totalMemoryHistoryMB.max() ?? 512) * 1.25),
+                    span: visibleSpan
+                )
+            } else {
+                let tel = appState.telemetryMonitor.primaryTelemetry
+                singleTelemetryTile(
+                    title: t("内存", "RAM"),
+                    valueText: tel?.compactMemory ?? "—",
+                    unitOrSubtitle: tel.map { "\($0.formattedMemory) · \($0.processCount) proc" } ?? t("未运行游戏", "Idle"),
+                    symbol: "memorychip",
+                    tint: .purple,
+                    history: tel?.memoryHistoryMB ?? [],
+                    maxDomain: max(512, (tel?.memoryHistoryMB.max() ?? 512) * 1.25),
+                    span: visibleSpan
+                )
+            }
 
         case .cpuMeter:
-            let tel = appState.telemetryMonitor.primaryTelemetry
-            singleTelemetryTile(
-                title: "CPU",
-                valueText: tel?.formattedCPU ?? "—",
-                unitOrSubtitle: tel.map { "\($0.processCount) \(t("进程", "proc"))" } ?? t("未运行游戏", "Idle"),
-                symbol: "cpu",
-                tint: .blue,
-                history: tel?.cpuHistory ?? [],
-                maxDomain: 100,
-                span: visibleSpan
-            )
+            if let agg = appState.telemetryMonitor.aggregateTelemetry, agg.activeGameCount >= 2 {
+                singleTelemetryTile(
+                    title: t("总 CPU", "Total CPU"),
+                    valueText: agg.formattedTotalCPU,
+                    unitOrSubtitle: "\(agg.activeGameCount) \(t("款合计", "games")) · \(agg.totalProcessCount) proc",
+                    symbol: "cpu",
+                    tint: .blue,
+                    history: agg.totalCPUHistory,
+                    maxDomain: 100,
+                    span: visibleSpan
+                )
+            } else {
+                let tel = appState.telemetryMonitor.primaryTelemetry
+                singleTelemetryTile(
+                    title: "CPU",
+                    valueText: tel?.formattedCPU ?? "—",
+                    unitOrSubtitle: tel.map { "\($0.processCount) \(t("进程", "proc"))" } ?? t("未运行游戏", "Idle"),
+                    symbol: "cpu",
+                    tint: .blue,
+                    history: tel?.cpuHistory ?? [],
+                    maxDomain: 100,
+                    span: visibleSpan
+                )
+            }
 
         case .gpuMeter:
             let tel = appState.telemetryMonitor.primaryTelemetry
@@ -536,7 +580,7 @@ struct StatusPopoverView: View {
 
     private func activeSessionsWidget(span: HakuPopoverWidgetSpan) -> some View {
         let running = appState.activeSessions.filter(\.isRunning)
-        let maxVisible = span.rows >= 2 ? 3 : 1
+        let selectedID = appState.selectedControlSession?.id
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label(t("运行中游戏", "ACTIVE SESSIONS"), systemImage: "play.circle.fill")
@@ -556,52 +600,17 @@ struct StatusPopoverView: View {
                     .lineLimit(2)
                 Spacer(minLength: 0)
             } else {
-                ForEach(running.prefix(maxVisible)) { session in
-                    HStack(spacing: 6) {
-                        Button {
-                            closePopoverImmediately()
-                            appState.focusSession(session)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(Color.green)
-                                    .frame(width: 6, height: 6)
-                                Text(session.game.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                Spacer(minLength: 2)
-                                Text(session.backend.shortBadgeName)
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .contentShape(Rectangle())
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(running.enumerated()), id: \.element.id) { index, session in
+                            SessionStrip(appState: appState, session: session,
+                                         layout: appState.settings.sessionPopupLayout ?? .popup,
+                                         number: running.count > 1 ? index + 1 : 0,
+                                         selected: selectedID == session.id,
+                                         onFocus: { closePopoverImmediately() })
                         }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            appState.toggleHDUpscaler(
-                                preferredTitle: session.game.title,
-                                engineHint: session.game.engine
-                            )
-                        } label: {
-                            Image(systemName: appState.isUpscalerVisible ? "sparkles.tv.fill" : "sparkles.tv")
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        .tint(appState.isUpscalerVisible ? readableAccent : .primary)
-                        .help(appState.t("切换超清放大视口", "Toggle HD Upscale Viewport"))
-
-                        Button(t("停止", "Stop")) {
-                            appState.stopSession(session)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        .tint(.red)
                     }
                 }
-                Spacer(minLength: 0)
             }
         }
         .padding(11)
@@ -614,38 +623,76 @@ struct StatusPopoverView: View {
     }
 
     private func gameBoostWidget(span: HakuPopoverWidgetSpan) -> some View {
-        let speedPresets: [Double] = [1.0, 1.2, 1.5, 2.0]
-        let currentSpeed = appState.settings.defaultGameSpeed
-        let muted = appState.settings.defaultStartMuted
+        let speedPresets: [Double] = [1.0, 1.5, 2.0, 3.0]
+        let runningSessions = appState.activeSessions.filter(\.isRunning)
+        let running = appState.selectedControlSession
+        let currentSpeed = running?.speedMultiplier ?? appState.settings.defaultGameSpeed
+        let muted = running?.isMuted ?? appState.settings.defaultStartMuted
+
+        let speedSupported = running?.supportsLiveSpeed ?? true
+        let targetTitle = running?.game.displayTitle ?? t("默认预设", "Default")
+
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "gauge.with.needle.fill")
                     .font(.caption)
                     .foregroundStyle(readableAccent)
-                Text(t("倍速与静音", "Speed & Mute"))
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
+
+                if runningSessions.count >= 2, let running {
+                    Menu {
+                        ForEach(runningSessions) { s in
+                            Button {
+                                appState.selectControlSession(s.id)
+                            } label: {
+                                if s.id == running.id {
+                                    Label(s.game.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(s.game.displayTitle)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(running.game.displayTitle)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(t("切换快捷控制栏目标游戏", "Switch target game"))
+                } else {
+                    Text(running != nil ? targetTitle : t("默认倍速与静音", "Default Speed & Mute"))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
-                    ForEach(speedPresets, id: \.self) { mult in
-                        let selected = abs(currentSpeed - mult) < 0.05
-                        Button(mult == 1.0 ? "1x" : String(format: "%.1fx", mult)) {
-                            appState.applyLiveWebBoost(speed: mult)
+                    if let running {
+                        GameSpeedPicker(appState: appState, session: running).disabled(!speedSupported)
+                        SessionAudioControl(appState: appState, session: running, compact: true)
+                        if !running.game.usesNativeWineWindow {
+                            SessionDisplayButton(appState: appState, session: running, compact: true)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        .tint(selected ? readableAccent : .primary)
+                    } else {
+                        ForEach(speedPresets, id: \.self) { mult in
+                            let selected = abs(currentSpeed - mult) < 0.05
+                            Button((selected ? "✓ " : "") + (mult == 1.0 ? "1×" : String(format: "%.1f×", mult))) {
+                                appState.applyLiveWebBoost(speed: mult)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .tint(selected ? readableAccent : .primary)
+                            .disabled(!speedSupported)
+                        }
+                        Button { appState.applyLiveWebBoost(muted: !muted) } label: {
+                            Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        }.buttonStyle(.bordered).controlSize(.mini)
                     }
-                    Button {
-                        appState.applyLiveWebBoost(muted: !muted)
-                    } label: {
-                        Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .frame(width: 16)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .tint(muted ? .red : .primary)
-                    .help(t("静音/恢复 WebRuntime 音频", "Toggle WebRuntime Mute"))
                 }
             }
             if span.rows >= 2 {
@@ -656,13 +703,20 @@ struct StatusPopoverView: View {
                         .frame(width: 32, alignment: .leading)
                     Slider(
                         value: Binding(
-                            get: { appState.settings.defaultGameSpeed },
-                            set: { appState.applyLiveWebBoost(speed: $0) }
+                            get: { running?.speedMultiplier ?? appState.settings.defaultGameSpeed },
+                            set: { nextVal in
+                                if let running {
+                                    appState.updateSessionControl(running, speed: nextVal)
+                                } else {
+                                    appState.applyLiveWebBoost(speed: nextVal)
+                                }
+                            }
                         ),
                         in: 0.5...5.0,
                         step: 0.1
                     )
                     .controlSize(.mini)
+                    .disabled(!speedSupported)
                 }
             }
         }
@@ -777,20 +831,39 @@ struct StatusPopoverView: View {
     }
 
     private func telemetryOverviewWidget(span: HakuPopoverWidgetSpan) -> some View {
-        let tel = appState.telemetryMonitor.primaryTelemetry
+        let running = appState.activeSessions.filter(\.isRunning)
+        let agg = appState.telemetryMonitor.aggregateTelemetry
+        let tel = appState.selectedControlSession.flatMap { appState.telemetryMonitor.telemetryBySession[$0.id] }
+            ?? appState.telemetryMonitor.primaryTelemetry
+        let isMulti = running.count >= 2 && agg != nil
         let expanded = span.rows >= 2
+        let hasActiveTelemetry = isMulti || tel != nil
 
-        return VStack(alignment: .leading, spacing: expanded ? 8 : 6) {
+        return VStack(alignment: .leading, spacing: expanded ? 7 : 6) {
             HStack(spacing: 6) {
                 Image(systemName: "waveform.path.ecg")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(tel != nil ? Color.green : .secondary)
-                Text(tel?.gameTitle ?? t("实时性能监控", "LIVE TELEMETRY"))
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(tel != nil ? .primary : .secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(hasActiveTelemetry ? Color.green : .secondary)
+                if let agg, running.count >= 2 {
+                    Text(t("多游戏资源总览 (\(agg.activeGameCount) 款)", "Total Game Load (\(agg.activeGameCount))"))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                } else {
+                    Text(tel?.gameTitle ?? t("实时性能监控", "LIVE TELEMETRY"))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(tel != nil ? .primary : .secondary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 4)
-                if let tel {
+                if let agg, running.count >= 2 {
+                    Text("\(agg.totalProcessCount) \(t("进程", "proc"))")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                } else if let tel {
                     Text("\(tel.processCount) \(t("进程", "proc"))")
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -804,7 +877,72 @@ struct StatusPopoverView: View {
                 }
             }
 
-            if let tel {
+            if let agg, running.count >= 2 {
+                if expanded {
+                    HStack(spacing: 8) {
+                        telemetryOverviewMetricBox(
+                            label: t("总内存", "Total RAM"),
+                            value: agg.compactTotalMemory,
+                            color: .purple,
+                            history: agg.totalMemoryHistoryMB,
+                            maxDomain: max(512, (agg.totalMemoryHistoryMB.max() ?? 512) * 1.25)
+                        )
+                        telemetryOverviewMetricBox(
+                            label: t("总 CPU", "Total CPU"),
+                            value: agg.formattedTotalCPU,
+                            color: .blue,
+                            history: agg.totalCPUHistory,
+                            maxDomain: 100
+                        )
+                        telemetryOverviewMetricBox(
+                            label: "GPU",
+                            value: agg.formattedGPU,
+                            color: .orange,
+                            history: agg.gpuHistory,
+                            maxDomain: 100
+                        )
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(running) { s in
+                                let sTel = appState.telemetryMonitor.telemetryBySession[s.id]
+                                let selected = appState.selectedControlSession?.id == s.id
+                                Button {
+                                    appState.selectControlSession(s.id)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(selected ? readableAccent : Color.green)
+                                            .frame(width: 5, height: 5)
+                                        Text(s.game.displayTitle)
+                                            .font(.system(size: 9, weight: selected ? .bold : .medium))
+                                            .lineLimit(1)
+                                        if let sTel {
+                                            Text("\(sTel.formattedFPS) FPS · \(sTel.compactMemory)")
+                                                .font(.system(size: 8.5, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        selected ? readableAccent.opacity(0.18) : Color.primary.opacity(0.06),
+                                        in: Capsule()
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        telemetryCompactPill(label: t("总内存", "RAM"), value: agg.compactTotalMemory, color: .purple)
+                        telemetryCompactPill(label: t("总 CPU", "CPU"), value: agg.formattedTotalCPU, color: .blue)
+                        telemetryCompactPill(label: "GPU", value: agg.formattedGPU, color: .orange)
+                    }
+                }
+            } else if let tel {
                 if expanded {
                     HStack(spacing: 8) {
                         telemetryOverviewMetricBox(
@@ -859,7 +997,7 @@ struct StatusPopoverView: View {
         .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(tel != nil ? Color.green.opacity(0.24) : Color.primary.opacity(0.10), lineWidth: 0.8)
+                .strokeBorder(hasActiveTelemetry ? Color.green.opacity(0.24) : Color.primary.opacity(0.10), lineWidth: 0.8)
         )
     }
 
@@ -1092,7 +1230,7 @@ private struct QuickLaunchRowButton: View {
                     .font(.caption2)
                     .foregroundStyle(isRunning ? .green : accentColor)
                     .frame(width: 14)
-                Text(game.title)
+                Text(game.displayTitle)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)

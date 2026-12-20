@@ -9,8 +9,8 @@ public final class WebHUDState {
     public var speedMultiplier: Double = 1.0
     public var volume: Double = 1.0
     public var isMuted: Bool = false
-    public var hdUpscalingEnabled: Bool = true
-    public var upscaleStyle: HDUpscaleStyle = .auto
+    public var upscaleFactor: HDUpscaleFactor = .off1x
+    public var upscaleStyle: HDUpscaleStyle = .artworkAndText
     public var translationEnabled: Bool = false
     public var mtoolLoadedCount: Int = 0
     public var mtoolPendingCount: Int = 0
@@ -36,8 +36,17 @@ public final class WebHUDState {
 @MainActor
 private final class TelemetryScriptHandler: NSObject, WKScriptMessageHandler {
     var onFPS: ((Double) -> Void)?
+    var onReport: ((PresentationInfo) -> Void)?
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if let data = message.body as? [Int], data.count == 9,
+           data.allSatisfy({ (0...65535).contains($0) }),
+           let state = PresentationInfo.State(rawValue: data[0]) {
+            onReport?(PresentationInfo(state: state, mode: data[1], limit: data[2],
+                sourceWidth: data[3], sourceHeight: data[4], workWidth: data[5],
+                workHeight: data[6], displayWidth: data[7], displayHeight: data[8]))
+            return
+        }
         guard let body = message.body as? [String: Any],
               let fps = (body["fps"] as? NSNumber)?.doubleValue,
               fps.isFinite, fps >= 0 else {
@@ -59,12 +68,12 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     private let autoSnapshotBeforeTrainer: Bool
     private var didAutoSnapshotThisSession = false
     private let onOpenOCROverlay: (NSWindow?) -> Void
-    private let onOpenHDUpscaler: ((String, pid_t, GameEngine) -> Void)?
     private let onAudioSpeedChanged: ((Double, Double, Bool) -> Void)?
     private let onFPSMeasured: ((Double) -> Void)?
     private let onWindowClosed: (TimeInterval) -> Void
     private let startedAt = Date()
 
+    private var processingLimit: EnhancementLimit = .window
     public var currentSpeed: Double { hudState.speedMultiplier }
     public var currentVolume: Double { hudState.volume }
     public var currentMuted: Bool { hudState.isMuted }
@@ -76,22 +85,24 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         initialSpeed: Double = 1.0,
         initialVolume: Double = 1.0,
         initialMuted: Bool = false,
-        initialHDUpscalingEnabled: Bool = true,
-        initialUpscaleStyle: HDUpscaleStyle = .auto,
+        initialUpscaleFactor: HDUpscaleFactor = .off1x,
+        initialUpscaleStyle: HDUpscaleStyle = .artworkAndText,
+        initialLimit: EnhancementLimit = .window,
+        onEnhancement: ((EnhancementMode) -> Void)? = nil,
+        onPresentation: ((PresentationInfo) -> Void)? = nil,
         language: AppLanguage = .system,
         autoSnapshotBeforeTrainer: Bool = true,
         onOpenOCROverlay: @escaping (NSWindow?) -> Void,
-        onOpenHDUpscaler: ((String, pid_t, GameEngine) -> Void)? = nil,
         onAudioSpeedChanged: ((Double, Double, Bool) -> Void)? = nil,
         onFPSMeasured: ((Double) -> Void)? = nil,
         onWindowClosed: @escaping (TimeInterval) -> Void
     ) {
+        self.processingLimit = initialLimit
         self.game = game
         self.saveDirectoryURL = saveDirectoryURL
         self.mtoolDictionary = mtoolDictionary
         self.autoSnapshotBeforeTrainer = autoSnapshotBeforeTrainer
         self.onOpenOCROverlay = onOpenOCROverlay
-        self.onOpenHDUpscaler = onOpenHDUpscaler
         self.onAudioSpeedChanged = onAudioSpeedChanged
         self.onFPSMeasured = onFPSMeasured
         self.onWindowClosed = onWindowClosed
@@ -99,7 +110,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         self.hudState.speedMultiplier = min(5.0, max(0.5, initialSpeed))
         self.hudState.volume = min(1.0, max(0.0, initialVolume))
         self.hudState.isMuted = initialMuted
-        self.hudState.hdUpscalingEnabled = initialHDUpscalingEnabled
+        self.hudState.upscaleFactor = initialUpscaleFactor
         self.hudState.upscaleStyle = initialUpscaleStyle
         self.hudState.language = language
 
@@ -118,6 +129,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         let userContent = WKUserContentController()
         let telemetryHandler = TelemetryScriptHandler()
         telemetryHandler.onFPS = onFPSMeasured
+        telemetryHandler.onReport = onPresentation
         userContent.add(telemetryHandler, name: "hakuTelemetry")
         let shimScript = WKUserScript(
             source: NodeShimScript.buildDocumentStartScript(
@@ -125,10 +137,10 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
                 initialSpeed: self.hudState.speedMultiplier,
                 initialVolume: self.hudState.volume,
                 initialMuted: self.hudState.isMuted,
+                initialUpscaleFactor: self.hudState.upscaleFactor.rawValue,
                 initialUpscaleFilter: UpscalePlanner.webFilterToken(
-                    enabled: self.hudState.hdUpscalingEnabled,
-                    style: self.hudState.upscaleStyle,
-                    engine: game.engine
+                    factor: self.hudState.upscaleFactor,
+                    style: self.hudState.upscaleStyle
                 )
             ),
             injectionTime: .atDocumentStart,
@@ -147,7 +159,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             backing: .buffered,
             defer: false
         )
-        window.title = "\(game.title) — Haku WebRuntime"
+        window.title = "\(game.displayTitle) — \(PlayfolioBrand.name)"
         window.minSize = NSSize(width: 760, height: 500)
         window.center()
 
@@ -157,7 +169,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         reloadSnapshots()
 
         let rootView = WebRuntimeContainerView(
-            title: game.title,
+            title: game.displayTitle,
             webView: webView,
             hudState: hudState,
             onSpeedChange: { [weak self] mult in
@@ -212,12 +224,9 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             onToggleOCR: { [weak self] in
                 self?.onOpenOCROverlay(self?.window)
             },
-            onHDUpscalingChange: { [weak self] enabled, style in
-                self?.applyHDUpscaling(enabled: enabled, style: style)
-            },
-            onOpenHDUpscaler: { [weak self] in
-                guard let self else { return }
-                self.onOpenHDUpscaler?(self.game.title, ProcessInfo.processInfo.processIdentifier, self.game.engine)
+            onHDUpscalingChange: { [weak self] factor, style in
+                if let onEnhancement { onEnhancement(EnhancementMode(factor, style)) }
+                else { self?.applyHDUpscaling(factor: factor, style: style) }
             }
         )
         window.contentView = NSHostingView(rootView: rootView)
@@ -250,11 +259,12 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         onAudioSpeedChanged?(hudState.speedMultiplier, hudState.volume, hudState.isMuted)
     }
 
-    public func applyHDUpscaling(enabled: Bool, style: HDUpscaleStyle) {
-        hudState.hdUpscalingEnabled = enabled
+    public func applyHDUpscaling(factor: HDUpscaleFactor, style: HDUpscaleStyle, limit: EnhancementLimit? = nil) {
+        if let limit { processingLimit = limit }
+        hudState.upscaleFactor = factor
         hudState.upscaleStyle = style
-        let token = UpscalePlanner.webFilterToken(enabled: enabled, style: style, engine: game.engine)
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setUpscaleFilter('\(token)');")
+        let token = UpscalePlanner.webFilterToken(factor: factor, style: style)
+        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setUpscale(\(factor.rawValue), '\(token)', \(processingLimit.rawValue));")
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -266,17 +276,17 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         let vol = hudState.volume
         let muted = hudState.isMuted
         let translate = hudState.translationEnabled
+        let factor = hudState.upscaleFactor.rawValue
         let filter = UpscalePlanner.webFilterToken(
-            enabled: hudState.hdUpscalingEnabled,
-            style: hudState.upscaleStyle,
-            engine: game.engine
+            factor: hudState.upscaleFactor,
+            style: hudState.upscaleStyle
         )
         webView.evaluateJavaScript("""
         if (window.__HAKU__) {
             window.__HAKU__.setSpeed(\(speed));
             window.__HAKU__.setAudio(\(vol), \(muted ? "true" : "false"));
             window.__HAKU__.setTranslationEnabled(\(translate ? "true" : "false"));
-            window.__HAKU__.setUpscaleFilter("\(filter)");
+            window.__HAKU__.setUpscale(\(factor), "\(filter)", \(processingLimit.rawValue));
         }
         """) { [weak self] _, _ in
             Task { @MainActor in
@@ -515,8 +525,7 @@ private struct WebRuntimeContainerView: View {
     let onExportMissingKeys: () -> Void
     let onReload: () -> Void
     let onToggleOCR: () -> Void
-    let onHDUpscalingChange: (Bool, HDUpscaleStyle) -> Void
-    let onOpenHDUpscaler: () -> Void
+    let onHDUpscalingChange: (HDUpscaleFactor, HDUpscaleStyle) -> Void
 
     private var lang: AppLanguage { hudState.language }
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
@@ -630,39 +639,22 @@ private struct WebRuntimeContainerView: View {
                 }
 
                 Menu {
-                    Toggle(t("开启画质超清增强", "Enable HD Upscaling"), isOn: Binding(
-                        get: { hudState.hdUpscalingEnabled },
-                        set: { onHDUpscalingChange($0, hudState.upscaleStyle) }
-                    ))
-
-                    Divider()
-
-                    Picker(t("画面风格", "Visual Style"), selection: Binding(
-                        get: { hudState.upscaleStyle },
-                        set: { onHDUpscalingChange(true, $0) }
-                    )) {
-                        ForEach(HDUpscaleStyle.allCases) { style in
-                            Text(style.localizedTitle(lang)).tag(style)
-                        }
-                    }
-
-                    Divider()
-
-                    Button {
-                        onOpenHDUpscaler()
-                    } label: {
-                        Label(t("打开独立超清放大视口 (⌥⌘U)...", "Open HD Upscale Viewport (⌥⌘U)..."), systemImage: "sparkles.tv")
+                    let selected = EnhancementMode(hudState.upscaleFactor, hudState.upscaleStyle)
+                    ForEach(EnhancementMode.allCases) { mode in
+                        Button((selected == mode ? "✓  " : "    ") + mode.title(lang)) {
+                            onHDUpscalingChange(mode.factor, mode.style)
+                        }.accessibilityAddTraits(selected == mode ? .isSelected : [])
                     }
                 } label: {
                     Label(
-                        hudState.hdUpscalingEnabled ? hudState.upscaleStyle.shortBadge(lang) : t("超清", "HD"),
-                        systemImage: "sparkles.tv"
+                        EnhancementMode(hudState.upscaleFactor, hudState.upscaleStyle).title(lang, short: true),
+                        systemImage: hudState.upscaleFactor.isEnabled ? "sparkles" : "sparkles.tv"
                     )
                     .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(hudState.hdUpscalingEnabled ? Color.accentColor : .primary)
+                .tint(hudState.upscaleFactor.isEnabled ? Color.accentColor : .primary)
 
                 Spacer(minLength: 4)
 

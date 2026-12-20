@@ -18,10 +18,19 @@ public final class AppSettings {
         var defaultGameVolume: Double = 1.0
         var defaultStartMuted: Bool = false
         var autoSnapshotBeforeTrainer: Bool = true
-        var enableHDUpscaling: Bool = true
-        var upscaleStyle: HDUpscaleStyle = .auto
-        var upscaleWindowPreset: UpscaleWindowPreset = .large1_5x
-        var autoAttachUpscalerOnLaunch: Bool = true
+        var enhancementMode: EnhancementMode?
+        var enhancementLimit: EnhancementLimit = .window
+        var defaultUpscaleFactor: HDUpscaleFactor = .off1x
+        var upscaleStyle: HDUpscaleStyle = .artworkAndText
+        var sessionBarLayout: SessionLayout?
+        var sessionPopupLayout: SessionLayout?
+        var showSessionBarFPS: Bool = true
+        var showSessionBarMemory: Bool = true
+        var showSessionBarCPU: Bool = false
+        var showSessionBarSpeed: Bool = true
+        var showSessionBarAudio: Bool = true
+        var showSessionBarUpscale: Bool = true
+        var showSessionBarLogs: Bool = true
         var autoCheckAppUpdates: Bool = true
         var autoDownloadAppUpdates: Bool = true
         var lastAppUpdateCheckTime: TimeInterval = 0
@@ -48,10 +57,19 @@ public final class AppSettings {
             defaultGameVolume = try c.decodeIfPresent(Double.self, forKey: .defaultGameVolume) ?? 1.0
             defaultStartMuted = try c.decodeIfPresent(Bool.self, forKey: .defaultStartMuted) ?? false
             autoSnapshotBeforeTrainer = try c.decodeIfPresent(Bool.self, forKey: .autoSnapshotBeforeTrainer) ?? true
-            enableHDUpscaling = try c.decodeIfPresent(Bool.self, forKey: .enableHDUpscaling) ?? true
-            upscaleStyle = try c.decodeIfPresent(HDUpscaleStyle.self, forKey: .upscaleStyle) ?? .auto
-            upscaleWindowPreset = try c.decodeIfPresent(UpscaleWindowPreset.self, forKey: .upscaleWindowPreset) ?? .large1_5x
-            autoAttachUpscalerOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .autoAttachUpscalerOnLaunch) ?? true
+            enhancementMode = try? c.decode(EnhancementMode.self, forKey: .enhancementMode)
+            enhancementLimit = (try? c.decode(EnhancementLimit.self, forKey: .enhancementLimit)) ?? .window
+            defaultUpscaleFactor = try c.decodeIfPresent(HDUpscaleFactor.self, forKey: .defaultUpscaleFactor) ?? .off1x
+            upscaleStyle = try c.decodeIfPresent(HDUpscaleStyle.self, forKey: .upscaleStyle) ?? .artworkAndText
+            sessionBarLayout = try c.decodeIfPresent(SessionLayout.self, forKey: .sessionBarLayout)
+            sessionPopupLayout = try c.decodeIfPresent(SessionLayout.self, forKey: .sessionPopupLayout)
+            showSessionBarFPS = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarFPS) ?? true
+            showSessionBarMemory = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarMemory) ?? true
+            showSessionBarCPU = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarCPU) ?? false
+            showSessionBarSpeed = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarSpeed) ?? true
+            showSessionBarAudio = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarAudio) ?? true
+            showSessionBarUpscale = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarUpscale) ?? true
+            showSessionBarLogs = try c.decodeIfPresent(Bool.self, forKey: .showSessionBarLogs) ?? true
             autoCheckAppUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckAppUpdates) ?? true
             autoDownloadAppUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoDownloadAppUpdates) ?? true
             lastAppUpdateCheckTime = try c.decodeIfPresent(TimeInterval.self, forKey: .lastAppUpdateCheckTime) ?? 0
@@ -68,29 +86,30 @@ public final class AppSettings {
 
     private let defaults: UserDefaults
     private var isLoading = false
+    @ObservationIgnored private var storedPayload: StoragePayload
 
     public var appLanguage: AppLanguage {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.appLanguage = appLanguage; persistPayload() }
     }
 
     public var appAppearanceMode: AppAppearanceMode {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.appAppearanceMode = appAppearanceMode; persistPayload() }
     }
 
     public var buttonHoverStyle: ButtonHoverStyle {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.buttonHoverStyle = buttonHoverStyle; persistPayload() }
     }
 
     public var hasCompletedOnboarding: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.hasCompletedOnboarding = hasCompletedOnboarding; persistPayload() }
     }
 
     public var keepResidentInMenuBar: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.keepResidentInMenuBar = keepResidentInMenuBar; persistPayload() }
     }
 
     public var confirmQuitWithRunningGames: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.confirmQuitWithRunningGames = confirmQuitWithRunningGames; persistPayload() }
     }
 
     public var defaultGameSpeed: Double {
@@ -100,7 +119,8 @@ public final class AppSettings {
                 defaultGameSpeed = clamped
                 return
             }
-            saveIfNeeded()
+            storedPayload.defaultGameSpeed = defaultGameSpeed
+            persistPayload()
         }
     }
 
@@ -111,114 +131,164 @@ public final class AppSettings {
                 defaultGameVolume = clamped
                 return
             }
-            saveIfNeeded()
+            storedPayload.defaultGameVolume = defaultGameVolume
+            persistPayload()
         }
     }
 
     public var defaultStartMuted: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.defaultStartMuted = defaultStartMuted; persistPayload() }
     }
 
     public var autoSnapshotBeforeTrainer: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.autoSnapshotBeforeTrainer = autoSnapshotBeforeTrainer; persistPayload() }
     }
 
-    public var enableHDUpscaling: Bool {
-        didSet { saveIfNeeded() }
+    public var enhancementMode: EnhancementMode? {
+        didSet { storedPayload.enhancementMode = enhancementMode; persistPayload() }
+    }
+    public var enhancementLimit: EnhancementLimit {
+        didSet { storedPayload.enhancementLimit = enhancementLimit; persistPayload() }
+    }
+
+    public var defaultUpscaleFactor: HDUpscaleFactor {
+        didSet { storedPayload.defaultUpscaleFactor = defaultUpscaleFactor; persistPayload() }
     }
 
     public var upscaleStyle: HDUpscaleStyle {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.upscaleStyle = upscaleStyle; persistPayload() }
     }
 
-    public var upscaleWindowPreset: UpscaleWindowPreset {
-        didSet { saveIfNeeded() }
+    public var sessionBarLayout: SessionLayout? {
+        didSet { storedPayload.sessionBarLayout = sessionBarLayout; persistPayload() }
+    }
+    public var sessionPopupLayout: SessionLayout? {
+        didSet { storedPayload.sessionPopupLayout = sessionPopupLayout; persistPayload() }
+    }
+    public var showSessionBarFPS: Bool {
+        didSet { storedPayload.showSessionBarFPS = showSessionBarFPS; persistPayload() }
     }
 
-    public var autoAttachUpscalerOnLaunch: Bool {
-        didSet { saveIfNeeded() }
+    public var showSessionBarMemory: Bool {
+        didSet { storedPayload.showSessionBarMemory = showSessionBarMemory; persistPayload() }
+    }
+
+    public var showSessionBarCPU: Bool {
+        didSet { storedPayload.showSessionBarCPU = showSessionBarCPU; persistPayload() }
+    }
+
+    public var showSessionBarSpeed: Bool {
+        didSet { storedPayload.showSessionBarSpeed = showSessionBarSpeed; persistPayload() }
+    }
+
+    public var showSessionBarAudio: Bool {
+        didSet { storedPayload.showSessionBarAudio = showSessionBarAudio; persistPayload() }
+    }
+
+    public var showSessionBarUpscale: Bool {
+        didSet { storedPayload.showSessionBarUpscale = showSessionBarUpscale; persistPayload() }
+    }
+
+    public var showSessionBarLogs: Bool {
+        didSet { storedPayload.showSessionBarLogs = showSessionBarLogs; persistPayload() }
     }
 
     public var autoCheckAppUpdates: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.autoCheckAppUpdates = autoCheckAppUpdates; persistPayload() }
     }
 
     public var autoDownloadAppUpdates: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.autoDownloadAppUpdates = autoDownloadAppUpdates; persistPayload() }
     }
 
     public var lastAppUpdateCheckTime: TimeInterval {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.lastAppUpdateCheckTime = lastAppUpdateCheckTime; persistPayload() }
     }
 
     public var skippedAppUpdateVersion: String {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.skippedAppUpdateVersion = skippedAppUpdateVersion; persistPayload() }
     }
 
     public var popoverWidgets: [HakuPopoverWidgetID] {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.popoverWidgets = popoverWidgets; persistPayload() }
     }
 
     public var popoverWidgetSpans: [String: HakuPopoverWidgetSpan] {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.popoverWidgetSpans = popoverWidgetSpans; persistPayload() }
     }
 
     public var popoverCustomWidth: Double {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.popoverCustomWidth = popoverCustomWidth; persistPayload() }
     }
 
     public var popoverCustomHeight: Double {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.popoverCustomHeight = popoverCustomHeight; persistPayload() }
     }
 
     public var pinnedMenuBarItems: [HakuMenuBarPinID] {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.pinnedMenuBarItems = pinnedMenuBarItems; persistPayload() }
     }
 
     public var showTelemetryInMenuBarOnlyWhenGaming: Bool {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.showTelemetryInMenuBarOnlyWhenGaming = showTelemetryInMenuBarOnlyWhenGaming; persistPayload() }
     }
 
     public var catalogSources: [GameCatalogSource] {
-        didSet { saveIfNeeded() }
+        didSet { storedPayload.catalogSources = catalogSources; persistPayload() }
     }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let payload: StoragePayload
+        let decodedPayload: StoragePayload
         if let data = defaults.data(forKey: Self.defaultsKey),
            let decoded = try? JSONDecoder().decode(StoragePayload.self, from: data) {
-            payload = decoded
+            decodedPayload = decoded
         } else {
-            payload = StoragePayload()
+            decodedPayload = StoragePayload()
         }
 
+        var normalizedPayload = decodedPayload
+        normalizedPayload.defaultGameSpeed = Self.clampSpeed(decodedPayload.defaultGameSpeed)
+        normalizedPayload.defaultGameVolume = Self.clampVolume(decodedPayload.defaultGameVolume)
+        normalizedPayload.popoverWidgets = decodedPayload.popoverWidgets.isEmpty ? HakuPopoverLayoutPreset.fullLauncher.widgets : decodedPayload.popoverWidgets
+        normalizedPayload.catalogSources = Self.mergePresets(with: decodedPayload.catalogSources)
+        self.storedPayload = normalizedPayload
+
         self.isLoading = true
-        self.appLanguage = payload.appLanguage
-        self.appAppearanceMode = payload.appAppearanceMode
-        self.buttonHoverStyle = payload.buttonHoverStyle
-        self.hasCompletedOnboarding = payload.hasCompletedOnboarding
-        self.keepResidentInMenuBar = payload.keepResidentInMenuBar
-        self.confirmQuitWithRunningGames = payload.confirmQuitWithRunningGames
-        self.defaultGameSpeed = Self.clampSpeed(payload.defaultGameSpeed)
-        self.defaultGameVolume = Self.clampVolume(payload.defaultGameVolume)
-        self.defaultStartMuted = payload.defaultStartMuted
-        self.autoSnapshotBeforeTrainer = payload.autoSnapshotBeforeTrainer
-        self.enableHDUpscaling = payload.enableHDUpscaling
-        self.upscaleStyle = payload.upscaleStyle
-        self.upscaleWindowPreset = payload.upscaleWindowPreset
-        self.autoAttachUpscalerOnLaunch = payload.autoAttachUpscalerOnLaunch
-        self.autoCheckAppUpdates = payload.autoCheckAppUpdates
-        self.autoDownloadAppUpdates = payload.autoDownloadAppUpdates
-        self.lastAppUpdateCheckTime = payload.lastAppUpdateCheckTime
-        self.skippedAppUpdateVersion = payload.skippedAppUpdateVersion
-        self.popoverWidgets = payload.popoverWidgets.isEmpty ? HakuPopoverLayoutPreset.fullLauncher.widgets : payload.popoverWidgets
-        self.popoverWidgetSpans = payload.popoverWidgetSpans
-        self.popoverCustomWidth = payload.popoverCustomWidth
-        self.popoverCustomHeight = payload.popoverCustomHeight
-        self.pinnedMenuBarItems = payload.pinnedMenuBarItems
-        self.showTelemetryInMenuBarOnlyWhenGaming = payload.showTelemetryInMenuBarOnlyWhenGaming
-        self.catalogSources = Self.mergePresets(with: payload.catalogSources)
+        self.appLanguage = normalizedPayload.appLanguage
+        self.appAppearanceMode = normalizedPayload.appAppearanceMode
+        self.buttonHoverStyle = normalizedPayload.buttonHoverStyle
+        self.hasCompletedOnboarding = normalizedPayload.hasCompletedOnboarding
+        self.keepResidentInMenuBar = normalizedPayload.keepResidentInMenuBar
+        self.confirmQuitWithRunningGames = normalizedPayload.confirmQuitWithRunningGames
+        self.defaultGameSpeed = normalizedPayload.defaultGameSpeed
+        self.defaultGameVolume = normalizedPayload.defaultGameVolume
+        self.defaultStartMuted = normalizedPayload.defaultStartMuted
+        self.autoSnapshotBeforeTrainer = normalizedPayload.autoSnapshotBeforeTrainer
+        self.enhancementMode = normalizedPayload.enhancementMode
+        self.enhancementLimit = normalizedPayload.enhancementLimit
+        self.defaultUpscaleFactor = normalizedPayload.defaultUpscaleFactor
+        self.upscaleStyle = normalizedPayload.upscaleStyle
+        self.sessionBarLayout = normalizedPayload.sessionBarLayout
+        self.sessionPopupLayout = normalizedPayload.sessionPopupLayout
+        self.showSessionBarFPS = normalizedPayload.showSessionBarFPS
+        self.showSessionBarMemory = normalizedPayload.showSessionBarMemory
+        self.showSessionBarCPU = normalizedPayload.showSessionBarCPU
+        self.showSessionBarSpeed = normalizedPayload.showSessionBarSpeed
+        self.showSessionBarAudio = normalizedPayload.showSessionBarAudio
+        self.showSessionBarUpscale = normalizedPayload.showSessionBarUpscale
+        self.showSessionBarLogs = normalizedPayload.showSessionBarLogs
+        self.autoCheckAppUpdates = normalizedPayload.autoCheckAppUpdates
+        self.autoDownloadAppUpdates = normalizedPayload.autoDownloadAppUpdates
+        self.lastAppUpdateCheckTime = normalizedPayload.lastAppUpdateCheckTime
+        self.skippedAppUpdateVersion = normalizedPayload.skippedAppUpdateVersion
+        self.popoverWidgets = normalizedPayload.popoverWidgets
+        self.popoverWidgetSpans = normalizedPayload.popoverWidgetSpans
+        self.popoverCustomWidth = normalizedPayload.popoverCustomWidth
+        self.popoverCustomHeight = normalizedPayload.popoverCustomHeight
+        self.pinnedMenuBarItems = normalizedPayload.pinnedMenuBarItems
+        self.showTelemetryInMenuBarOnlyWhenGaming = normalizedPayload.showTelemetryInMenuBarOnlyWhenGaming
+        self.catalogSources = normalizedPayload.catalogSources
         self.isLoading = false
     }
 
@@ -292,35 +362,9 @@ public final class AppSettings {
         catalogSources = Self.mergePresets(with: incoming)
     }
 
-    private func saveIfNeeded() {
+    private func persistPayload() {
         guard !isLoading else { return }
-        var payload = StoragePayload()
-        payload.appLanguage = appLanguage
-        payload.appAppearanceMode = appAppearanceMode
-        payload.buttonHoverStyle = buttonHoverStyle
-        payload.hasCompletedOnboarding = hasCompletedOnboarding
-        payload.keepResidentInMenuBar = keepResidentInMenuBar
-        payload.confirmQuitWithRunningGames = confirmQuitWithRunningGames
-        payload.defaultGameSpeed = defaultGameSpeed
-        payload.defaultGameVolume = defaultGameVolume
-        payload.defaultStartMuted = defaultStartMuted
-        payload.autoSnapshotBeforeTrainer = autoSnapshotBeforeTrainer
-        payload.enableHDUpscaling = enableHDUpscaling
-        payload.upscaleStyle = upscaleStyle
-        payload.upscaleWindowPreset = upscaleWindowPreset
-        payload.autoAttachUpscalerOnLaunch = autoAttachUpscalerOnLaunch
-        payload.autoCheckAppUpdates = autoCheckAppUpdates
-        payload.autoDownloadAppUpdates = autoDownloadAppUpdates
-        payload.lastAppUpdateCheckTime = lastAppUpdateCheckTime
-        payload.skippedAppUpdateVersion = skippedAppUpdateVersion
-        payload.popoverWidgets = popoverWidgets
-        payload.popoverWidgetSpans = popoverWidgetSpans
-        payload.popoverCustomWidth = popoverCustomWidth
-        payload.popoverCustomHeight = popoverCustomHeight
-        payload.pinnedMenuBarItems = pinnedMenuBarItems
-        payload.showTelemetryInMenuBarOnlyWhenGaming = showTelemetryInMenuBarOnlyWhenGaming
-        payload.catalogSources = catalogSources
-        if let data = try? JSONEncoder().encode(payload) {
+        if let data = try? JSONEncoder().encode(storedPayload) {
             defaults.set(data, forKey: Self.defaultsKey)
         }
     }

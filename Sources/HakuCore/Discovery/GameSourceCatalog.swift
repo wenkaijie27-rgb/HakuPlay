@@ -191,7 +191,7 @@ public enum GameSourceParser {
 
         var req = URLRequest(url: url)
         req.timeoutInterval = 20
-        req.setValue("Mozilla/5.0 HakuPlay/0.6", forHTTPHeaderField: "User-Agent")
+        req.setValue("Mozilla/5.0 Playfolio/0.9", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

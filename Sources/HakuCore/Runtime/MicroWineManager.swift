@@ -70,7 +70,7 @@ private struct DXMTManifest: Codable {
 public struct MicroWineManager: Sendable {
     public static let prefixMarkerFilename = ".haku_prefix_v1.json"
     public static let dxmtManifestFilename = "dxmt_manifest.json"
-    public static let currentPrefixSchemaVersion = 2
+    public static let currentPrefixSchemaVersion = 3
 
     public let saveManager: SaveManager
     public let hardware: HardwareProfile
@@ -97,6 +97,38 @@ public struct MicroWineManager: Sendable {
             return saveManager.winePrefixesRootURL
                 .appendingPathComponent("game-\(game.id.uuidString)", isDirectory: true)
                 .standardizedFileURL
+        }
+    }
+
+    public func resolveEffectivePrefixURL(for game: GameEntry, activePrefixPaths: Set<String>) -> URL {
+        let base = prefixURL(for: game)
+        if activePrefixPaths.contains(base.path) {
+            return saveManager.winePrefixesRootURL
+                .appendingPathComponent("game-\(game.id.uuidString)", isDirectory: true)
+                .standardizedFileURL
+        }
+        return base
+    }
+
+    @discardableResult
+    public func cloneDefaultPrefixIfPossible(to targetURL: URL) -> Bool {
+        let fm = FileManager.default
+        let dst = targetURL.standardizedFileURL
+        let src = defaultPrefixURL.standardizedFileURL
+        guard dst != src,
+              !isPrefixProvisioned(at: dst),
+              isPrefixProvisioned(at: src) else {
+            return false
+        }
+        do {
+            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dst.path) {
+                try fm.removeItem(at: dst)
+            }
+            try fm.copyItem(at: src, to: dst)
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -341,6 +373,11 @@ public struct MicroWineManager: Sendable {
         }
 
         let extraOverrides = config.dllOverrides.trimmingCharacters(in: .whitespacesAndNewlines)
+        if game.engine == .kirikiri && !extraOverrides.lowercased().contains("dinput") {
+            // Avoid CrossOver 23.7 dinput/mouse.c WH_MOUSE_LL critical-section deadlock/sluggish cursor in KiriKiri2;
+            // KiriKiri2 uses native Win32 WM_MOUSEMOVE/WM_LBUTTONDOWN cleanly without dinput hooks.
+            overrides.append("dinput=d;dinput8=d")
+        }
         if !extraOverrides.isEmpty {
             overrides.append(extraOverrides)
         }
@@ -353,7 +390,7 @@ public struct MicroWineManager: Sendable {
         var args: [String] = []
         if let desktop = config.virtualDesktop?.trimmingCharacters(in: .whitespacesAndNewlines),
            !desktop.isEmpty {
-            args.append(contentsOf: ["explorer", "/desktop=HakuPlay,\(desktop)", targetExeURL.path])
+            args.append(contentsOf: ["explorer", "/desktop=Playfolio,\(desktop)", targetExeURL.path])
         } else {
             args.append(targetExeURL.path)
         }
@@ -476,6 +513,9 @@ public struct MicroWineManager: Sendable {
         "RetinaMode"="\(retinaValue)"
         "LeftCommandIsCtrl"="N"
         "LeftOptionIsAlt"="Y"
+
+        [HKEY_CURRENT_USER\\Software\\Wine\\DirectInput]
+        "MouseWarpOverride"="disable"
 
         [HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts]
         "Arial Unicode MS (TrueType)"="arialuni.ttf"

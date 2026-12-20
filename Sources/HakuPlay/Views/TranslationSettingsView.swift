@@ -64,9 +64,7 @@ struct TranslationSettingsView: View {
                         Text(appState.t("当 MTool 词典未命中时自动调用 AI 实时翻译", "Enable Live Translation Fallback when MTool Dictionary misses"))
                             .font(.callout)
                         Spacer()
-                        Toggle("", isOn: $state.translationSettings.enableLiveFallback)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                        HakuToggleSwitch(isOn: $state.translationSettings.enableLiveFallback)
                     }
 
                     Divider().opacity(0.4)

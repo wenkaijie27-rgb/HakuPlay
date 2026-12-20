@@ -580,6 +580,50 @@ public struct AppleTVParallaxSurface<Content: View>: View {
 }
 
 @MainActor
+private final class BalancedCursorModel: ObservableObject {
+    private var isPushed = false
+
+    func setHovered(_ hovering: Bool, cursor: NSCursor) {
+        if hovering {
+            if !isPushed {
+                cursor.push()
+                isPushed = true
+            }
+        } else {
+            popIfNeeded()
+        }
+    }
+
+    func popIfNeeded() {
+        if isPushed {
+            NSCursor.pop()
+            isPushed = false
+        }
+    }
+}
+
+private struct BalancedCursorHoverModifier: ViewModifier {
+    let cursor: NSCursor
+    @StateObject private var model = BalancedCursorModel()
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                model.setHovered(hovering, cursor: cursor)
+            }
+            .onDisappear {
+                model.popIfNeeded()
+            }
+    }
+}
+
+public extension View {
+    func balancedCursorOnHover(_ cursor: NSCursor) -> some View {
+        modifier(BalancedCursorHoverModifier(cursor: cursor))
+    }
+}
+
+@MainActor
 private final class HoverPillState: ObservableObject {
     @Published var isHovered = false
 }
@@ -649,11 +693,7 @@ public struct HakuHoverGlassPillButton: View {
         .animation(.easeOut(duration: 0.13), value: hovered)
         .onHover { hovering in
             hoverState.isHovered = hovering
-            if hovering {
-                NSCursor.pointingHand.push()
-            } else {
-                NSCursor.pop()
-            }
         }
+        .balancedCursorOnHover(.pointingHand)
     }
 }

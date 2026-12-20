@@ -132,16 +132,12 @@ private struct EmptyLibraryDropView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 78, height: 78)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                PlayfolioIcon(size: 112)
 
                 VStack(spacing: 6) {
-                    Text(appState.t("将任意经典 PC 游戏拖入此处", "Drop Any Classic PC Game Here"))
+                    Text(appState.t("将游戏拖到这里，开始收藏", "Drop a game here to start your collection"))
                         .font(.title3.weight(.bold))
-                    Text(appState.t("支持 RPG Maker (2000~MZ)、KiriKiri2/Z、ONScripter、TyranoScript、Ren'Py、Flash (.swf)、HTML5、Windows .exe (Micro-Wine) 及 Shift-JIS/GBK 压缩包。", "Supports RPG Maker (2000~MZ), KiriKiri2/Z, ONScripter, TyranoScript, Ren'Py, Flash (.swf), HTML5, Windows .exe (Micro-Wine), and Shift-JIS / GBK ZIP archives."))
+                    Text(appState.t("拖入游戏文件夹、应用程序或压缩包。\(PlayfolioBrand.name) 会识别游戏引擎，并在需要时提示安装运行组件。", "Drop a folder, game executable or archive. \(PlayfolioBrand.name) identifies the engine and suggests any required components."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -213,7 +209,7 @@ private struct GameCardView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .top, spacing: 6) {
-                        Text(game.title)
+                        Text(game.displayTitle)
                             .font(.headline)
                             .lineLimit(2)
                         Spacer(minLength: 0)

@@ -1,3 +1,4 @@
+import HakuCore
 import AppKit
 import CoreGraphics
 import Foundation
@@ -11,7 +12,7 @@ public enum ScreenCaptureError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return "Screen Recording permission is required. Enable HakuPlay in System Settings → Privacy & Security → Screen & System Audio Recording."
+            return "Screen Recording permission is required. Enable \(PlayfolioBrand.name) in System Settings → Privacy & Security → Screen & System Audio Recording."
         case .noDisplayFound:
             return "Could not locate an active display matching the capture region."
         case .emptyCaptureRect:

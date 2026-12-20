@@ -8,8 +8,8 @@ public enum AppEdition: String, Codable, Sendable {
 
     public func displayName(_ lang: AppLanguage) -> String {
         switch self {
-        case .full: L10n.t("HakuPlay 完整版 (Apple Silicon)", "HakuPlay Full (Apple Silicon)", lang)
-        case .lite: L10n.t("HakuPlay Lite 轻量版 (Intel)", "HakuPlay Lite (Intel)", lang)
+        case .full: L10n.t("Playfolio (Apple Silicon)", "Playfolio (Apple Silicon)", lang)
+        case .lite: L10n.t("Playfolio Lite (Intel)", "Playfolio Lite (Intel)", lang)
         }
     }
 }
@@ -266,7 +266,7 @@ public final class AppUpdateManager {
             NSWorkspace.shared.open(release.htmlURL)
             state = .failed(L10n.t(
                 "当前运行在 SwiftPM 开发模式或只读磁盘映像中，已为您打开 GitHub Releases 下载页；移入「应用程序 (/Applications)」后即可启用原地无缝自动更新。",
-                "Running from SwiftPM, DMG, or AppTranslocation. Opened GitHub Releases page instead; move HakuPlay to /Applications for seamless auto-updates.",
+                "Running from SwiftPM, DMG, or AppTranslocation. Opened GitHub Releases page instead; move \(PlayfolioBrand.name) to /Applications for seamless auto-updates.",
                 lang
             ))
             return
@@ -285,7 +285,7 @@ public final class AppUpdateManager {
 
             do {
                 try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
-                let zipURL = stageDir.appendingPathComponent(release.assetName ?? "HakuPlayUpdate.zip")
+                let zipURL = stageDir.appendingPathComponent(release.assetName ?? "PlayfolioUpdate.zip")
                 let extractDir = stageDir.appendingPathComponent("extracted", isDirectory: true)
                 try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
 
@@ -317,8 +317,8 @@ public final class AppUpdateManager {
                     ])
                 }
 
-                if let newBundleID = Bundle(url: stagedAppURL)?.bundleIdentifier,
-                   newBundleID != expectedBundleID {
+                let newBundleID = Bundle(url: stagedAppURL)?.bundleIdentifier ?? ""
+                if newBundleID != expectedBundleID {
                     throw NSError(domain: "HakuPlayUpdate", code: 4, userInfo: [
                         NSLocalizedDescriptionKey: "Bundle ID mismatch (\(newBundleID) != \(expectedBundleID)). Update aborted for safety.",
                     ])
@@ -402,8 +402,8 @@ public final class AppUpdateManager {
                 proc.waitUntilExit()
                 guard proc.terminationStatus == 0 else {
                     state = .failed(L10n.t(
-                        "未获管理员权限，无法替换受保护目录中的 \(release.assetName ?? "HakuPlay")。",
-                        "Administrator authorization is required to replace \(release.assetName ?? "HakuPlay").",
+                        "未获管理员权限，无法替换受保护目录中的 \(release.assetName ?? PlayfolioBrand.name)。",
+                        "Administrator authorization is required to replace \(release.assetName ?? PlayfolioBrand.name).",
                         language
                     ))
                     return
@@ -540,7 +540,7 @@ public final class AppUpdateManager {
         let apiURL = URL(string: "https://api.github.com/repos/\(repositorySlug)/releases/latest")!
         var req = URLRequest(url: apiURL, timeoutInterval: 15)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("HakuPlay-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("Playfolio-Updater", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw NSError(domain: "HakuPlayUpdate", code: http.statusCode, userInfo: [

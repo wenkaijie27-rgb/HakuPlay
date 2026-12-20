@@ -105,8 +105,8 @@ struct Phase7FeaturesTests {
         let srcSettings = AppSettings(defaults: sourceDefaults)
         srcSettings.appLanguage = .zhHans
         srcSettings.defaultGameSpeed = 2.2
+        srcSettings.defaultUpscaleFactor = .x4
         srcSettings.upscaleStyle = .artworkAndText
-        srcSettings.upscaleWindowPreset = .large1_5x
         srcSettings.autoDownloadAppUpdates = false
 
         var srcTranslation = TranslationSettings(
@@ -155,8 +155,8 @@ struct Phase7FeaturesTests {
 
         #expect(dstSettings.appLanguage == .zhHans)
         #expect(dstSettings.defaultGameSpeed == 2.2)
+        #expect(dstSettings.defaultUpscaleFactor == .x4)
         #expect(dstSettings.upscaleStyle == .artworkAndText)
-        #expect(dstSettings.upscaleWindowPreset == .large1_5x)
         #expect(dstSettings.autoDownloadAppUpdates == false)
         #expect(dstTranslation.modelName == "qwen3:8b")
         #expect(dstTranslation.apiKey == "existing-local-secret")
@@ -171,95 +171,80 @@ struct Phase7FeaturesTests {
         }
     }
 
-    @Test("UpscalePlanner selects MetalFX 1-pass, 2-pass cascade, Sharp-Bilinear, and Intel FSR1 pipelines accurately")
-    func testUpscalePlannerRoutingAndSizing() {
-        // 640x480 RPG Maker 2000 pixel art -> auto routes to Sharp-Bilinear Pixel HD
-        let pixelPlan = UpscalePlanner.plan(
-            style: .auto,
-            sourceWidth: 640,
-            sourceHeight: 480,
-            drawableWidth: 2560,
-            drawableHeight: 1920,
-            supportsHardwareMetalFX: true,
-            engineHint: .rpgMaker2k
+    @Test("UpscalePlanner computes 1x-6x dimensions with 5K cap and selects MetalFX, Sharp-Bilinear, and Intel FSR1 pipelines")
+    func testUpscalePlannerRoutingAndSizing() throws {
+        // Default 1x -> passthrough untouched
+        let offPlan = UpscalePlanner.plan(
+            factor: .off1x,
+            style: .artworkAndText,
+            sourceWidth: 544,
+            sourceHeight: 416,
+            supportsHardwareMetalFX: true
         )
-        #expect(pixelPlan.pipeline == .sharpBilinearPixel)
-        #expect(pixelPlan.outputWidth == 2560)
-        #expect(pixelPlan.outputHeight == 1920)
+        #expect(offPlan.pipeline == .passthrough)
+        #expect(offPlan.outputWidth == 544)
+        #expect(offPlan.outputHeight == 416)
 
-        // 800x600 VN -> 1600x1200 Retina (2.0x) on Apple Silicon -> Single-Pass MetalFX
+        // 800x600 artwork @ 2x on Apple Silicon -> Single-Pass MetalFX (1600x1200)
         let singlePlan = UpscalePlanner.plan(
-            style: .auto,
+            factor: .x2,
+            style: .artworkAndText,
             sourceWidth: 800,
             sourceHeight: 600,
-            drawableWidth: 1600,
-            drawableHeight: 1200,
-            supportsHardwareMetalFX: true,
-            engineHint: .kirikiri
+            supportsHardwareMetalFX: true
         )
         #expect(singlePlan.pipeline == .metalFXSinglePass)
         #expect(singlePlan.outputWidth == 1600)
         #expect(singlePlan.outputHeight == 1200)
 
-        // 640x480 artwork / RGSS (544x416) -> 2176x1664 on Apple Silicon -> auto routes to Two-Pass Cascade MetalFX (not Pixel!)
+        // 544x416 RGSS @ 4x on Apple Silicon -> Two-Pass Cascade MetalFX (2176x1664)
         let rgssPlan = UpscalePlanner.plan(
-            style: .auto,
+            factor: .x4,
+            style: .artworkAndText,
             sourceWidth: 544,
             sourceHeight: 416,
-            drawableWidth: 2176,
-            drawableHeight: 1664,
-            supportsHardwareMetalFX: true,
-            engineHint: .rpgMakerRGSS
+            supportsHardwareMetalFX: true
         )
         #expect(rgssPlan.pipeline == .metalFXTwoPassCascade)
         #expect(rgssPlan.intermediateWidth == 1088)
         #expect(rgssPlan.intermediateHeight == 832)
+        #expect(rgssPlan.outputWidth == 2176)
+        #expect(rgssPlan.outputHeight == 1664)
 
-        // Explicit retroPixel or <= 384x288 / RPG Maker 2000 routes to Sharp-Bilinear Pixel HD
+        // Retro Pixel @ 4x -> Sharp-Bilinear Pixel HD
         let forcedPixelPlan = UpscalePlanner.plan(
+            factor: .x4,
             style: .retroPixel,
             sourceWidth: 640,
             sourceHeight: 480,
-            drawableWidth: 1920,
-            drawableHeight: 1440,
-            supportsHardwareMetalFX: true,
-            engineHint: .rpgMakerRGSS
+            supportsHardwareMetalFX: true
         )
         #expect(forcedPixelPlan.pipeline == .sharpBilinearPixel)
+        #expect(forcedPixelPlan.outputWidth == 2560)
+        #expect(forcedPixelPlan.outputHeight == 1920)
 
-        // 800x600 VN -> 1600x1200 on Intel iGPU without MetalFX -> FSR 1.0 EASU + RCAS
+        // 800x600 artwork @ 2x on Intel iGPU without MetalFX -> FSR 1-compatible EASU
         let intelPlan = UpscalePlanner.plan(
-            style: .auto,
+            factor: .x2,
+            style: .artworkAndText,
             sourceWidth: 800,
             sourceHeight: 600,
-            drawableWidth: 1600,
-            drawableHeight: 1200,
-            supportsHardwareMetalFX: false,
-            engineHint: .kirikiri
+            supportsHardwareMetalFX: false
         )
-        #expect(intelPlan.pipeline == .fsr1EASURCAS)
+        #expect(intelPlan.pipeline == .fsr1EASU)
         #expect(intelPlan.outputWidth == 1600)
         #expect(intelPlan.outputHeight == 1200)
 
-        // Logical window presets preserve exact aspect ratio & clamp to screen visibleFrame
-        let screenRect = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let nativeSize = UpscalePlanner.targetWindowContentSize(
-            sourceLogicalSize: CGSize(width: 800, height: 600),
-            preset: .nativeSizeRetina,
-            visibleScreenFrame: screenRect,
-            toolbarHeight: 46
-        )
-        #expect(nativeSize.width == 800)
-        #expect(nativeSize.height == 646)
+        // 6x on 1280x720 clamps cleanly to 5120x3200 VRAM safety cap
+        let capped6x = UpscalePlanner.computeOutputDimensions(sourceWidth: 1280, sourceHeight: 720, factor: .x6)
+        #expect(capped6x.width <= UpscalePlanner.maxSafeOutputWidth)
+        #expect(capped6x.height <= UpscalePlanner.maxSafeOutputHeight)
+        #expect(capped6x.width % 2 == 0)
+        #expect(capped6x.height % 2 == 0)
 
-        let largeSize = UpscalePlanner.targetWindowContentSize(
-            sourceLogicalSize: CGSize(width: 800, height: 600),
-            preset: .large1_5x,
-            visibleScreenFrame: screenRect,
-            toolbarHeight: 46
-        )
-        #expect(largeSize.width > nativeSize.width)
-        #expect(largeSize.height <= screenRect.height)
+        // Legacy "auto" style string decodes cleanly to artworkAndText
+        let decodedLegacy = try JSONDecoder().decode(HDUpscaleStyle.self, from: Data("\"auto\"".utf8))
+        #expect(decodedLegacy == .artworkAndText)
     }
 
     @Test("Localized enum helpers return clean Simplified Chinese and English labels")
@@ -268,7 +253,7 @@ struct Phase7FeaturesTests {
         #expect(LocalePreset.auto.localizedDisplayName(.zhHans) == "跟随系统自动切换")
         #expect(WinePrefixMode.shared.localizedDisplayName(.zhHans).contains("共享容器"))
         let managed = ResolvedRuntime(descriptor: RuntimeRegistry.descriptors[1], executableURL: nil, sourceDescription: "HakuPlay Managed")
-        #expect(managed.localizedSourceDescription(.zhHans) == "HakuPlay 已托管")
+        #expect(managed.localizedSourceDescription(.zhHans) == "\(PlayfolioBrand.name) 已托管")
     }
 
     @Test("SaveSnapshot localizes auto-backup labels and dates in ZH and EN")

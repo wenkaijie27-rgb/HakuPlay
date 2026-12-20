@@ -23,7 +23,7 @@ struct LaunchDiagnosticSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
-                        Text(report.game.title)
+                        Text(report.game.displayTitle)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                         Text(report.backend.shortBadgeName)

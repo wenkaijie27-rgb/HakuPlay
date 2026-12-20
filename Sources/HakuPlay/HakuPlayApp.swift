@@ -62,11 +62,11 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct HakuPlayApp: App {
+struct PlayfolioApp: App {
     @NSApplicationDelegateAdaptor(HakuAppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        Window("HakuPlay", id: "main") {
+        Window(PlayfolioBrand.name, id: "main") {
             MainWindowHost(appState: appDelegate.appState)
                 .frame(minWidth: 840, minHeight: 580)
         }
@@ -110,11 +110,6 @@ struct HakuPlayApp: App {
                     appDelegate.appState.toggleOCROverlay()
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
-
-                Button(appDelegate.appState.t("画质超清放大视口", "HD Upscale Viewport")) {
-                    appDelegate.appState.toggleHDUpscaler()
-                }
-                .keyboardShortcut("u", modifiers: [.command, .option])
 
                 Button("Open Main Window") {
                     appDelegate.appState.showMainWindow()

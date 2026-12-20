@@ -38,7 +38,7 @@ struct DiscoverGamesView: View {
                 // Card 3: Enabled Japanese / Indie Web Portals Strip
                 if !enabledPortals.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(t("已启用的网页直达站（点击前往浏览免费作品，下载后拖入即可运行）", "Enabled Free Game Portals (Browse, Download, Drop onto HakuPlay)"))
+                        Text(t("已启用的网页直达站（点击前往浏览免费作品，下载后拖入即可运行）", "Enabled Free Game Portals (Browse, Download, Drop onto \(PlayfolioBrand.name))"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         HStack(spacing: 10) {
@@ -162,7 +162,7 @@ struct DiscoverGamesView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Text(t("输入任意公开游戏压缩包或文件直链，HakuPlay 会自动高速下载、处理 Shift-JIS/GBK 编码并识别引擎加入游戏库。", "Paste a direct archive or game file URL. HakuPlay downloads, decodes Shift-JIS/GBK filenames, fingerprints the engine, and imports it."))
+            Text(t("输入任意公开游戏压缩包或文件直链，\(PlayfolioBrand.name) 会自动高速下载、处理 Shift-JIS/GBK 编码并识别引擎加入游戏库。", "Paste a direct archive or game file URL. \(PlayfolioBrand.name) downloads, decodes Shift-JIS/GBK filenames, fingerprints the engine, and imports it."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -239,13 +239,13 @@ struct DiscoverGamesView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 360), spacing: 8)], spacing: 8) {
                 ForEach(appState.settings.catalogSources) { source in
                     HStack(spacing: 8) {
-                        Toggle("", isOn: Binding(
-                            get: { source.isEnabled },
-                            set: { _ in appState.toggleCatalogSource(id: source.id) }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
+                        HakuToggleSwitch(
+                            isOn: Binding(
+                                get: { source.isEnabled },
+                                set: { _ in appState.toggleCatalogSource(id: source.id) }
+                            ),
+                            isMini: true
+                        )
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {

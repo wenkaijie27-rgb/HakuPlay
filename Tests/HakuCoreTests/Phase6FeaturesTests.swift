@@ -260,24 +260,18 @@ struct Phase6FeaturesTests {
 
         let migrated = AppSettings(defaults: defaults)
         #expect(migrated.appLanguage == .zhHans)
-        #expect(migrated.enableHDUpscaling == true)
-        #expect(migrated.upscaleStyle == .auto)
-        #expect(migrated.upscaleWindowPreset == .large1_5x)
-        #expect(migrated.autoAttachUpscalerOnLaunch == true)
+        #expect(migrated.defaultUpscaleFactor == .off1x)
+        #expect(migrated.upscaleStyle == .artworkAndText)
         #expect(migrated.autoCheckAppUpdates == true)
         #expect(migrated.autoDownloadAppUpdates == true)
 
-        migrated.enableHDUpscaling = false
+        migrated.defaultUpscaleFactor = .x4
         migrated.upscaleStyle = .retroPixel
-        migrated.upscaleWindowPreset = .nativeSizeRetina
-        migrated.autoAttachUpscalerOnLaunch = false
         migrated.autoCheckAppUpdates = false
 
         let reloaded = AppSettings(defaults: defaults)
-        #expect(reloaded.enableHDUpscaling == false)
+        #expect(reloaded.defaultUpscaleFactor == .x4)
         #expect(reloaded.upscaleStyle == .retroPixel)
-        #expect(reloaded.upscaleWindowPreset == .nativeSizeRetina)
-        #expect(reloaded.autoAttachUpscalerOnLaunch == false)
         #expect(reloaded.autoCheckAppUpdates == false)
     }
 }

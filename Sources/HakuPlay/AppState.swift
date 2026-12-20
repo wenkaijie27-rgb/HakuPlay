@@ -1,7 +1,6 @@
 import AppKit
 import HakuCore
 import HakuOCR
-import HakuUpscaler
 import HakuWebRuntime
 import SwiftUI
 import UniformTypeIdentifiers
@@ -80,8 +79,6 @@ public final class AppState {
     public var bannerError: String?
     public var toastMessage: String?
     public var settingsInlineNotice: String?
-    public var isUpscalerVisible: Bool = false
-    public var upscalerTargetTitle: String? = nil
     public var isOCROverlayVisible: Bool = false
 
     public let parallaxStore = ParallaxHoverStore()
@@ -108,6 +105,8 @@ public final class AppState {
     public let appUpdateManager = AppUpdateManager()
     public let microWineManager: MicroWineManager
     public let telemetryMonitor = GameTelemetryMonitor()
+    public let permissionsManager = SystemPermissionsManager()
+    public var selectedControlSessionID: UUID?
 
     private let fingerprinter = EngineFingerprinter()
     private let archiveExtractor = SmartArchiveExtractor()
@@ -116,10 +115,8 @@ public final class AppState {
 
     private var webControllers: [UUID: WebGameWindowController] = [:]
     private var ocrController: OCROverlayWindowController?
-    private var upscalerController: MetalFXUpscalerWindowController?
     private var dxmtInstallTask: Task<Void, Never>?
     private var directDownloadTask: Task<Void, Never>?
-    private var upscalerAutoAttachTask: Task<Void, Never>?
     private var hasBootstrapped = false
 
     public var openMainWindowAction: (() -> Void)?
@@ -152,17 +149,74 @@ public final class AppState {
         self.telemetryMonitor.onTelemetryUpdated = { [weak self] in
             self?.onMenuBarPinsChanged?()
         }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.permissionsManager.refresh()
+            }
+        }
+    }
+
+    public var selectedControlSession: RunningSession? {
+        let running = activeSessions.filter(\.isRunning)
+        if let id = selectedControlSessionID,
+           let matched = running.first(where: { $0.id == id }) {
+            return matched
+        }
+        return running.first
+    }
+
+    public func selectControlSession(_ sessionID: UUID) {
+        selectedControlSessionID = sessionID
+        onMenuBarPinsChanged?()
+    }
+
+    public func cycleSelectedControlSession() {
+        let running = activeSessions.filter(\.isRunning)
+        guard !running.isEmpty else {
+            selectedControlSessionID = nil
+            return
+        }
+        if let currentID = selectedControlSessionID,
+           let idx = running.firstIndex(where: { $0.id == currentID }) {
+            let nextIdx = (idx + 1) % running.count
+            selectedControlSessionID = running[nextIdx].id
+        } else {
+            selectedControlSessionID = running[0].id
+        }
+        onMenuBarPinsChanged?()
+    }
+
+    public func toggleMuteAllRunningSessions() {
+        let audioSessions = activeSessions.filter { $0.isRunning && $0.supportsLiveAudio }
+        guard !audioSessions.isEmpty else {
+            applyLiveWebBoost(muted: !settings.defaultStartMuted)
+            return
+        }
+        let targetMuted = audioSessions.contains { !$0.isMuted }
+        for s in audioSessions {
+            updateSessionControl(s, muted: targetMuted)
+        }
     }
 
     public func syncTelemetrySessions() {
-        let tracked = activeSessions
-            .filter(\.isRunning)
+        let running = activeSessions.filter(\.isRunning)
+        if let sid = selectedControlSessionID, !running.contains(where: { $0.id == sid }) {
+            selectedControlSessionID = running.first?.id
+        } else if selectedControlSessionID == nil {
+            selectedControlSessionID = running.first?.id
+        }
+        let tracked = running
             .map { session in
                 GameTelemetryMonitor.TrackedSession(
                     id: session.id,
-                    title: session.game.title,
+                    title: session.game.displayTitle,
                     backend: session.backend,
-                    pid: session.processIdentifier
+                    pid: session.processIdentifier,
+                    controlChannel: session.controlChannel
                 )
             }
         telemetryMonitor.syncRunningSessions(tracked)
@@ -217,96 +271,8 @@ public final class AppState {
         for controller in webControllers.values {
             controller.updateLanguage(newLang)
         }
-        upscalerController?.updateLanguage(newLang)
         ocrController?.updateLanguage(newLang)
         onLanguageChanged?()
-    }
-
-    public func openHDUpscaler(
-        preferredTitle: String? = nil,
-        preferredPID: pid_t? = nil,
-        engineHint: GameEngine? = nil,
-        targetWindowID: CGWindowID? = nil,
-        anchorWindow: NSWindow? = nil
-    ) {
-        if upscalerController == nil {
-            upscalerController = MetalFXUpscalerWindowController(
-                defaultStyle: settings.upscaleStyle,
-                defaultWindowPreset: settings.upscaleWindowPreset,
-                language: settings.appLanguage
-            )
-            upscalerController?.onVisibilityChanged = { [weak self] visible in
-                self?.isUpscalerVisible = visible
-                if !visible {
-                    self?.upscalerTargetTitle = nil
-                }
-                self?.onMenuBarPinsChanged?()
-            }
-            upscalerController?.onLiveFPSUpdated = { [weak self] ownerPID, title, fps in
-                self?.telemetryMonitor.reportUpscalerFPS(ownerPID: ownerPID, windowTitle: title, fps: fps)
-            }
-        } else {
-            upscalerController?.updateLanguage(settings.appLanguage)
-            upscalerController?.updateDefaults(style: settings.upscaleStyle, windowPreset: settings.upscaleWindowPreset)
-        }
-        upscalerTargetTitle = preferredTitle
-        upscalerController?.showAndAttach(
-            preferredTitle: preferredTitle,
-            preferredPID: preferredPID,
-            engineHint: engineHint,
-            targetWindowID: targetWindowID,
-            anchorWindow: anchorWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
-        )
-    }
-
-    public func toggleHDUpscaler(
-        preferredTitle: String? = nil,
-        preferredPID: pid_t? = nil,
-        engineHint: GameEngine? = nil,
-        targetWindowID: CGWindowID? = nil,
-        anchorWindow: NSWindow? = nil
-    ) {
-        if isUpscalerVisible {
-            upscalerController?.closeViewport()
-            return
-        }
-        if !WindowCaptureSession.hasScreenPermission() {
-            WindowCaptureSession.requestScreenPermission()
-            showToast(t(
-                "开启超清放大视口需要「屏幕录制」权限，请在系统设置授权后点击重试",
-                "Screen Recording permission is required for HD Upscale Viewport. Grant it in System Settings and retry."
-            ))
-            return
-        }
-        openHDUpscaler(
-            preferredTitle: preferredTitle,
-            preferredPID: preferredPID,
-            engineHint: engineHint,
-            targetWindowID: targetWindowID,
-            anchorWindow: anchorWindow
-        )
-    }
-
-    public func applyHDUpscalingSettings(
-        enabled: Bool? = nil,
-        style: HDUpscaleStyle? = nil,
-        preset: UpscaleWindowPreset? = nil
-    ) {
-        if let enabled {
-            settings.enableHDUpscaling = enabled
-        }
-        if let style {
-            settings.upscaleStyle = style
-        }
-        if let preset {
-            settings.upscaleWindowPreset = preset
-        }
-        for controller in webControllers.values {
-            controller.applyHDUpscaling(enabled: settings.enableHDUpscaling, style: settings.upscaleStyle)
-        }
-        if style != nil || preset != nil {
-            upscalerController?.updateDefaults(style: settings.upscaleStyle, windowPreset: settings.upscaleWindowPreset)
-        }
     }
 
     public func notifyPopoverLayoutChanged() {
@@ -319,7 +285,7 @@ public final class AppState {
             selectedSidebar = section
         }
         if let existing = NSApp.windows.first(where: {
-            $0.identifier?.rawValue.contains("main") == true || $0.title == "HakuPlay"
+            $0.identifier?.rawValue.contains("main") == true || $0.title == PlayfolioBrand.name
         }) {
             if existing.isMiniaturized { existing.deminiaturize(nil) }
             existing.makeKeyAndOrderFront(nil)
@@ -390,7 +356,7 @@ public final class AppState {
         let logURL = storageManager.installLogURL
         let fm = FileManager.default
         if !fm.fileExists(atPath: logURL.path) {
-            storageManager.appendInstallLog("HakuPlay runtime installer log initialized.")
+            storageManager.appendInstallLog("\(PlayfolioBrand.name) runtime installer log initialized.")
         }
         installLogText = (try? String(contentsOf: logURL, encoding: .utf8)) ?? "Unable to read installer log."
     }
@@ -399,7 +365,7 @@ public final class AppState {
         let logURL = storageManager.installLogURL
         let fm = FileManager.default
         if !fm.fileExists(atPath: logURL.path) {
-            storageManager.appendInstallLog("HakuPlay runtime installer log initialized.")
+            storageManager.appendInstallLog("\(PlayfolioBrand.name) runtime installer log initialized.")
         }
         NSWorkspace.shared.activateFileViewerSelecting([logURL])
     }
@@ -751,17 +717,58 @@ public final class AppState {
                 includeDiskSize: false
             )
 
-            let plan = try launcher.buildLaunchPlan(
-                for: game,
-                runtimeURL: resolved.executableURL,
-                saveDirectoryURL: saveDir,
-                configDirectoryURL: configDir,
-                hardware: hardwareProfile,
-                saveManager: saveManager
+            let sessionID = UUID()
+            let companionDylibURL = SessionControlChannel.locateCompanionDylib()
+            let controlChannel: SessionControlChannel? = (
+                SessionControlChannel.supportsCompanionInjection(backend: game.preferredBackend) && companionDylibURL != nil
+            ) ? SessionControlChannel(sessionID: sessionID, renderEnabled: !game.usesNativeWineWindow) : nil
+
+            let activeWinePrefixes = Set(
+                activeSessions
+                    .filter { $0.isRunning && $0.backend == .microWine }
+                    .compactMap(\.activeWinePrefixPath)
+            )
+            let effectivePrefixURL: URL? = (game.preferredBackend == .microWine)
+                ? microWineManager.resolveEffectivePrefixURL(for: game, activePrefixPaths: activeWinePrefixes)
+                : nil
+
+            let plan: LaunchPlan
+            do {
+                plan = try launcher.buildLaunchPlan(
+                    for: game,
+                    runtimeURL: resolved.executableURL,
+                    saveDirectoryURL: saveDir,
+                    configDirectoryURL: configDir,
+                    hardware: hardwareProfile,
+                    saveManager: saveManager,
+                    sessionID: sessionID,
+                    controlSHMPath: controlChannel?.fileURL.path,
+                    companionDylibURL: companionDylibURL,
+                    winePrefixOverrideURL: effectivePrefixURL
+                )
+            } catch {
+                controlChannel?.closeAndCleanup()
+                throw error
+            }
+
+            let initialSpeed = game.defaultSpeed ?? settings.defaultGameSpeed
+            let initialVolume = game.defaultVolume ?? settings.defaultGameVolume
+            let initialMuted = game.startMuted ?? settings.defaultStartMuted
+            let initialHDFactor = game.usesNativeWineWindow ? HDUpscaleFactor.off1x : (settings.enhancementMode?.factor ?? settings.defaultUpscaleFactor)
+            let initialHDStyle = settings.enhancementMode?.style ?? settings.upscaleStyle
+            controlChannel?.updateControl(
+                speed: initialSpeed,
+                volume: initialVolume,
+                muted: initialMuted,
+                upscaleMode: initialHDStyle.companionModeCode(factor: initialHDFactor),
+                upscaleScaleFactor: initialHDFactor.floatScale, limitWidth: UInt32(settings.enhancementLimit.rawValue)
             )
 
             if plan.backend == .microWine, let wineExe = resolved.executableURL {
-                let prefixURL = microWineManager.prefixURL(for: game)
+                let prefixURL = effectivePrefixURL ?? microWineManager.prefixURL(for: game)
+                if !microWineManager.isPrefixProvisioned(at: prefixURL) {
+                    _ = microWineManager.cloneDefaultPrefixIfPossible(to: prefixURL)
+                }
                 let alreadyBooted = microWineManager.isPrefixProvisioned(at: prefixURL)
                 let needsUpgrade = microWineManager.needsPrefixUpgrade(at: prefixURL)
                 if !alreadyBooted || needsUpgrade {
@@ -782,18 +789,23 @@ public final class AppState {
             }
 
             if plan.usesEmbeddedWebRuntime {
+                controlChannel?.closeAndCleanup()
                 if let existing = webControllers[game.id] {
                     existing.showAndFocus()
                     return
                 }
 
                 let dict = MToolDictionary()
-                let session = RunningSession(game: game, backend: .wkWebView)
+                let session = RunningSession(id: sessionID, game: game, backend: .wkWebView)
+                session.speedMultiplier = initialSpeed
+                session.volume = initialVolume
+                session.isMuted = initialMuted
+                session.upscaleFactor = initialHDFactor
+                session.upscaleStyle = initialHDStyle
+                session.enhancementLimit = settings.enhancementLimit
+                session.supportsLiveSpeed = true
+                session.supportsLiveAudio = true
                 activeSessions.append(session)
-
-                let initialSpeed = game.defaultSpeed ?? settings.defaultGameSpeed
-                let initialVolume = game.defaultVolume ?? settings.defaultGameVolume
-                let initialMuted = game.startMuted ?? settings.defaultStartMuted
 
                 let controller = WebGameWindowController(
                     game: game,
@@ -802,20 +814,27 @@ public final class AppState {
                     initialSpeed: initialSpeed,
                     initialVolume: initialVolume,
                     initialMuted: initialMuted,
-                    initialHDUpscalingEnabled: settings.enableHDUpscaling,
-                    initialUpscaleStyle: settings.upscaleStyle,
+                    initialUpscaleFactor: initialHDFactor,
+                    initialUpscaleStyle: initialHDStyle,
+                    initialLimit: settings.enhancementLimit,
+                    onEnhancement: { [weak self, weak session] mode in
+                        guard let session else { return }
+                        self?.updateSessionControl(session, upscaleFactor: mode.factor, upscaleStyle: mode.style)
+                    },
+                    onPresentation: { [weak session] info in
+                        guard let session, info.mode == session.enhancement.rawValue,
+                              info.limit == session.enhancementLimit.rawValue else { return }
+                        session.webPresentation = info
+                    },
                     language: settings.appLanguage,
                     autoSnapshotBeforeTrainer: settings.autoSnapshotBeforeTrainer,
                     onOpenOCROverlay: { [weak self] anchorWindow in
                         self?.toggleOCROverlay(anchorWindow: anchorWindow)
                     },
-                    onOpenHDUpscaler: { [weak self] title, pid, engine in
-                        self?.openHDUpscaler(preferredTitle: title, preferredPID: pid, engineHint: engine)
-                    },
                     onAudioSpeedChanged: { [weak self] speed, volume, muted in
-                        self?.settings.defaultGameSpeed = speed
-                        self?.settings.defaultGameVolume = volume
-                        self?.settings.defaultStartMuted = muted
+                        session.speedMultiplier = speed
+                        session.volume = volume
+                        session.isMuted = muted
                         self?.onPopoverLayoutChanged?()
                         self?.onMenuBarPinsChanged?()
                     },
@@ -843,7 +862,20 @@ public final class AppState {
             activeSessions.removeAll { !$0.isRunning && $0.game.id == game.id }
             for sid in staleIDs { sessionDiagnostics.removeValue(forKey: sid) }
 
-            let session = RunningSession(game: game, backend: plan.backend)
+            let session = RunningSession(id: sessionID, game: game, backend: plan.backend)
+            session.controlChannel = controlChannel
+            session.activeWinePrefixPath = effectivePrefixURL?.path
+            session.speedMultiplier = initialSpeed
+            session.volume = initialVolume
+            session.isMuted = initialMuted
+            session.upscaleFactor = initialHDFactor
+            session.upscaleStyle = initialHDStyle
+            session.enhancementLimit = settings.enhancementLimit
+            session.supportsLiveSpeed = (controlChannel != nil)
+            session.supportsLiveAudio = (controlChannel != nil)
+            session.onProcessStarted = { [weak self] _ in
+                self?.syncTelemetrySessions()
+            }
             let resolvedExe = resolved.executableURL
             session.onLogsAppended = { [weak self] currentLogs in
                 guard let self,
@@ -864,68 +896,38 @@ public final class AppState {
                 }
             }
             activeSessions.append(session)
-            let shouldAutoUpscale = settings.enableHDUpscaling && settings.autoAttachUpscalerOnLaunch
-            let hasScreenPerm = WindowCaptureSession.hasScreenPermission()
-            let preLaunchWindowIDs: Set<CGWindowID> = (shouldAutoUpscale && hasScreenPerm)
-                ? await WindowCaptureSession.currentWindowIDs()
-                : []
 
-            try session.startProcess(plan: plan) { [weak self] elapsed in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.onSessionsChanged?()
-                    if !session.wasTerminatedByUser, let code = session.exitCode, code != 0 {
-                        if let report = LaunchDiagnosticsAnalyzer.analyze(
-                            game: game,
-                            backend: plan.backend,
-                            exitCode: code,
-                            logs: session.logs,
-                            wineExecutableURL: resolvedExe,
-                            sessionID: session.id
-                        ) {
-                            self.sessionDiagnostics[session.id] = report
-                            self.activeDiagnostic = report
-                        }
-                    }
-                    try? await self.libraryStore.recordSessionPlayTime(id: game.id, elapsed: elapsed)
-                    await self.reloadLibrary()
-                }
-            }
-
-            if shouldAutoUpscale {
-                if hasScreenPerm {
-                    upscalerAutoAttachTask?.cancel()
-                    let gameTitle = game.title
-                    let gameEngine = game.engine
-                    let ownUpscalerNum = upscalerController?.window?.windowNumber
-                    upscalerAutoAttachTask = Task { [weak self] in
-                        for _ in 0..<20 {
-                            try? await Task.sleep(for: .milliseconds(600))
-                            guard !Task.isCancelled, session.isRunning else { return }
-                            if let matched = await WindowCaptureSession.findNewlySpawnedGameWindow(
-                                excludingBefore: preLaunchWindowIDs,
-                                excludingWindowNumber: ownUpscalerNum,
-                                preferredTitle: gameTitle
+            do {
+                try session.startProcess(plan: plan) { [weak self] elapsed in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.onSessionsChanged?()
+                        if !session.wasTerminatedByUser, let code = session.exitCode, code != 0 {
+                            if let report = LaunchDiagnosticsAnalyzer.analyze(
+                                game: game,
+                                backend: plan.backend,
+                                exitCode: code,
+                                logs: session.logs,
+                                wineExecutableURL: resolvedExe,
+                                sessionID: session.id
                             ) {
-                                await MainActor.run {
-                                    self?.openHDUpscaler(
-                                        preferredTitle: matched.title.isEmpty ? gameTitle : matched.title,
-                                        preferredPID: matched.ownerPID > 0 ? matched.ownerPID : session.processIdentifier,
-                                        engineHint: gameEngine,
-                                        targetWindowID: matched.windowID
-                                    )
-                                }
-                                return
+                                self.sessionDiagnostics[session.id] = report
+                                self.activeDiagnostic = report
                             }
                         }
+                        try? await self.libraryStore.recordSessionPlayTime(id: game.id, elapsed: elapsed)
+                        await self.reloadLibrary()
                     }
-                    showToast(t("已启动「\(game.title)」，正在自动附加超清视口...", "Launched \(game.title) · Attaching HD Viewport..."))
-                } else {
-                    showToast(t("已启动「\(game.title)」· 点击底部「超清」授予录屏权限即可自动开启超分", "Launched \(game.title) · Click HD below once to grant Screen Recording for auto-upscaling"))
                 }
-            } else {
-                showToast(t("已通过 \(plan.backend.shortBadgeName) 启动「\(game.title)」", "Launched \(game.title) via \(plan.backend.shortBadgeName)"))
+                syncTelemetrySessions()
+            } catch {
+                controlChannel?.closeAndCleanup()
+                session.controlChannel = nil
+                activeSessions.removeAll { $0.id == session.id }
+                throw error
             }
+
+            showToast(t("已通过 \(plan.backend.shortBadgeName) 启动「\(game.displayTitle)」", "Launched \(game.displayTitle) via \(plan.backend.shortBadgeName)"))
         } catch {
             bannerError = error.localizedDescription
         }
@@ -1012,7 +1014,6 @@ public final class AppState {
     }
 
     public func stopSession(_ session: RunningSession) {
-        upscalerAutoAttachTask?.cancel()
         if session.backend == .wkWebView {
             if let wc = webControllers[session.game.id] {
                 wc.window?.close()
@@ -1026,14 +1027,14 @@ public final class AppState {
     }
 
     public func focusSession(_ session: RunningSession) {
+        selectedControlSessionID = session.id
         if session.backend == .wkWebView {
             webControllers[session.game.id]?.showAndFocus()
-        } else if settings.enableHDUpscaling {
-            openHDUpscaler(
-                preferredTitle: session.game.title,
-                preferredPID: session.processIdentifier,
-                engineHint: session.game.engine
-            )
+        } else {
+            let pid = session.controlChannel?.readTelemetry().gamePID ?? session.processIdentifier
+            if let pid, let app = NSRunningApplication(processIdentifier: pid) {
+                app.activate(options: [.activateAllWindows])
+            }
         }
     }
 
@@ -1203,10 +1204,10 @@ public final class AppState {
 
     public func exportSettingsBackup(includeAPIKey: Bool = false) {
         let panel = NSSavePanel()
-        panel.title = t("导出 HakuPlay 配置备份", "Export HakuPlay Settings Backup")
+        panel.title = t("导出 \(PlayfolioBrand.name) 配置备份", "Export \(PlayfolioBrand.name) Settings Backup")
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd"
-        panel.nameFieldStringValue = "HakuPlay-Backup-\(df.string(from: Date())).json"
+        panel.nameFieldStringValue = "\(PlayfolioBrand.name)-Backup-\(df.string(from: Date())).json"
         panel.allowedContentTypes = [.json]
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
@@ -1234,7 +1235,7 @@ public final class AppState {
 
     public func importSettingsBackup() {
         let panel = NSOpenPanel()
-        panel.title = t("从备份文件恢复 HakuPlay 设置", "Import HakuPlay Settings Backup")
+        panel.title = t("从备份文件恢复 \(PlayfolioBrand.name) 设置", "Import \(PlayfolioBrand.name) Settings Backup")
         panel.allowedContentTypes = [.json]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -1260,7 +1261,6 @@ public final class AppState {
                     self.notifyPopoverLayoutChanged()
                     self.setAppLanguage(self.settings.appLanguage)
                     self.applyAppearanceAndHoverStyle()
-                    self.applyHDUpscalingSettings()
                     let msg = importOut.result.summaryText(lang: self.lang)
                     self.flashSettingsNotice(msg)
                     self.showToast(msg)
@@ -1304,6 +1304,56 @@ public final class AppState {
 
     // MARK: - Live Gameplay Boost & Save Snapshots
 
+    public func updateSessionControl(
+        _ session: RunningSession,
+        speed: Double? = nil,
+        volume: Double? = nil,
+        muted: Bool? = nil,
+        upscaleFactor: HDUpscaleFactor? = nil,
+        upscaleStyle: HDUpscaleStyle? = nil,
+        limit: EnhancementLimit? = nil
+    ) {
+        selectedControlSessionID = session.id
+        if let speed {
+            session.speedMultiplier = AppSettings.clampSpeed(speed)
+        }
+        if let volume {
+            session.volume = AppSettings.clampVolume(volume)
+        }
+        if let muted {
+            session.isMuted = muted
+        }
+        if let limit { session.enhancementLimit = limit }
+        if let upscaleFactor, session.allowsEnhancement {
+            session.upscaleFactor = upscaleFactor
+        }
+        if let upscaleStyle {
+            session.upscaleStyle = upscaleStyle
+        }
+
+        if session.backend == .wkWebView, let controller = webControllers[session.game.id] {
+            if speed != nil {
+                controller.applySpeed(session.speedMultiplier)
+            }
+            if volume != nil || muted != nil {
+                controller.applyAudio(volume: session.volume, muted: session.isMuted)
+            }
+            if upscaleFactor != nil || upscaleStyle != nil || limit != nil {
+                session.webPresentation = nil
+                controller.applyHDUpscaling(factor: session.upscaleFactor, style: session.upscaleStyle, limit: session.enhancementLimit)
+            }
+        } else if let channel = session.controlChannel {
+            channel.updateControl(
+                speed: session.speedMultiplier,
+                volume: session.volume,
+                muted: session.isMuted,
+                upscaleMode: session.upscaleStyle.companionModeCode(factor: session.upscaleFactor),
+                upscaleScaleFactor: session.upscaleFactor.floatScale, limitWidth: UInt32(session.enhancementLimit.rawValue)
+            )
+        }
+        onMenuBarPinsChanged?()
+    }
+
     public func applyLiveWebBoost(speed: Double? = nil, volume: Double? = nil, muted: Bool? = nil) {
         if let speed {
             settings.defaultGameSpeed = speed
@@ -1314,15 +1364,6 @@ public final class AppState {
         if let muted {
             settings.defaultStartMuted = muted
         }
-        let targetSpeed = settings.defaultGameSpeed
-        let targetVolume = settings.defaultGameVolume
-        let targetMuted = settings.defaultStartMuted
-
-        for controller in webControllers.values {
-            if speed != nil { controller.applySpeed(targetSpeed) }
-            if volume != nil || muted != nil { controller.applyAudio(volume: targetVolume, muted: targetMuted) }
-        }
-        onPopoverLayoutChanged?()
         onMenuBarPinsChanged?()
     }
 

@@ -380,7 +380,7 @@ public enum RuntimeInstallCatalog {
             throw RuntimeInstallError.downloadFailed("Invalid URL: \(urlString)")
         }
         var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 HakuPlay/0.5", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 Playfolio/0.9", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 20
 
         for attempt in 0..<2 {
@@ -460,7 +460,7 @@ internal final class FastFileDownloader: NSObject, URLSessionDownloadDelegate, @
             .appendingPathComponent("haku-dl-\(UUID().uuidString)-\(fileName)")
 
         var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 HakuPlay/0.3", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 Playfolio/0.9", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 300
 
         return try await withTaskCancellationHandler {

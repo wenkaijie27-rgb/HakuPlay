@@ -6,17 +6,25 @@ import Observation
 @MainActor
 @Observable
 public final class GameTelemetryMonitor {
-    public struct TrackedSession: Equatable, Sendable {
+    public struct TrackedSession: @unchecked Sendable {
         public let id: UUID
         public let title: String
         public let backend: RuntimeBackend
         public let pid: pid_t?
+        public let controlChannel: SessionControlChannel?
 
-        public init(id: UUID, title: String, backend: RuntimeBackend, pid: pid_t?) {
+        public init(
+            id: UUID,
+            title: String,
+            backend: RuntimeBackend,
+            pid: pid_t?,
+            controlChannel: SessionControlChannel? = nil
+        ) {
             self.id = id
             self.title = title
             self.backend = backend
             self.pid = pid
+            self.controlChannel = controlChannel
         }
     }
 
@@ -28,6 +36,7 @@ public final class GameTelemetryMonitor {
 
     public private(set) var telemetryBySession: [UUID: GameSessionTelemetry] = [:]
     public private(set) var primaryTelemetry: GameSessionTelemetry?
+    public private(set) var aggregateTelemetry: AggregateGameTelemetry?
     @ObservationIgnored public var onTelemetryUpdated: (() -> Void)?
 
     private var trackedSessions: [TrackedSession] = []
@@ -55,6 +64,7 @@ public final class GameTelemetryMonitor {
             pollingTask?.cancel()
             pollingTask = nil
             primaryTelemetry = nil
+            aggregateTelemetry = nil
             onTelemetryUpdated?()
             return
         }
@@ -102,69 +112,109 @@ public final class GameTelemetryMonitor {
         }
     }
 
-    public func reportUpscalerFPS(ownerPID: pid_t, windowTitle: String, fps: Double) {
-        guard !trackedSessions.isEmpty, fps.isFinite, fps >= 0 else { return }
-        let matched: TrackedSession? = {
-            if ownerPID > 0, let direct = trackedSessions.first(where: { $0.pid == ownerPID }) {
-                return direct
-            }
-            if ownerPID > 0 {
-                for candidate in trackedSessions where candidate.pid != nil {
-                    if let root = candidate.pid {
-                        let tree = Self.collectDescendantPIDs(rootPID: root)
-                        if tree.contains(ownerPID) {
-                            return candidate
-                        }
-                    }
-                }
-            }
-            if !windowTitle.isEmpty,
-               let titleMatch = trackedSessions.first(where: {
-                   windowTitle.localizedCaseInsensitiveContains($0.title) || $0.title.localizedCaseInsensitiveContains(windowTitle)
-               }) {
-                return titleMatch
-            }
-            return trackedSessions.first
-        }()
-
-        guard let target = matched else { return }
-        reportLiveFPS(sessionID: target.id, fps: fps, source: .screenCaptureStream)
+    private struct RawSessionSample: Sendable {
+        let session: TrackedSession
+        let shmSnap: CompanionTelemetrySnapshot?
+        let procStats: (memoryBytes: UInt64, cpuPercent: Double, processCount: Int, nextCPUNs: [pid_t: UInt64])
     }
 
     private func startPollingLoop() {
         pollingTask?.cancel()
         pollingTask = Task { [weak self] in
             while let self, !Task.isCancelled {
-                self.performSingleSampleTick()
+                await self.performAsyncSampleTick()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
     }
 
+    public func performAsyncSampleTick() async {
+        guard !trackedSessions.isEmpty else { return }
+        let sessionsSnapshot = trackedSessions
+        let prevCPUSnapshot = previousCPUNsBySession
+        let prevDateSnapshot = previousSampleDateBySession
+        let now = Date()
+
+        let batch = await Task.detached(priority: .utility) {
+            Self.collectRawSampleBatch(
+                sessions: sessionsSnapshot,
+                previousCPUNsBySession: prevCPUSnapshot,
+                previousSampleDateBySession: prevDateSnapshot,
+                now: now
+            )
+        }.value
+
+        guard !Task.isCancelled, !trackedSessions.isEmpty else { return }
+        applyRawSampleBatch(batch.samples, gpu: batch.gpu, now: now)
+    }
+
     public func performSingleSampleTick() {
         guard !trackedSessions.isEmpty else { return }
-
         let now = Date()
-        let gpu = Self.sampleSystemGPU()
-        var nextMap: [UUID: GameSessionTelemetry] = [:]
+        let batch = Self.collectRawSampleBatch(
+            sessions: trackedSessions,
+            previousCPUNsBySession: previousCPUNsBySession,
+            previousSampleDateBySession: previousSampleDateBySession,
+            now: now
+        )
+        applyRawSampleBatch(batch.samples, gpu: batch.gpu, now: now)
+    }
 
-        for session in trackedSessions {
+    nonisolated private static func collectRawSampleBatch(
+        sessions: [TrackedSession],
+        previousCPUNsBySession: [UUID: [pid_t: UInt64]],
+        previousSampleDateBySession: [UUID: Date],
+        now: Date
+    ) -> (samples: [RawSessionSample], gpu: (utilizationPercent: Double?, memoryBytes: UInt64?)) {
+        let gpu = sampleSystemGPU()
+        var samples: [RawSessionSample] = []
+        samples.reserveCapacity(sessions.count)
+
+        for session in sessions {
             let prevCPU = previousCPUNsBySession[session.id] ?? [:]
             let prevDate = previousSampleDateBySession[session.id]
             let elapsed = prevDate.map { max(0.2, now.timeIntervalSince($0)) } ?? 1.0
 
-            let procStats = Self.sampleProcessTree(
+            let shmSnap = session.controlChannel?.readTelemetry()
+            var seedPIDs = findPIDsMatchingSessionEnv(sessionID: session.id)
+            if let companionPID = shmSnap?.gamePID, companionPID > 0 {
+                seedPIDs.insert(companionPID)
+            }
+
+            let procStats = sampleProcessTree(
                 rootPID: session.pid,
+                extraSeedPIDs: seedPIDs,
                 includeWebContentChildren: session.backend == .wkWebView,
                 previousCPUNs: prevCPU,
                 elapsedSeconds: elapsed
             )
+            samples.append(RawSessionSample(session: session, shmSnap: shmSnap, procStats: procStats))
+        }
+        return (samples, gpu)
+    }
+
+    private func applyRawSampleBatch(
+        _ samples: [RawSessionSample],
+        gpu: (utilizationPercent: Double?, memoryBytes: UInt64?),
+        now: Date
+    ) {
+        let activeIDs = Set(trackedSessions.map(\.id))
+        var nextMap: [UUID: GameSessionTelemetry] = [:]
+
+        for item in samples where activeIDs.contains(item.session.id) {
+            let session = item.session
+            let shmSnap = item.shmSnap
+            let procStats = item.procStats
+
             previousCPUNsBySession[session.id] = procStats.nextCPUNs
             previousSampleDateBySession[session.id] = now
 
             let activeFPSReading: LiveFPSReading? = {
+                if let shmSnap, shmSnap.hookAttached, shmSnap.isFrameFresh, shmSnap.measuredFPS > 0 {
+                    return LiveFPSReading(fps: shmSnap.measuredFPS, source: .companionRenderHook, updatedAt: now)
+                }
                 guard let reading = liveFPSBySession[session.id] else { return nil }
-                if now.timeIntervalSince(reading.updatedAt) <= 3.5 {
+                if now.timeIntervalSince(reading.updatedAt) <= 2.0 {
                     return reading
                 }
                 return nil
@@ -192,7 +242,7 @@ public final class GameTelemetryMonitor {
                 sessionID: session.id,
                 gameTitle: session.title,
                 backend: session.backend,
-                rootPID: session.pid,
+                rootPID: session.pid ?? shmSnap?.gamePID,
                 processCount: procStats.processCount,
                 fps: fpsVal,
                 fpsSource: fpsSource,
@@ -204,6 +254,16 @@ public final class GameTelemetryMonitor {
                 cpuHistory: nextCPUHistory,
                 gpuHistory: nextGPUHistory,
                 memoryHistoryMB: nextMemHistory,
+                hookAttached: shmSnap?.hookAttached ?? (session.backend == .wkWebView),
+                audioHookActive: shmSnap?.audioHookActive ?? (session.backend == .wkWebView),
+                renderWidth: shmSnap?.renderWidth ?? 0,
+                renderHeight: shmSnap?.renderHeight ?? 0,
+                nativeUpscaleBackend: shmSnap?.upscaleActiveBackend ?? .off,
+                upscaleOutWidth: shmSnap?.upscaleOutWidth ?? 0,
+                upscaleOutHeight: shmSnap?.upscaleOutHeight ?? 0,
+                windowResizedActive: shmSnap?.windowResizedActive ?? false,
+                presentation: shmSnap?.presentation,
+                upscalePassesApplied: shmSnap?.upscalePassesApplied ?? 0,
                 sampledAt: now
             )
         }
@@ -214,7 +274,50 @@ public final class GameTelemetryMonitor {
         } else {
             primaryTelemetry = nil
         }
+        aggregateTelemetry = Self.buildAggregate(
+            from: Array(nextMap.values),
+            previous: aggregateTelemetry,
+            gpu: gpu,
+            now: now
+        )
         onTelemetryUpdated?()
+    }
+
+    nonisolated public static func buildAggregate(
+        from sessions: [GameSessionTelemetry],
+        previous: AggregateGameTelemetry?,
+        gpu: (utilizationPercent: Double?, memoryBytes: UInt64?),
+        now: Date = Date()
+    ) -> AggregateGameTelemetry? {
+        guard !sessions.isEmpty else { return nil }
+        var totalMem: UInt64 = 0
+        var totalCPU: Double = 0
+        var totalProcs = 0
+        for s in sessions {
+            totalMem &+= s.memoryBytes
+            totalCPU += s.cpuPercent
+            totalProcs += s.processCount
+        }
+        let totalMemMB = Double(totalMem) / (1024.0 * 1024.0)
+        let memHist = GameSessionTelemetry.appendSample(totalMemMB, to: previous?.totalMemoryHistoryMB ?? [])
+        let cpuHist = GameSessionTelemetry.appendSample(totalCPU, to: previous?.totalCPUHistory ?? [])
+        let gpuHist: [Double] = if let gpuUtil = gpu.utilizationPercent {
+            GameSessionTelemetry.appendSample(gpuUtil, to: previous?.gpuHistory ?? [])
+        } else {
+            previous?.gpuHistory ?? []
+        }
+        return AggregateGameTelemetry(
+            activeGameCount: sessions.count,
+            totalProcessCount: totalProcs,
+            totalMemoryBytes: totalMem,
+            totalCPUPercent: totalCPU,
+            gpuUtilizationPercent: gpu.utilizationPercent,
+            gpuMemoryBytes: gpu.memoryBytes,
+            totalMemoryHistoryMB: memHist,
+            totalCPUHistory: cpuHist,
+            gpuHistory: gpuHist,
+            sampledAt: now
+        )
     }
 
     // MARK: - Native Darwin <libproc.h> Process Tree Sampler
@@ -259,8 +362,50 @@ public final class GameTelemetryMonitor {
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    nonisolated public static func findPIDsMatchingSessionEnv(sessionID: UUID) -> Set<pid_t> {
+        let needleBytes = Array("HAKU_SESSION_ID=\(sessionID.uuidString)".utf8)
+        guard !needleBytes.isEmpty else { return [] }
+
+        let estimatedBytes = proc_listallpids(nil, 0)
+        guard estimatedBytes > 0 else { return [] }
+        let capacity = max(256, Int(estimatedBytes) / MemoryLayout<pid_t>.stride + 64)
+        var allPIDs = [pid_t](repeating: 0, count: capacity)
+        let bytesReturned = proc_listallpids(&allPIDs, Int32(allPIDs.count * MemoryLayout<pid_t>.stride))
+        guard bytesReturned > 0 else { return [] }
+        let count = min(allPIDs.count, Int(bytesReturned) / MemoryLayout<pid_t>.stride)
+
+        let currentUID = getuid()
+        var matched: Set<pid_t> = []
+        var argBuf = [UInt8](repeating: 0, count: 16384)
+
+        for idx in 0..<count {
+            let pid = allPIDs[idx]
+            guard pid > 1 else { continue }
+
+            var bsdInfo = proc_bsdinfo()
+            let infoSize = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, Int32(MemoryLayout<proc_bsdinfo>.stride))
+            guard infoSize == Int32(MemoryLayout<proc_bsdinfo>.stride), bsdInfo.pbi_uid == currentUID else {
+                continue
+            }
+
+            var size = argBuf.count
+            var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+            let rc = argBuf.withUnsafeMutableBytes { rawBuf in
+                sysctl(&mib, 3, rawBuf.baseAddress, &size, nil, 0)
+            }
+            guard rc == 0, size > 4 else { continue }
+
+            let slice = argBuf[4..<min(size, argBuf.count)]
+            if slice.containsSubsequence(needleBytes) {
+                matched.insert(pid)
+            }
+        }
+        return matched
+    }
+
     nonisolated public static func sampleProcessTree(
         rootPID: pid_t?,
+        extraSeedPIDs: Set<pid_t> = [],
         includeWebContentChildren: Bool,
         previousCPUNs: [pid_t: UInt64],
         elapsedSeconds: Double
@@ -268,8 +413,13 @@ public final class GameTelemetryMonitor {
         var targetPIDs: Set<pid_t> = []
 
         if let rootPID, rootPID > 0 {
-            targetPIDs = collectDescendantPIDs(rootPID: rootPID)
-        } else if includeWebContentChildren {
+            targetPIDs.formUnion(collectDescendantPIDs(rootPID: rootPID))
+        }
+        for seed in extraSeedPIDs where seed > 0 {
+            targetPIDs.formUnion(collectDescendantPIDs(rootPID: seed))
+        }
+
+        if includeWebContentChildren && targetPIDs.isEmpty {
             let selfPID = getpid()
             let family = collectDescendantPIDs(rootPID: selfPID)
             let webContentPIDs = family.filter { pid in
@@ -357,5 +507,27 @@ public final class GameTelemetryMonitor {
         }
 
         return (maxUtilization, maxMemoryBytes)
+    }
+}
+
+private extension ArraySlice where Element == UInt8 {
+    func containsSubsequence(_ pattern: [UInt8]) -> Bool {
+        guard !pattern.isEmpty, count >= pattern.count else { return false }
+        let lastStart = endIndex - pattern.count
+        var idx = startIndex
+        while idx <= lastStart {
+            if self[idx] == pattern[0] {
+                var matched = true
+                for offset in 1..<pattern.count {
+                    if self[idx + offset] != pattern[offset] {
+                        matched = false
+                        break
+                    }
+                }
+                if matched { return true }
+            }
+            idx += 1
+        }
+        return false
     }
 }

@@ -80,7 +80,63 @@ public struct RuntimeLauncher: Sendable {
         saveDirectoryURL: URL,
         configDirectoryURL: URL,
         hardware: HardwareProfile = .current(),
-        saveManager: SaveManager = SaveManager()
+        saveManager: SaveManager = SaveManager(),
+        sessionID: UUID? = nil,
+        controlSHMPath: String? = nil,
+        companionDylibURL: URL? = nil,
+        winePrefixOverrideURL: URL? = nil
+    ) throws -> LaunchPlan {
+        let rawPlan = try buildRawLaunchPlan(
+            for: game,
+            runtimeURL: runtimeURL,
+            saveDirectoryURL: saveDirectoryURL,
+            configDirectoryURL: configDirectoryURL,
+            hardware: hardware,
+            saveManager: saveManager,
+            winePrefixOverrideURL: winePrefixOverrideURL
+        )
+        guard !rawPlan.usesEmbeddedWebRuntime else {
+            return rawPlan
+        }
+        var env = rawPlan.environment
+        if let sessionID {
+            env["HAKU_SESSION_ID"] = sessionID.uuidString
+        }
+        var notes = rawPlan.notes
+        if SessionControlChannel.supportsCompanionInjection(backend: rawPlan.backend),
+           let controlSHMPath, !controlSHMPath.isEmpty,
+           let companionDylibURL, FileManager.default.fileExists(atPath: companionDylibURL.path) {
+            env["HAKU_SESSION_SHM"] = controlSHMPath
+            let dylibPath = companionDylibURL.path
+            if let existing = env["DYLD_INSERT_LIBRARIES"], !existing.isEmpty {
+                env["DYLD_INSERT_LIBRARIES"] = existing.split(separator: ":").contains(Substring(dylibPath))
+                    ? existing
+                    : "\(dylibPath):\(existing)"
+            } else {
+                env["DYLD_INSERT_LIBRARIES"] = dylibPath
+            }
+            notes.append("HakuCompanion attached (per-game speed, CoreAudio volume/mute & native FPS hook).")
+        }
+        return LaunchPlan(
+            backend: rawPlan.backend,
+            executableURL: rawPlan.executableURL,
+            arguments: rawPlan.arguments,
+            workingDirectoryURL: rawPlan.workingDirectoryURL,
+            environment: env,
+            usesEmbeddedWebRuntime: rawPlan.usesEmbeddedWebRuntime,
+            generatedConfigURL: rawPlan.generatedConfigURL,
+            notes: notes
+        )
+    }
+
+    private func buildRawLaunchPlan(
+        for game: GameEntry,
+        runtimeURL: URL?,
+        saveDirectoryURL: URL,
+        configDirectoryURL: URL,
+        hardware: HardwareProfile,
+        saveManager: SaveManager,
+        winePrefixOverrideURL: URL?
     ) throws -> LaunchPlan {
         let fm = FileManager.default
         let rootURL = game.rootURL
@@ -131,9 +187,9 @@ public struct RuntimeLauncher: Sendable {
                 throw LaunchError.missingWindowsExecutable(game.title)
             }
 
-            let wineMgr = MicroWineManager(saveManager: saveManager, hardware: hardware)
-            let prefixURL = wineMgr.prefixURL(for: game)
-            let built = wineMgr.buildLaunchEnvironmentAndArgs(
+            let wineExecPrefixMgr = MicroWineManager(saveManager: saveManager, hardware: hardware)
+            let prefixURL = winePrefixOverrideURL ?? wineExecPrefixMgr.prefixURL(for: game)
+            let built = wineExecPrefixMgr.buildLaunchEnvironmentAndArgs(
                 for: game,
                 wineExecutable: runtimeURL,
                 targetExeURL: targetExeURL,
@@ -366,7 +422,7 @@ private final class PipeLogBuffer: @unchecked Sendable {
 @MainActor
 @Observable
 public final class RunningSession: Identifiable {
-    public let id = UUID()
+    public let id: UUID
     public let game: GameEntry
     public let backend: RuntimeBackend
     public let startedAt: Date
@@ -375,15 +431,42 @@ public final class RunningSession: Identifiable {
     public private(set) var exitCode: Int32?
     public private(set) var logs: String = ""
 
+    public var controlChannel: SessionControlChannel?
+    public var activeWinePrefixPath: String?
+    public var speedMultiplier: Double = 1.0
+    public var volume: Double = 1.0
+    public var isMuted: Bool = false
+    public private(set) var lastEnabledFactor: HDUpscaleFactor = .adaptive
+    public var webPresentation: PresentationInfo?
+    public var enhancementLimit: EnhancementLimit = .window {
+        didSet { if oldValue != enhancementLimit { upscaleChangedAt = Date() } }
+    }
+    public private(set) var upscaleChangedAt = Date.distantPast
+    public var upscaleFactor: HDUpscaleFactor = .off1x {
+        didSet {
+            if upscaleFactor.isEnabled { lastEnabledFactor = upscaleFactor }
+            if oldValue != upscaleFactor { upscaleChangedAt = Date() }
+        }
+    }
+    public var upscaleStyle: HDUpscaleStyle = .artworkAndText {
+        didSet { if oldValue != upscaleStyle { upscaleChangedAt = Date() } }
+    }
+    public var toggledFactor: HDUpscaleFactor { isUpscalingActive ? .off1x : lastEnabledFactor }
+    public var isUpscalingActive: Bool { upscaleFactor.isEnabled }
+    public var supportsLiveSpeed: Bool = false
+    public var supportsLiveAudio: Bool = false
+
     public var processIdentifier: pid_t? { process?.processIdentifier }
 
     private var process: Process?
     private var outputPipe: Pipe?
     private var onExit: (@MainActor (TimeInterval) -> Void)?
+    public var onProcessStarted: (@MainActor (pid_t) -> Void)?
     public var onLogsAppended: (@MainActor (String) -> Void)?
     private let pipeBuffer = PipeLogBuffer()
 
-    public init(game: GameEntry, backend: RuntimeBackend, startedAt: Date = Date()) {
+    public init(id: UUID = UUID(), game: GameEntry, backend: RuntimeBackend, startedAt: Date = Date()) {
+        self.id = id
         self.game = game
         self.backend = backend
         self.startedAt = startedAt
@@ -435,6 +518,8 @@ public final class RunningSession: Identifiable {
                 }
                 self.isRunning = false
                 self.exitCode = status
+                self.controlChannel?.closeAndCleanup()
+                self.controlChannel = nil
                 if self.wasTerminatedByUser {
                     self.appendLog("\n[Stopped by user (status \(status))]\n")
                 } else {
@@ -446,17 +531,25 @@ public final class RunningSession: Identifiable {
         }
 
         try proc.run()
+        onProcessStarted?(proc.processIdentifier)
     }
 
     public func markEmbeddedClosed() {
         guard isRunning else { return }
         isRunning = false
         exitCode = 0
+        controlChannel?.closeAndCleanup()
+        controlChannel = nil
         onExit?(Date().timeIntervalSince(startedAt))
     }
 
     public func terminate() {
         wasTerminatedByUser = true
+        if let childPID = controlChannel?.readTelemetry().gamePID,
+           childPID > 0,
+           childPID != process?.processIdentifier {
+            Darwin.kill(childPID, SIGTERM)
+        }
         process?.terminate()
     }
 

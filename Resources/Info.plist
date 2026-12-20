@@ -5,21 +5,23 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>HakuPlay</string>
+    <string>Playfolio</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.hakuplay.HakuPlay</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleDisplayName</key>
+    <string>Playfolio</string>
     <key>CFBundleName</key>
-    <string>HakuPlay</string>
+    <string>Playfolio</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.8.0</string>
+    <string>0.9.1</string>
     <key>CFBundleVersion</key>
-    <string>10</string>
+    <string>16</string>
     <key>HakuPlayGitHubRepo</key>
     <string>wenkaijie27-rgb/HakuPlay</string>
     <key>LSMinimumSystemVersion</key>
@@ -29,6 +31,6 @@
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>HakuPlay uses Screen Recording locally with Apple Vision OCR to read and translate in-game dialogue text.</string>
+    <string>Playfolio uses Screen Recording locally with Apple Vision OCR to read and translate in-game dialogue text.</string>
 </dict>
 </plist>

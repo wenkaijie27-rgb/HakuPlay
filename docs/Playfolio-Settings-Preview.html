@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playfolio · 画面与兼容性设计预览</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f4f7;--card:#fff;--ink:#212430;--dim:#596171;--line:#d9dde6;--accent:#5843bd;--tint:#f0edff;--warn:#904000}
+@media(prefers-color-scheme:dark){:root{--bg:#17171c;--card:#25262d;--ink:#faf9ff;--dim:#bcc1d2;--line:#434551;--accent:#c1b4ff;--tint:#39324f;--warn:#ffbf85}}
+*{box-sizing:border-box}body{margin:auto;max-width:1040px;padding:32px 24px 50px;font:15px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);background:var(--bg)}
+header,.row,.tools,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-weight:700;font-size:19px}small,p,footer{font-size:13px;color:var(--dim);font-weight:400;margin:5px 0}h1{font-size:29px;letter-spacing:-.6px;margin:24px 0 0}h2{font-size:19px;margin:0}h3{font-size:14px;margin:20px 0 8px}
+button,select{background:var(--card);color:var(--ink);border:1px solid var(--line);font:inherit;border-radius:10px;padding:7px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--accent)}button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);font-weight:600}button[aria-pressed=true]:before{content:"✓  "}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}button:disabled{cursor:default;opacity:.55}
+nav{margin:24px 0 14px}.tools{justify-content:flex-start;gap:7px}main{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}article,.summary{border-radius:20px;border:1px solid var(--line);background:var(--card);padding:22px}
+section{margin:16px 0 0;padding:16px 0 0;border-top:1px solid var(--line)}input{width:100%;accent-color:var(--accent);margin:14px 0 0}output,b{font-weight:600}output,.num{font-variant-numeric:tabular-nums}
+.panel{background:var(--bg);padding:15px;border-radius:14px;margin-top:16px}.num{font-size:16px}.panel .row{margin:4px 0}.summary{margin:16px 0;border-radius:15px}.summary b,header span{color:var(--accent)}.warn{color:var(--warn)}[hidden]{display:none!important}footer{margin:16px 4px}
+@media(max-width:800px){main{grid-template-columns:1fr}body{padding:20px 14px}article{padding:17px}h1{font-size:24px}}
+</style>
+<header><span>◈　Playfolio</span><small>交互草案　/　离线演示 · 不会更改游戏</small></header>
+<h1>画面与兼容性</h1>
+<p>试着拖动窗口宽度，切换渲染条件，再为两款同名 Game.exe 配置不同的鼠标行为。</p>
+<nav><div class="tools" id="games" role="group" aria-label="示例游戏"><button>竞技场之神</button><button>示例游戏 B</button></div><button id="reset">重置演示</button></nav>
+<main>
+<article>
+<div class="row"><h2>画面增强</h2><select id="route" aria-label="模拟渲染条件"><option>MetalFX 可用</option><option>FSR 1 兼容路径</option><option>只拿到最终画面</option><option>WebGL 2</option></select></div>
+<p>模拟条件，可切换查看差异。全局默认关闭。</p>
+<h3>仅此游戏</h3>
+<div class="tools" id="modes" role="group" aria-label="画面模式"><button>继承</button><button>原画</button><button>自动增强</button><button>像素画</button></div>
+<p id="explain"></p>
+<section>
+<div class="row"><label for="size">窗口内容宽度</label><output for="size" id="width"></output></div>
+<input id="size" type="range" min="320" max="1920" step="8" value="960">
+<div class="row"><small>320 pt</small><select id="dpi" aria-label="显示密度"><option value="2">Retina · 2 像素/点</option><option value="1">标准 · 1 像素/点</option></select><small>1920 pt</small></div>
+<div class="panel" aria-live="polite">
+<b id="status"></b>
+<div class="row"><span id="kind">游戏原图</span><output id="src">640 × 480</output></div>
+<div class="row">增强处理<output id="work"></output></div>
+<div class="row">实际显示区域<output id="display"></output></div>
+<p id="reason"></p></div>
+</section>
+</article>
+<article>
+<div class="row"><h2>鼠标与输入</h2><small>Micro-Wine · Game.exe</small></div>
+<p>示例环境中两款游戏都使用 DirectInput，默认禁止指针回中。</p>
+<h3>指针自动回到中心</h3>
+<div class="tools" id="warp" role="group" aria-label="指针自动回中"><button>继承</button><button>禁止</button><button>强制</button></div>
+<p>点击式游戏如遇光标跳动，可尝试禁止。强制回中可能影响菜单点击。</p>
+<section>
+<div class="row"><b>Wine 容器</b><select id="prefix" aria-label="Wine 容器"><option>共享容器</option><option>独立容器</option></select></div>
+<div class="panel" aria-live="polite">
+<b id="state"></b><p id="detail"></p>
+<div class="row">期望值<output id="wanted"></output></div>
+<div class="row">模拟生效值<output id="applied"></output></div></div>
+<p>实际产品需先检查容器内存档、备份和路径，再确认是否迁移。这里仅演示选择逻辑。</p>
+</section>
+</article>
+</main>
+<div class="summary" aria-live="polite"><b>两款游戏的配置</b><div id="both"></div></div>
+<footer>设计预览 · 数值按 4∶3 等比例计算。MetalFX 示例假设可直接处理目标尺寸，FSR 示例每边最多增强到两倍。这里只演示尺寸和选项关系，不渲染游戏，也不估算性能。</footer>
+<script>
+const $=id=>document.getElementById(id),set=(id,v)=>$(id).textContent=v
+const names=['竞技场之神','示例游戏 B'], modes=['继承（原画）','原画','自动增强','像素画'],warp=['继承（禁止）','禁止','强制']
+let games,i
+function reset(){
+ games=[0,1].map(n=>({mode:0,route:n,size:960,dpi:'2',warp:0,prefix:0}))
+ i=0
+ render()
+}
+function group(id,action){
+ Array.from($(id).children).forEach((b,n)=>b.onclick=()=>{action(n);render()})
+}
+function mark(id,k){Array.from($(id).children).forEach((b,n)=>b.setAttribute('aria-pressed',String(n===k)))}
+group('games',n=>i=n)
+group('modes',n=>games[i].mode=n)
+group('warp',n=>games[i].warp=n)
+for(const id of ['size','dpi','route','prefix']) $(id).oninput=e=>{
+ games[i][id]=['route','prefix'].includes(id)?e.target.selectedIndex:e.target.value
+ render()
+}
+$('reset').onclick=reset
+const dims=w=>w+' × '+w*.75
+function render(){
+ const g=games[i], w=g.size*g.dpi
+ mark('games',i);mark('modes',g.mode);mark('warp',g.warp)
+ $('route').selectedIndex=g.route;$('prefix').selectedIndex=g.prefix
+ $('size').value=g.size;$('dpi').value=g.dpi
+ set('width',g.size+' pt');set('display',dims(w))
+ set('explain',['跟随全局。以后全局调整时会一起变化。','始终关闭增强，仍可等比例缩放。','根据窗口大小和当前可用技术自动处理。','保留点阵轮廓，不使用插画增强。'][g.mode])
+ const finalOnly=g.route===2
+ let status='原画',reason='只做等比例显示，游戏分辨率保持不变。',work='跳过'
+ if(g.mode>=2){
+  if(finalOnly){status='未生效 · 缺少原图';reason='只能取得与窗口同尺寸的最终帧。保留偏好，等待可用的原图。'}
+  else if(w<=640){status='待机 · 无需放大';reason='窗口不大于原图。放大窗口后将自动恢复。'}
+  else if(g.mode===3){status='像素画';work='直接采样';reason='直接按显示网格采样，非整数缩放时可能出现像素宽窄不一。'}
+  else if(g.route===0){status='MetalFX · 随窗口';work=dims(w);reason='按实际内容像素处理。此处假设设备和帧预算允许。'}
+  else if(g.route===1){status='FSR 1 兼容 · 边缘增强';work=dims(Math.min(1280,w));reason=w>1280?'增强到 1280 × 960，其余由普通缩放完成。':'只增强到窗口需要的尺寸。'}
+  else{status='WebGL 2 · 网页缩放';work=dims(w);reason='走网页画布路径，独立于 MetalFX 与 FSR。'}
+ }
+ set('status',status);set('reason',reason);set('work',work)
+ $('status').className=finalOnly&&g.mode>=2?'warn':''
+ set('kind',finalOnly?'最终帧':'游戏原图')
+ set('src',finalOnly?dims(w):dims(640))
+ const blocked=g.warp===2&&!g.prefix
+ $('state').className=blocked?'warn':''
+ set('state',blocked?'暂不应用 · 同名程序冲突':g.prefix?'独立容器 · 下次启动':'共享容器 · 沿用现值')
+ set('detail',blocked?'两款游戏都叫 Game.exe。写入共享设置会影响另一款，请先选择独立容器。':g.prefix?'只在这款游戏的专属容器里应用。':'与容器现有值一致，无需写注册表。')
+ set('wanted',warp[g.warp]);set('applied',blocked?'仍为禁止':g.warp===2?'强制':'禁止')
+ $('both').replaceChildren(...games.map((x,k)=>{
+ const p=document.createElement('p')
+ p.textContent=names[k]+'　·　'+modes[x.mode]+'　·　'+(x.prefix?'独立':'共享')+'容器　·　回中 '+warp[x.warp]+(x.warp===2&&!x.prefix?'（待解决）':'')
+ return p
+ }))
+}
+reset()
+</script></html>

@@ -68,7 +68,7 @@ public final class LocalSigningManager {
         isSigning = true
         statusMessage = L10n.t(
             "正在本机钥匙串生成持久化签名并写入应用…",
-            "Generating persistent keychain certificate and signing HakuPlay…",
+            "Generating persistent keychain certificate and signing \(PlayfolioBrand.name)…",
             language
         )
 
@@ -92,7 +92,7 @@ public final class LocalSigningManager {
                 self.status = .readOnlyBundle
                 self.statusMessage = L10n.t(
                     "请先将应用拖入「应用程序 (/Applications)」文件夹后再启用持久化签名。",
-                    "Move HakuPlay into /Applications before enabling persistent local signing.",
+                    "Move \(PlayfolioBrand.name) into /Applications before enabling persistent local signing.",
                     language
                 )
                 onFinished?(false)

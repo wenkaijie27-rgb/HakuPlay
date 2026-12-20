@@ -6,12 +6,14 @@ public enum NodeShimScript {
         initialSpeed: Double = 1.0,
         initialVolume: Double = 1.0,
         initialMuted: Bool = false,
+        initialUpscaleFactor: Int = 1,
         initialUpscaleFilter: String = "off"
     ) -> String {
         let escapedInit = initialTranslationEnabled ? "true" : "false"
         let clampedSpeed = min(5.0, max(0.5, initialSpeed))
         let clampedVol = min(1.0, max(0.0, initialVolume))
         let escapedMuted = initialMuted ? "true" : "false"
+        let clampedFactor = max(0, min(6, initialUpscaleFactor))
         let escapedFilter = initialUpscaleFilter.replacingOccurrences(of: "\"", with: "")
         return """
         (function() {
@@ -155,16 +157,67 @@ public enum NodeShimScript {
           }
 
           // Fractional Speed Controller (0.5x - 5.0x safe cap) + rolling 1s FPS telemetry
+          // Covers rAF, performance.now(), Date.now(), setTimeout(), and setInterval() monotonically.
           let speedMult = \(clampedSpeed);
+          const origPerfNow = (typeof performance !== "undefined" && performance.now)
+            ? performance.now.bind(performance)
+            : () => 0;
+          const origDateNow = Date.now.bind(Date);
+          const origSetTimeout = window.setTimeout.bind(window);
+          const origSetInterval = window.setInterval.bind(window);
+          const origRAF = window.requestAnimationFrame.bind(window);
+          const origCAF = (typeof window.cancelAnimationFrame === "function")
+            ? window.cancelAnimationFrame.bind(window)
+            : () => {};
+
+          let perfRealBase = origPerfNow();
+          let perfVirtBase = perfRealBase;
+          let dateRealBase = origDateNow();
+          let dateVirtBase = dateRealBase;
+
+          const getVirtualPerfNow = () => {
+            const nowR = origPerfNow();
+            return perfVirtBase + Math.max(0, nowR - perfRealBase) * speedMult;
+          };
+          const getVirtualDateNow = () => {
+            const nowR = origDateNow();
+            return Math.floor(dateVirtBase + Math.max(0, nowR - dateRealBase) * speedMult);
+          };
+          const rebaseVirtualClocks = (nextSpeed) => {
+            const nowPR = origPerfNow();
+            const nowDR = origDateNow();
+            perfVirtBase = perfVirtBase + Math.max(0, nowPR - perfRealBase) * speedMult;
+            perfRealBase = nowPR;
+            dateVirtBase = dateVirtBase + Math.max(0, nowDR - dateRealBase) * speedMult;
+            dateRealBase = nowDR;
+            speedMult = nextSpeed;
+          };
+
+          if (typeof performance !== "undefined" && typeof performance.now === "function") {
+            performance.now = getVirtualPerfNow;
+          }
+          Date.now = getVirtualDateNow;
+
+          window.setTimeout = function(fn, delay, ...rest) {
+            const d = Number(delay) || 0;
+            const scaledDelay = (speedMult !== 1.0 && d >= 4) ? Math.max(1, d / speedMult) : delay;
+            return origSetTimeout(fn, scaledDelay, ...rest);
+          };
+          window.setInterval = function(fn, delay, ...rest) {
+            const d = Number(delay) || 0;
+            const scaledDelay = (speedMult !== 1.0 && d >= 4) ? Math.max(4, d / speedMult) : delay;
+            return origSetInterval(fn, scaledDelay, ...rest);
+          };
+
           let rafAccum = 0;
           let lastStepTs = -1;
           let stepsForTs = 1;
           let suppressNestedRAF = false;
-          let fpsWindowStart = performance.now();
+          let fpsWindowStart = origPerfNow();
           let fpsFrameCount = 0;
           const recordFrameTelemetry = () => {
             fpsFrameCount += 1;
-            const now = performance.now();
+            const now = origPerfNow();
             const elapsed = now - fpsWindowStart;
             if (elapsed >= 1000) {
               const measured = (fpsFrameCount * 1000) / elapsed;
@@ -175,14 +228,14 @@ public enum NodeShimScript {
               } catch (_) {}
             }
           };
-          const origRAF = window.requestAnimationFrame.bind(window);
 
           window.requestAnimationFrame = function(cb) {
             if (suppressNestedRAF) return 0;
             return origRAF(function hakuTick(ts) {
               recordFrameTelemetry();
+              const virtTs = getVirtualPerfNow();
               if (speedMult === 1.0) {
-                cb(ts);
+                cb(virtTs);
                 return;
               }
               if (speedMult < 1.0) {
@@ -195,7 +248,7 @@ public enum NodeShimScript {
                   return;
                 }
                 if (rafAccum >= 1.0) rafAccum -= 1.0;
-                cb(ts * speedMult);
+                cb(virtTs);
                 return;
               }
 
@@ -206,12 +259,12 @@ public enum NodeShimScript {
                 stepsForTs = Math.max(1, Math.min(5, Math.floor(rafAccum)));
                 rafAccum = Math.max(0, rafAccum - stepsForTs);
               }
-              cb(ts * speedMult);
+              cb(virtTs);
               if (stepsForTs > 1) {
                 suppressNestedRAF = true;
                 try {
                   for (let i = 1; i < stepsForTs; i++) {
-                    cb((ts + i * 3) * speedMult);
+                    cb(virtTs + i * 3);
                   }
                 } finally {
                   suppressNestedRAF = false;
@@ -330,69 +383,249 @@ public enum NodeShimScript {
             }
           };
 
-          // Display Upscale Filter (Anime/Text CAS Sharpening & Pixel Nearest-Neighbor)
+          // Native WebGL2 In-Canvas Upscaler (AMD FSR 1.0 EASU+RCAS & Sharp-Bilinear, Default OFF 1x)
+          let upscaleFactor = \(clampedFactor);
           let upscaleMode = "\(escapedFilter)";
-          const ensureSVGFilters = () => {
-            if (!document.body || document.getElementById("__haku_svg_filters__")) return;
-            const ns = "http://www.w3.org/2000/svg";
-            const svg = document.createElementNS(ns, "svg");
-            svg.setAttribute("id", "__haku_svg_filters__");
-            svg.setAttribute("width", "0");
-            svg.setAttribute("height", "0");
-            svg.style.position = "absolute";
-            svg.style.pointerEvents = "none";
-            svg.innerHTML = '<defs><filter id="haku-cas-filter"><feConvolveMatrix order="3" kernelMatrix="0 -0.45 0 -0.45 2.8 -0.45 0 -0.45 0" preserveAlpha="true"/></filter></defs>';
-            document.body.appendChild(svg);
+          let upscaleOverlay = null;
+          let upscaleGL = null;
+          let upscaleState = null;
+          let upscaleRAF = 0;
+          let widthLimit = 0, lastReport = "";
+          const reportDisplay = (state, canvas, ww=0, wh=0, dw=0, dh=0) => {
+            const modeCode = state === 5 ? 0 : (upscaleMode === "pixel" ? 2 : 1);
+            const limitCode = state === 5 ? 0 : widthLimit;
+            const payload = [state, modeCode, limitCode,
+                             canvas?.width || 0, canvas?.height || 0, ww, wh, dw, dh];
+            const key = payload.join(",");
+            if (lastReport === key) return;
+            lastReport = key;
+            window.webkit?.messageHandlers?.hakuTelemetry?.postMessage(payload);
           };
 
-          const applyUpscaleFilter = (mode) => {
-            upscaleMode = mode || "off";
-            ensureSVGFilters();
-            const root = document.body || document.documentElement;
-            const targets = document.querySelectorAll("canvas, img");
-            if (upscaleMode === "crisp" || upscaleMode === "animeCAS") {
-              if (root) {
-                root.style.filter = "url(#haku-cas-filter) contrast(1.04)";
+          const findMainGameCanvas = () => {
+            const candidates = Array.from(document.querySelectorAll("canvas")).filter((c) => c !== upscaleOverlay && c.width >= 160 && c.height >= 120);
+            return candidates.sort((a, b) => (b.width * b.height) - (a.width * a.height))[0] || null;
+          };
+
+          const stopWebUpscaler = () => {
+            lastReport = "";
+            if (upscaleRAF) {
+              origCAF(upscaleRAF);
+              upscaleRAF = 0;
+            }
+            if (upscaleOverlay && upscaleOverlay.parentNode) {
+              upscaleOverlay.parentNode.removeChild(upscaleOverlay);
+            }
+            const target = findMainGameCanvas();
+            if (target) {
+              const bounds = target.getBoundingClientRect();
+              const dw = Math.round(bounds.width * devicePixelRatio);
+              const dh = Math.round(bounds.height * devicePixelRatio);
+              reportDisplay(5, target, 0, 0, dw, dh);
+            }
+          };
+
+          const ensureWebGL2Upscaler = (targetCanvas) => {
+            if (!targetCanvas || targetCanvas.width < 160 || targetCanvas.height < 120) return false;
+            if (!upscaleOverlay) {
+              upscaleOverlay = document.createElement("canvas");
+              upscaleOverlay.id = "__haku_webgl2_upscaler__";
+              upscaleOverlay.style.pointerEvents = "none";
+              upscaleOverlay.style.margin = "0";
+              upscaleOverlay.style.padding = "0";
+              upscaleOverlay.style.border = "0";
+            }
+            if (!upscaleGL) {
+              const gl = upscaleOverlay.getContext("webgl2", { alpha: true, antialias: false, powerPreference: "high-performance" });
+              if (!gl) return false;
+              const vsSrc = `#version 300 es
+              out vec2 vUV;
+              void main() {
+                vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+                vUV = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+                gl_Position = vec4(p, 0.0, 1.0);
+              }`;
+              const fsCrisp = `#version 300 es
+              precision highp float;
+              in vec2 vUV;
+              uniform sampler2D uTex;
+              uniform vec2 uSrcSize;
+              uniform float uSharpness;
+              out vec4 oColor;
+              float hluma(vec3 c) { return c.g * 0.5 + (c.r + c.b) * 0.25; }
+              void main() {
+                vec2 inv = 1.0 / max(uSrcSize, vec2(1.0));
+                vec3 c = texture(uTex, vUV).rgb;
+                vec3 n = texture(uTex, clamp(vUV + vec2(0.0, -inv.y), vec2(0.0), vec2(1.0))).rgb;
+                vec3 s = texture(uTex, clamp(vUV + vec2(0.0,  inv.y), vec2(0.0), vec2(1.0))).rgb;
+                vec3 w = texture(uTex, clamp(vUV + vec2(-inv.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
+                vec3 e = texture(uTex, clamp(vUV + vec2( inv.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
+                vec3 mn = min(min(min(n, s), min(w, e)), c);
+                vec3 mx = max(max(max(n, s), max(w, e)), c);
+                vec3 hMn = mn / max(4.0 * mx, vec3(1e-4));
+                vec3 hMx = (1.0 - mx) / max(4.0 * mn - 4.0, vec3(-1e-4));
+                vec3 lRGB = max(-hMn, -hMx);
+                float lobe = max(-0.24 * clamp(uSharpness, 0.0, 1.0), min(max(lRGB.r, max(lRGB.g, lRGB.b)), 0.0));
+                vec3 res = (c + (n + s + w + e) * lobe) / max(1.0 + 4.0 * lobe, 1e-4);
+                float a = texture(uTex, vUV).a;
+                oColor = vec4(clamp(res, 0.0, 1.0), a);
+              }`;
+              const fsPixel = `#version 300 es
+              precision highp float;
+              in vec2 vUV;
+              uniform sampler2D uTex;
+              uniform vec2 uSrcSize;
+              uniform vec2 uDstSize;
+              out vec4 oColor;
+              void main() {
+                vec2 pix = vUV * max(uSrcSize, vec2(1.0));
+                vec2 p = pix - vec2(0.5);
+                vec2 base = floor(p);
+                vec2 frac = p - base;
+                vec2 scale = max(uDstSize / max(uSrcSize, vec2(1.0)), vec2(1.0));
+                vec2 sf = clamp((frac - 0.5) * scale + 0.5, 0.0, 1.0);
+                vec2 uv = clamp((base + vec2(0.5) + sf) / max(uSrcSize, vec2(1.0)), vec2(0.0), vec2(1.0));
+                oColor = texture(uTex, uv);
+              }`;
+              const compile = (type, src) => {
+                const sh = gl.createShader(type);
+                gl.shaderSource(sh, src);
+                gl.compileShader(sh);
+                return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+              };
+              const link = (vs, fsSrc) => {
+                const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+                if (!fs) return null;
+                const p = gl.createProgram();
+                gl.attachShader(p, vs);
+                gl.attachShader(p, fs);
+                gl.linkProgram(p);
+                gl.deleteShader(fs);
+                return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null;
+              };
+              const vs = compile(gl.VERTEX_SHADER, vsSrc);
+              if (!vs) return false;
+              const pCrisp = link(vs, fsCrisp);
+              const pPixel = link(vs, fsPixel);
+              gl.deleteShader(vs);
+              if (!pCrisp || !pPixel) return false;
+              const tex = gl.createTexture();
+              gl.bindTexture(gl.TEXTURE_2D, tex);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+              const vao = gl.createVertexArray();
+              upscaleGL = gl;
+              upscaleState = { pCrisp, pPixel, tex, vao, maxSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) };
+            }
+            const parent = targetCanvas.parentElement;
+            if (parent) {
+              const pStyle = getComputedStyle(parent);
+              if (pStyle.position === "static") parent.style.position = "relative";
+              if (upscaleOverlay.parentElement !== parent) {
+                if (targetCanvas.nextSibling) parent.insertBefore(upscaleOverlay, targetCanvas.nextSibling);
+                else parent.appendChild(upscaleOverlay);
               }
-              targets.forEach((el) => { el.style.imageRendering = "auto"; });
-            } else if (upscaleMode === "pixel" || upscaleMode === "pixelNearest") {
-              if (root) {
-                root.style.filter = "";
+              upscaleOverlay.style.position = "absolute";
+              upscaleOverlay.style.left = targetCanvas.offsetLeft + "px";
+              upscaleOverlay.style.top = targetCanvas.offsetTop + "px";
+              upscaleOverlay.style.width = targetCanvas.offsetWidth + "px";
+              upscaleOverlay.style.height = targetCanvas.offsetHeight + "px";
+            }
+            return true;
+          };
+
+          const renderWebUpscalerFrame = () => {
+            upscaleRAF = 0;
+            if (!upscaleMode || upscaleMode === "off" || upscaleFactor === 1) {
+              stopWebUpscaler();
+              return;
+            }
+            const target = findMainGameCanvas();
+            if (target && ensureWebGL2Upscaler(target) && upscaleGL && upscaleState) {
+              const bounds = target.getBoundingClientRect();
+              const dw = Math.round(bounds.width * devicePixelRatio);
+              const dh = Math.round(bounds.height * devicePixelRatio);
+              const gpuLimit = upscaleState.maxSize;
+              const requested = upscaleFactor || Math.min(dw / target.width, dh / target.height);
+              const cap = upscaleMode === "pixel" || upscaleFactor ? 0 : widthLimit;
+              const ratio = Math.min(requested, Math.min(cap || 3840, 3840, gpuLimit) / target.width,
+                                     Math.min(3200, gpuLimit) / target.height);
+              const outW = Math.max(1, Math.round(target.width * ratio));
+              const outH = Math.max(1, Math.round(target.height * ratio));
+              if (ratio <= 1.001 || outW <= target.width || outH <= target.height) {
+                upscaleOverlay.hidden = true;
+                reportDisplay(2, target, 0, 0, dw, dh);
+                upscaleRAF = origRAF(renderWebUpscalerFrame);
+                return;
               }
-              targets.forEach((el) => { el.style.imageRendering = "pixelated"; });
+              const changed = upscaleOverlay.width !== outW || upscaleOverlay.height !== outH;
+              if (changed) {
+                upscaleOverlay.width = outW;
+                upscaleOverlay.height = outH;
+              }
+              const gl = upscaleGL;
+              gl.viewport(0, 0, outW, outH);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, upscaleState.tex);
+              try {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, target);
+                const prog = (upscaleMode === "pixel") ? upscaleState.pPixel : upscaleState.pCrisp;
+                gl.useProgram(prog);
+                gl.uniform1i(gl.getUniformLocation(prog, "uTex"), 0);
+                gl.uniform2f(gl.getUniformLocation(prog, "uSrcSize"), target.width, target.height);
+                if (upscaleMode === "pixel") {
+                  gl.uniform2f(gl.getUniformLocation(prog, "uDstSize"), outW, outH);
+                } else {
+                  gl.uniform1f(gl.getUniformLocation(prog, "uSharpness"), 0.55);
+                }
+                gl.bindVertexArray(upscaleState.vao);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+                upscaleOverlay.hidden = gl.isContextLost() || ((changed || !lastReport || upscaleOverlay.hidden) && gl.getError() !== gl.NO_ERROR);
+                reportDisplay(upscaleOverlay.hidden ? 4 : 1, target, outW, outH, dw, dh);
+              } catch (_) {
+                upscaleOverlay.hidden = true;
+                reportDisplay(4, target);
+              }
             } else {
-              if (root) {
-                root.style.filter = "";
-              }
-              targets.forEach((el) => { el.style.imageRendering = ""; });
+              if (upscaleOverlay) upscaleOverlay.hidden = true;
+              reportDisplay(4, target);
+            }
+            upscaleRAF = origRAF(renderWebUpscalerFrame);
+          };
+
+          const applyUpscaleFilter = (mode, factor) => {
+            if (factor !== undefined) upscaleFactor = factor === 0 ? 0 : Math.max(1, Math.min(6, Number(factor) || 1));
+            upscaleMode = (upscaleFactor === 1) ? "off" : (mode || "crisp");
+            if (!upscaleMode || upscaleMode === "off" || upscaleFactor === 1) {
+              stopWebUpscaler();
+              return;
+            }
+            if (!upscaleRAF) {
+              upscaleRAF = origRAF(renderWebUpscalerFrame);
             }
           };
 
           document.addEventListener("DOMContentLoaded", () => {
             installRPGMakerHooks();
             applyAudioState();
-            applyUpscaleFilter(upscaleMode);
-            if (document.body && typeof MutationObserver !== "undefined" && !window.__HAKU_UPSCALE_OBS__) {
-              window.__HAKU_UPSCALE_OBS__ = new MutationObserver(() => {
-                if (upscaleMode && upscaleMode !== "off") {
-                  applyUpscaleFilter(upscaleMode);
-                }
-              });
-              window.__HAKU_UPSCALE_OBS__.observe(document.body, { childList: true, subtree: true });
-            }
+            applyUpscaleFilter(upscaleMode, upscaleFactor);
             setTimeout(() => {
               installRPGMakerHooks();
               applyAudioState();
-              applyUpscaleFilter(upscaleMode);
+              applyUpscaleFilter(upscaleMode, upscaleFactor);
             }, 600);
           });
 
           window.__HAKU__ = {
-            setUpscaleFilter: (mode) => {
-              applyUpscaleFilter(mode);
+            setUpscale: (factor, styleToken, limit = 0) => {
+              widthLimit = limit;
+              applyUpscaleFilter(styleToken, factor);
             },
             setSpeed: (m) => {
-              speedMult = Math.max(0.5, Math.min(5.0, Number(m) || 1.0));
+              const clamped = Math.max(0.5, Math.min(5.0, Number(m) || 1.0));
+              rebaseVirtualClocks(clamped);
               rafAccum = 0;
               window.dispatchEvent(new CustomEvent("haku-speed-changed", { detail: { speed: speedMult } }));
             },
