@@ -365,6 +365,8 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
     public var enableMetalHUD: Bool
     public var virtualDesktop: String?
     public var dllOverrides: String
+    public var mouseWarpOverride: WineMouseWarpOverride
+    public var dxmtConfigOverride: String
 
     public init(
         graphicsBackend: WineGraphicsBackend = .auto,
@@ -375,7 +377,9 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         enableRetinaMode: Bool = false,
         enableMetalHUD: Bool = false,
         virtualDesktop: String? = nil,
-        dllOverrides: String = ""
+        dllOverrides: String = "",
+        mouseWarpOverride: WineMouseWarpOverride = .inherit,
+        dxmtConfigOverride: String = ""
     ) {
         self.graphicsBackend = graphicsBackend
         self.prefixMode = prefixMode
@@ -386,6 +390,8 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         self.enableMetalHUD = enableMetalHUD
         self.virtualDesktop = virtualDesktop
         self.dllOverrides = dllOverrides
+        self.mouseWarpOverride = mouseWarpOverride
+        self.dxmtConfigOverride = dxmtConfigOverride
     }
 
     public init(from decoder: Decoder) throws {
@@ -399,6 +405,16 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         enableMetalHUD = try c.decodeIfPresent(Bool.self, forKey: .enableMetalHUD) ?? false
         virtualDesktop = try c.decodeIfPresent(String.self, forKey: .virtualDesktop)
         dllOverrides = try c.decodeIfPresent(String.self, forKey: .dllOverrides) ?? ""
+        mouseWarpOverride = try c.decodeIfPresent(WineMouseWarpOverride.self, forKey: .mouseWarpOverride) ?? .inherit
+        dxmtConfigOverride = try c.decodeIfPresent(String.self, forKey: .dxmtConfigOverride) ?? ""
+    }
+
+    public func hasRegistryDivergence(comparedTo defaults: GlobalRuntimeDefaults) -> Bool {
+        if windowsVersion != defaults.wineWindowsVersion { return true }
+        if enableRetinaMode != defaults.wineEnableRetinaMode { return true }
+        let globalWarp = defaults.wineMouseWarpOverride == .inherit ? .disable : defaults.wineMouseWarpOverride
+        if mouseWarpOverride != .inherit && mouseWarpOverride != globalWarp { return true }
+        return false
     }
 }
 
@@ -423,6 +439,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
     public var defaultSpeed: Double?
     public var defaultVolume: Double?
     public var startMuted: Bool?
+    public var enhancementModeOverride: EnhancementMode?
+    public var enhancementLimitOverride: EnhancementLimit?
+    public var engineOverrides: EngineLaunchOverrides?
     public var isFavorite: Bool
     public var playTimeSeconds: TimeInterval
     public var lastPlayedAt: Date?
@@ -446,6 +465,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
         defaultSpeed: Double? = nil,
         defaultVolume: Double? = nil,
         startMuted: Bool? = nil,
+        enhancementModeOverride: EnhancementMode? = nil,
+        enhancementLimitOverride: EnhancementLimit? = nil,
+        engineOverrides: EngineLaunchOverrides? = nil,
         isFavorite: Bool = false,
         playTimeSeconds: TimeInterval = 0,
         lastPlayedAt: Date? = nil,
@@ -468,6 +490,9 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
         self.defaultSpeed = defaultSpeed
         self.defaultVolume = defaultVolume
         self.startMuted = startMuted
+        self.enhancementModeOverride = enhancementModeOverride
+        self.enhancementLimitOverride = enhancementLimitOverride
+        self.engineOverrides = engineOverrides
         self.isFavorite = isFavorite
         self.playTimeSeconds = playTimeSeconds
         self.lastPlayedAt = lastPlayedAt

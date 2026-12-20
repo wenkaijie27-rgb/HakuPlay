@@ -37,6 +37,7 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var pinnedMenuBarItems: [HakuMenuBarPinID]?
     public var showTelemetryInMenuBarOnlyWhenGaming: Bool?
     public var catalogSources: [GameCatalogSource]
+    public var runtimeDefaults: GlobalRuntimeDefaults?
 
     public init(
         appLanguage: AppLanguage,
@@ -70,7 +71,8 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         popoverCustomHeight: Double,
         pinnedMenuBarItems: [HakuMenuBarPinID]? = [],
         showTelemetryInMenuBarOnlyWhenGaming: Bool? = true,
-        catalogSources: [GameCatalogSource]
+        catalogSources: [GameCatalogSource],
+        runtimeDefaults: GlobalRuntimeDefaults? = nil
     ) {
         self.appLanguage = appLanguage
         self.appAppearanceMode = appAppearanceMode
@@ -107,6 +109,7 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         self.pinnedMenuBarItems = pinnedMenuBarItems
         self.showTelemetryInMenuBarOnlyWhenGaming = showTelemetryInMenuBarOnlyWhenGaming
         self.catalogSources = catalogSources
+        self.runtimeDefaults = runtimeDefaults
     }
 }
 
@@ -142,27 +145,37 @@ public struct TranslationBackupSnapshot: Codable, Equatable, Sendable {
 }
 
 public struct GameRecipeBackup: Codable, Equatable, Sendable {
+    public var gameID: UUID?
     public var title: String
     public var engine: GameEngine
     public var preferredBackend: RuntimeBackend
     public var encodingPreference: TextEncodingPreference
     public var localePreset: LocalePreset
+    public var customArguments: [String]?
     public var wineConfig: WineGameConfig?
     public var defaultSpeed: Double?
     public var defaultVolume: Double?
     public var startMuted: Bool?
+    public var enhancementModeOverride: EnhancementMode?
+    public var enhancementLimitOverride: EnhancementLimit?
+    public var engineOverrides: EngineLaunchOverrides?
     public var isFavorite: Bool
 
     public init(from game: GameEntry) {
+        self.gameID = game.id
         self.title = game.title
         self.engine = game.engine
         self.preferredBackend = game.preferredBackend
         self.encodingPreference = game.encodingPreference
         self.localePreset = game.localePreset
+        self.customArguments = game.customArguments.isEmpty ? nil : game.customArguments
         self.wineConfig = game.wineConfig
         self.defaultSpeed = game.defaultSpeed
         self.defaultVolume = game.defaultVolume
         self.startMuted = game.startMuted
+        self.enhancementModeOverride = game.enhancementModeOverride
+        self.enhancementLimitOverride = game.enhancementLimitOverride
+        self.engineOverrides = game.engineOverrides
         self.isFavorite = game.isFavorite
     }
 
@@ -170,10 +183,16 @@ public struct GameRecipeBackup: Codable, Equatable, Sendable {
         game.preferredBackend = preferredBackend
         game.encodingPreference = encodingPreference
         game.localePreset = localePreset
+        if let customArguments {
+            game.customArguments = customArguments
+        }
         game.wineConfig = wineConfig
         game.defaultSpeed = defaultSpeed
         game.defaultVolume = defaultVolume
         game.startMuted = startMuted
+        game.enhancementModeOverride = enhancementModeOverride
+        game.enhancementLimitOverride = enhancementLimitOverride
+        game.engineOverrides = engineOverrides
         game.isFavorite = isFavorite
     }
 }
@@ -305,7 +324,8 @@ extension AppSettings {
             popoverCustomHeight: popoverCustomHeight,
             pinnedMenuBarItems: pinnedMenuBarItems,
             showTelemetryInMenuBarOnlyWhenGaming: showTelemetryInMenuBarOnlyWhenGaming,
-            catalogSources: catalogSources
+            catalogSources: catalogSources,
+            runtimeDefaults: runtimeDefaults
         )
     }
 
@@ -355,6 +375,9 @@ extension AppSettings {
         if let onlyWhenGaming = snapshot.showTelemetryInMenuBarOnlyWhenGaming {
             showTelemetryInMenuBarOnlyWhenGaming = onlyWhenGaming
         }
+        if let incomingRuntimeDefaults = snapshot.runtimeDefaults {
+            runtimeDefaults = incomingRuntimeDefaults
+        }
         applyCatalogSources(snapshot.catalogSources)
     }
 
@@ -392,15 +415,48 @@ extension AppSettings {
 
         var updatedGames: [GameEntry] = []
         if let recipes = envelope.gameRecipes, !recipes.isEmpty, !existingGames.isEmpty {
-            var recipeLookup: [String: GameRecipeBackup] = [:]
+            var byID: [UUID: GameRecipeBackup] = [:]
             for recipe in recipes {
-                let key = "\(recipe.engine.rawValue)::\(recipe.title.lowercased())"
-                recipeLookup[key] = recipe
+                if let gid = recipe.gameID {
+                    byID[gid] = recipe
+                }
             }
+
+            // Pass 1: exact UUID match
+            var matchedGameIDs: Set<UUID> = []
+            var matchedRecipeIDs: Set<UUID> = []
             for var game in existingGames {
+                if let exactMatch = byID[game.id] {
+                    exactMatch.apply(to: &game)
+                    updatedGames.append(game)
+                    matchedGameIDs.insert(game.id)
+                    matchedRecipeIDs.insert(game.id)
+                }
+            }
+
+            // Pass 2: cross-Mac / legacy fallback only when engine+title is unambiguous on both unmatched sides
+            let unmatchedRecipes = recipes.filter { recipe in
+                guard let gid = recipe.gameID else { return true }
+                return !matchedRecipeIDs.contains(gid)
+            }
+            let unmatchedGames = existingGames.filter { !matchedGameIDs.contains($0.id) }
+            var recipeTitleCounts: [String: Int] = [:]
+            var uniqueRecipeByTitle: [String: GameRecipeBackup] = [:]
+            for recipe in unmatchedRecipes {
+                let key = "\(recipe.engine.rawValue)::\(recipe.title.lowercased())"
+                recipeTitleCounts[key, default: 0] += 1
+                uniqueRecipeByTitle[key] = recipe
+            }
+            var gameTitleCounts: [String: Int] = [:]
+            for game in unmatchedGames {
                 let key = "\(game.engine.rawValue)::\(game.title.lowercased())"
-                if let match = recipeLookup[key] {
-                    match.apply(to: &game)
+                gameTitleCounts[key, default: 0] += 1
+            }
+
+            for var game in unmatchedGames {
+                let key = "\(game.engine.rawValue)::\(game.title.lowercased())"
+                if recipeTitleCounts[key] == 1, gameTitleCounts[key] == 1, let titleMatch = uniqueRecipeByTitle[key] {
+                    titleMatch.apply(to: &game)
                     updatedGames.append(game)
                 }
             }

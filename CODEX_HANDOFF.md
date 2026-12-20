@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-20 06:05 PST · Stage P2 已完成（`0.9.1 build 17` 本地候选包 + 基线提交准备就绪）。** 落地 [Playfolio-Display-and-Overrides.md](docs/Playfolio-Display-and-Overrides.md) 中的分层高级配置覆盖与 Wine 容器防污染隔离：新增 `GameLaunchConfigResolver` 四层继承、Micro-Wine 只读容器巡检与确定性 `game-<UUID>` 锁定/防误删/增量 `regedit` 同步/进程级 `DXMT_CONFIG`、多引擎已验证参数透传、UUID 优先跨机备份匹配及空间安全参数数组 UI。98/98 单测与真实 Wine A/B 双前缀注册表隔离实机验证全通；候选包在 [dist/P2/Playfolio.app](dist/P2/Playfolio.app) 与 [dist/P2/Playfolio Lite.app](<dist/P2/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P3。
+
 **2026-12-20 02:45 PST · Stage P1 已完成（`0.9.1 build 16` 本地候选包 + 基线收敛）。** 修复切后台 FPS 滞留、GDI/OpenGL 原画（`HakuOriginal`）回执、WebGL2 高度上限及切回原画时的 `origCAF` 缺失异常；`build-app.sh` 新增 `--output-dir`。92/92 单测、隔离双游戏（《竞技场之神》OpenGL + 《传说陨落》GDI）并发全档位往返及 `WKWebView` 离屏探针全部通过；候选包在 [dist/P1/Playfolio.app](dist/P1/Playfolio.app) 与 [dist/P1/Playfolio Lite.app](<dist/P1/Playfolio Lite.app>)，未覆盖运行中的旧版 `dist/Playfolio.app`（PID 66285），未推送 GitHub。下一步进入 Stage P2。
 
 **2026-12-20 01:35 PST · Antigravity 接手审阅与总路线规划（仅讨论，未实施）。** 已完整审阅 Codex 在 A/B → C → D → E → F → F.1 → G1–G4 的改动、设计文档与源码现状，向用户汇报改动梳理、评估意见、当前进度，并提出 P1–P5 整合路线图等待确认。未修改源码、构建包、偏好或游戏数据。
@@ -30,6 +32,41 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-20 06:05 PST · Stage P2 分层游戏级高级覆盖、Wine 容器防污染与跨设备备份收口
+
+- **需求与接手基线**：用户确认推进 Stage P2，并明确要求持续完整维护 `CODEX_HANDOFF.md`，确保未来 GPT/Codex 接手可立即了解改动细节并开展工作。接手基线为 Stage P1 提交 `b308e2a`（`main` 分支，另有历史未跟踪文件 `docs/F1*`、`docs/G*`、`scripts/qa/` 未动）。全程未强退或覆盖用户的 `/Users/wenkaijie/HY/dist/Playfolio.app`、未修改用户游戏目录/存档/正式 Wine 前缀或偏好，未执行 `git push`。
+- **关键决策**：
+  1. **确定性容器归属防串档**：一旦某款 Micro-Wine 游戏在磁盘上已有独立 `game-<UUID>` 前缀、或存在与全局不同的 Wine 注册表偏好（Windows 版本/Retina/MouseWarpOverride）、或显式选择独立容器，就始终绑定到 `game-<UUID>`，杜绝单开时回退 `default`、双开时切换独立前缀导致“启动顺序不同读取两套存档”。同时支持只读侦测 `default` 与 `game-<UUID>` 双分支存档并展示给用户，绝不自动合并或覆盖。
+  2. **增量注册表同步而不损坏已初始化前缀**：通过扩展 `.haku_prefix_v1.json` 标记（记录 `windowsVersion`/`retinaMode`/`mouseWarpOverride`）配合 `buildManagedRegistryDeltaFile`，仅变更受管键而保留前缀内所有字体/注册表状态。
+  3. **跨设备备份兼容两阶段匹配**：导入备份配方时 Pass 1 按 `game.id` 精确匹配；Pass 2 对未匹配项仅在 `engine::title.lowercased()` 两侧均唯一时才回退匹配（支持跨 Mac 重新导入同名唯一游戏，同时杜绝多款重名游戏被错写）。
+- **实际变更（文件与符号）**：
+  1. [GameLaunchOverrides.swift](Sources/HakuCore/Models/GameLaunchOverrides.swift)（新增）：定义 `WineMouseWarpOverride`（`inherit/disable/force`）、`EasyRPGOverrides`、`MkxpZOverrides`、`ONScripterOverrides`、`RuffleQuality` / `RuffleScaleMode` / `RufflePowerPreference` / `RuffleOverrides`、`RenpyRenderer` / `RenpyOverrides`、`NWJSOverrides`、`EngineLaunchOverrides`、`GlobalRuntimeDefaults`、`ConfigResolutionSource`、`ResolvedGameLaunchConfig` 与纯函数 `GameLaunchConfigResolver`（`parseDLLOverrides`、`isDirectInputDisabled`、`resolve`）。
+  2. [GameEngine.swift](Sources/HakuCore/Models/GameEngine.swift)：`WineGameConfig` 新增可选解码字段 `mouseWarpOverride`、`dxmtConfigOverride` 及 `hasRegistryDivergence(comparedTo:)`；`GameEntry` 新增 `enhancementModeOverride`、`enhancementLimitOverride`、`engineOverrides`（全向后兼容旧 `library.json`）。
+  3. [MicroWineManager.swift](Sources/HakuCore/Runtime/MicroWineManager.swift)：扩展内部 `PrefixMarker`；新增 `WinePrefixCandidateSnapshot`、`WinePrefixBindingReason`、`WineContainerInspection`、`isolatedPrefixURL(for:)`、`inspectContainer(for:allGames:activePrefixPaths:runtimeDefaults:)`；加固 `cloneDefaultPrefixIfPossible(to:activePrefixPaths:)` 拒绝热拷贝运行中 `default` 及拒绝删除非空未知目录；新增 `buildManagedRegistryDeltaFile(config:)`、`needsManagedRegistrySync(at:config:)` 并升级 `provisionPrefixIfNeeded`；`buildLaunchEnvironmentAndArgs` 改用精确 `parseDLLOverrides` 判断 `dinput`/`dinput8` 并按进程注入 `DXMT_CONFIG`。
+  4. [RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift)：`buildLaunchPlan` 新增 `runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()`，统一透传 EasyRPG (`--pause-focus-lost`/`--vsync`/`--no-vsync`/`--fps-limit`)、mkxp-z (`smoothScaling`/`vsync`/`fixedAspectRatio`)、ONScripter-Yuri (`--render-font-outline`/`--enable-wheeldown-advance`/`--no-video`)、Ruffle (`--quality`/`--scale`/`--power`)、Ren'Py (`RENPY_RENDERER`)、NW.js (`--disable-gpu`) 及 Micro-Wine 解析配置。
+  5. [AppSettings.swift](Sources/HakuCore/Settings/AppSettings.swift)：持久化 `runtimeDefaults: GlobalRuntimeDefaults`。
+  6. [SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift)：`HakuPlaySettingsSnapshot` 新增 `runtimeDefaults`；`GameRecipeBackup` 新增 `gameID`、`customArguments`、`enhancementModeOverride`、`enhancementLimitOverride`、`engineOverrides`；`importBackupData` 实现 Pass 1 UUID + Pass 2 唯一标题安全回退（保持 `restoredSettingCount: 27` 兼容既有用例）。
+  7. [AppState.swift](Sources/HakuPlay/AppState.swift)：`launch(_:)` 接入 `GameLaunchConfigResolver.resolve`、`inspectContainer`、运行中 `default` 前缀保护与 `needsManagedRegistrySync`；新增 `saveSessionEnhancementAsGameDefault(_:)`。
+  8. [GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift)：用逐项参数数组编辑器取代按空格分割的字符串编辑；新增带可见勾选的单选画面增强覆盖（含恢复继承）、Micro-Wine 容器防污染状态与双分支存档只读卡、`MouseWarpOverride` 与 `dinput` 禁用提醒、`DXMT_CONFIG`、以及按后端展开的高级兼容参数；零 `@State`。
+  9. [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：在 Tab 3 新增「运行组件默认兼容设置 (Runtime Component Defaults)」卡片，对齐 `maxWidth: 860`。
+  10. [SessionControls.swift](Sources/HakuPlay/UI/SessionControls.swift)：在 `EnhancementPanel` 新增「设为本游戏默认 / Save as Default」按钮与 `已保存` 反馈。
+  11. [Info.plist](Resources/Info.plist) & [Info-Lite.plist](Resources/Info-Lite.plist)：`CFBundleVersion` 由 `16` 递增至 `17`（保持 `0.9.1`）。
+  12. [Stage2OverridesTests.swift](Tests/HakuCoreTests/Stage2OverridesTests.swift)（新增）与 [PROGRESS.md](PROGRESS.md)：新增 6 项专项测试并更新 `Phase 10 (Stage P2)` 里程碑。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`git diff --check` 待提交前核验。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**15 个套件共 98 项测试全部通过**（`0.538s`；含 `Stage2OverridesTests` 全部 6 项；曾捕捉并修复一轮跨机迁移无相同 UUID 时 `Phase7FeaturesTests` 匹配失败的边界问题）。
+  - 真实 Wine A/B 双前缀注册表隔离实机验证（在隔离 `/tmp/PlayfolioP2QA.*` 克隆 `Wine-Crossover-23.7.1-1` 与两份干净前缀 `prefixA` / `prefixB`，直接链接释放态 `HakuCore.o` 执行 `MicroWineManager.provisionPrefixIfNeeded`）：
+    - `prefixA`（`win10 + Retina=false + disable`）：`PROBE_A: syncNeeded=false win10=true warpDisable=true retinaN=true`；
+    - `prefixB`（`win7 + Retina=true + force`）：`PROBE_B: syncNeeded=false win7=true warpForce=true retinaY=true`；
+    - 随后对 `prefixB` 仅通过增量同步改回 `win10 + Retina=false + disable`：`DELTA_OK=true`，且 `prefixA` 完全不受影响（`A_UNTOUCHED=true`），全部隔离 `wineserver` 已清理无残留。
+  - 双架构构建与签名：`./scripts/build-app.sh --output-dir dist/P2`（`arm64` `17M`）与 `./scripts/build-app.sh --lite-intel --output-dir dist/P2`（`x86_64` `17M`）均通过 `codesign --verify --deep --strict`。
+- **限制与说明**：本轮验证了策略解析、参数生成、备份安全与真实 Wine 注册表双前缀隔离/增量同步；未在 GUI 下逐一点开 6 个后端外部游戏可执行文件测每一条 CLI 参数（已在单测核验 `LaunchPlan` 参数与环境变量），未做 Intel 实机验证。
+- **产物与回退**：产物位于 [dist/P2/Playfolio.app](dist/P2/Playfolio.app) 与 [dist/P2/Playfolio Lite.app](<dist/P2/Playfolio Lite.app>)（试用前退出旧版）。仅暂存正式产品与核心文档完成本地提交（`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪），回退可用 `git revert <P2_SHA>` 或恢复旧包，数据目录与存档未修改。
+- **待办（下一阶段 Stage P3）**：
+  1. 评估 G4 定位的 OGG 补缓冲卡顿是否做隔离、默认关闭、保循环点（`LOOPSTART/LOOPLENGTH`）的预解码缓存实验开关及音质/体积评估；
+  2. 复核 `hakuRCAS` 分母符号修复效果与兼容游戏 DXMT MetalFX Swapchain 互斥联动；
+  3. 覆盖跨代 Apple Silicon、Intel Lite 真机与混屏/高刷实测（不按 M2 固定策略）。
 
 ### 2026-12-20 02:45 PST · Stage P1 基线收口、遥测/WebGL2 修复与多引擎双游戏并发回归
 

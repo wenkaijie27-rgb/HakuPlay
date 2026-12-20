@@ -3,6 +3,7 @@ import HakuCore
 
 private final class ControlPopoverState: ObservableObject {
     @Published var showing = false
+    @Published var savedFeedback = false
 }
 
 struct SessionDisplayButton: View {
@@ -38,7 +39,9 @@ struct SessionDisplayButton: View {
                 appState.updateSessionControl(session, upscaleFactor: mode.factor, upscaleStyle: mode.style)
             }, changeLimit: { limit in
                 appState.updateSessionControl(session, limit: limit)
-            })
+            }, saveAsDefault: (session.allowsEnhancement && !session.legacyEnhancement) ? {
+                Task { await appState.saveSessionEnhancementAsGameDefault(session) }
+            } : nil)
         }
         .onChange(of: session.isRunning) { _, running in if !running { panel.showing = false } }
     }
@@ -103,6 +106,8 @@ struct EnhancementPanel: View {
     let telemetry: GameSessionTelemetry?
     let select: (EnhancementMode) -> Void
     let changeLimit: (EnhancementLimit) -> Void
+    var saveAsDefault: (() -> Void)? = nil
+    @StateObject private var saveState = ControlPopoverState()
 
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
     private var info: PresentationInfo? {
@@ -176,8 +181,30 @@ struct EnhancementPanel: View {
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11))
-            Text(t("仅本次游戏生效 · 窗口可自由等比缩放", "This session only · Resize freely"))
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text(t("仅本次游戏生效 · 窗口可自由等比缩放", "This session only · Resize freely"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if let saveAsDefault {
+                    Button {
+                        saveAsDefault()
+                        saveState.savedFeedback = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.8))
+                            saveState.savedFeedback = false
+                        }
+                    } label: {
+                        Label(
+                            saveState.savedFeedback ? t("已保存", "Saved") : t("设为本游戏默认", "Save as Default"),
+                            systemImage: saveState.savedFeedback ? "checkmark.circle.fill" : "square.and.arrow.down"
+                        )
+                        .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .tint(saveState.savedFeedback ? .green : .accentColor)
+                }
+            }
         }.padding(16).frame(width: 350)
     }
 }

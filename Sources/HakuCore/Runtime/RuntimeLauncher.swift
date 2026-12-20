@@ -84,7 +84,8 @@ public struct RuntimeLauncher: Sendable {
         sessionID: UUID? = nil,
         controlSHMPath: String? = nil,
         companionDylibURL: URL? = nil,
-        winePrefixOverrideURL: URL? = nil
+        winePrefixOverrideURL: URL? = nil,
+        runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()
     ) throws -> LaunchPlan {
         let rawPlan = try buildRawLaunchPlan(
             for: game,
@@ -93,7 +94,8 @@ public struct RuntimeLauncher: Sendable {
             configDirectoryURL: configDirectoryURL,
             hardware: hardware,
             saveManager: saveManager,
-            winePrefixOverrideURL: winePrefixOverrideURL
+            winePrefixOverrideURL: winePrefixOverrideURL,
+            runtimeDefaults: runtimeDefaults
         )
         guard !rawPlan.usesEmbeddedWebRuntime else {
             return rawPlan
@@ -136,13 +138,24 @@ public struct RuntimeLauncher: Sendable {
         configDirectoryURL: URL,
         hardware: HardwareProfile,
         saveManager: SaveManager,
-        winePrefixOverrideURL: URL?
+        winePrefixOverrideURL: URL?,
+        runtimeDefaults: GlobalRuntimeDefaults
     ) throws -> LaunchPlan {
         let fm = FileManager.default
         let rootURL = game.rootURL
         guard fm.fileExists(atPath: rootURL.path) else {
             throw LaunchError.gameFolderMissing(rootURL.path)
         }
+
+        let resolvedConfig = GameLaunchConfigResolver.resolve(
+            game: game,
+            globalEnhancementMode: .original,
+            globalEnhancementLimit: .window,
+            globalSpeed: 1.0,
+            globalVolume: 1.0,
+            globalStartMuted: false,
+            runtimeDefaults: runtimeDefaults
+        )
 
         var env = ProcessInfo.processInfo.environment
         if let lcAll = game.localePreset.lcAllValue {
@@ -194,7 +207,8 @@ public struct RuntimeLauncher: Sendable {
                 wineExecutable: runtimeURL,
                 targetExeURL: targetExeURL,
                 prefixURL: prefixURL,
-                saveDirectoryURL: saveDirectoryURL
+                saveDirectoryURL: saveDirectoryURL,
+                configOverride: resolvedConfig.wineConfig
             )
             return LaunchPlan(
                 backend: .microWine,
@@ -213,6 +227,15 @@ public struct RuntimeLauncher: Sendable {
             case .gbk: args += ["--encoding", "936"]
             case .utf8: args += ["--encoding", "65001"]
             case .auto: break
+            }
+            if resolvedConfig.easyRPGPauseOnFocusLost {
+                args.append("--pause-focus-lost")
+            }
+            if game.engineOverrides?.easyRPG?.vsync != nil || runtimeDefaults.easyRPGVSync != true {
+                args.append(resolvedConfig.easyRPGVSync ? "--vsync" : "--no-vsync")
+            }
+            if let fpsLimit = resolvedConfig.easyRPGFPSLimit {
+                args += ["--fps-limit", "\(fpsLimit)"]
             }
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
@@ -268,8 +291,9 @@ public struct RuntimeLauncher: Sendable {
                 "rgssVersion": rgssVersion,
                 "dataPathOrg": "HakuPlay",
                 "dataPathApp": game.id.uuidString,
-                "smoothScaling": 1,
-                "vsync": true,
+                "smoothScaling": resolvedConfig.mkxpZSmoothScaling ? 1 : 0,
+                "vsync": resolvedConfig.mkxpZVSync,
+                "fixedAspectRatio": resolvedConfig.mkxpZFixedAspectRatio,
                 "allowSymlinks": true,
                 "pathCache": false
             ]
@@ -321,6 +345,15 @@ public struct RuntimeLauncher: Sendable {
             case .utf8: args.append("--enc:utf8")
             case .auto: break
             }
+            if resolvedConfig.onscripterRenderFontOutline {
+                args.append("--render-font-outline")
+            }
+            if resolvedConfig.onscripterWheelDownAdvance {
+                args.append("--enable-wheeldown-advance")
+            }
+            if resolvedConfig.onscripterDisableVideo {
+                args.append("--no-video")
+            }
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
                 backend: .onscripterYuri,
@@ -338,7 +371,17 @@ public struct RuntimeLauncher: Sendable {
                 }
                 return rootURL
             }()
-            var args = ["--no-gui", swfURL.path]
+            var args = ["--no-gui"]
+            if let quality = resolvedConfig.ruffleQuality {
+                args += ["--quality", quality.rawValue]
+            }
+            if let scale = resolvedConfig.ruffleScaleMode {
+                args += ["--scale", scale.rawValue]
+            }
+            if let power = resolvedConfig.rufflePowerPreference {
+                args += ["--power", power.rawValue]
+            }
+            args.append(swfURL.path)
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
                 backend: .ruffle,
@@ -363,6 +406,9 @@ public struct RuntimeLauncher: Sendable {
             } else {
                 args = [rootURL.path, "run"]
             }
+            if let renderer = resolvedConfig.renpyRenderer {
+                env["RENPY_RENDERER"] = renderer.rawValue
+            }
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
                 backend: .renpySDK,
@@ -380,7 +426,11 @@ public struct RuntimeLauncher: Sendable {
             if !fm.fileExists(atPath: rootPkg.path) && fm.fileExists(atPath: wwwPkg.path) {
                 targetDir = rootURL.appendingPathComponent("www", isDirectory: true)
             }
-            var args = [targetDir.path]
+            var args: [String] = []
+            if resolvedConfig.nwjsDisableGPU {
+                args.append("--disable-gpu")
+            }
+            args.append(targetDir.path)
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
                 backend: .nwjs,

@@ -1030,6 +1030,134 @@ struct SettingsView: View {
                 }
             }
 
+            settingsCard(title: t("运行组件默认兼容设置 (Runtime Component Defaults)", "Runtime Component Defaults"), symbol: "slider.horizontal.below.rectangle") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(t("作为所有游戏的默认继承基线；在具体游戏的「游戏配置」中可按单款游戏覆盖。", "Inherited baseline for all games unless overridden per game in Game Configuration."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text("Micro-Wine (Tier 3)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    HStack {
+                        Text(t("默认图形后端", "Default Graphics"))
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { appState.settings.runtimeDefaults.wineGraphicsBackend },
+                            set: { appState.settings.runtimeDefaults.wineGraphicsBackend = $0 }
+                        )) {
+                            ForEach(WineGraphicsBackend.allCases) { opt in
+                                Text(opt.localizedDisplayName(lang)).tag(opt)
+                            }
+                        }.labelsHidden().fixedSize()
+                    }
+
+                    HStack {
+                        Text(t("默认容器模式", "Default Container"))
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { appState.settings.runtimeDefaults.winePrefixMode },
+                            set: { appState.settings.runtimeDefaults.winePrefixMode = $0 }
+                        )) {
+                            ForEach(WinePrefixMode.allCases) { opt in
+                                Text(opt.localizedDisplayName(lang)).tag(opt)
+                            }
+                        }.labelsHidden().fixedSize()
+                    }
+
+                    HStack {
+                        Text(t("默认 Windows 版本", "Default Windows Version"))
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { appState.settings.runtimeDefaults.wineWindowsVersion },
+                            set: { appState.settings.runtimeDefaults.wineWindowsVersion = $0 }
+                        )) {
+                            ForEach(WineWindowsVersion.allCases) { ver in
+                                Text(ver.localizedDisplayName(lang)).tag(ver)
+                            }
+                        }.labelsHidden().fixedSize()
+                    }
+
+                    HStack {
+                        Text(t("默认指针回中 (MouseWarpOverride)", "Default Mouse Warp"))
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { appState.settings.runtimeDefaults.wineMouseWarpOverride },
+                            set: { appState.settings.runtimeDefaults.wineMouseWarpOverride = $0 }
+                        )) {
+                            ForEach([WineMouseWarpOverride.disable, .force], id: \.self) { warp in
+                                Text(warp.localizedTitle(lang)).tag(warp)
+                            }
+                        }.labelsHidden().fixedSize()
+                    }
+
+                    HStack(spacing: 16) {
+                        HStack(spacing: 8) {
+                            Text(t("默认 ESync", "Default ESync")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.wineEnableESync },
+                                set: { appState.settings.runtimeDefaults.wineEnableESync = $0 }
+                            ))
+                        }
+                        HStack(spacing: 8) {
+                            Text(t("默认 Retina HiDPI", "Default Retina")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.wineEnableRetinaMode },
+                                set: { appState.settings.runtimeDefaults.wineEnableRetinaMode = $0 }
+                            ))
+                        }
+                    }
+
+                    Divider().opacity(0.35)
+
+                    Text("EasyRPG & mkxp-z")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 16) {
+                        HStack(spacing: 8) {
+                            Text(t("EasyRPG 失焦暂停", "EasyRPG Pause Unfocused")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost },
+                                set: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost = $0 }
+                            ))
+                        }
+                        HStack(spacing: 8) {
+                            Text(t("EasyRPG VSync", "EasyRPG VSync")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.easyRPGVSync },
+                                set: { appState.settings.runtimeDefaults.easyRPGVSync = $0 }
+                            ))
+                        }
+                    }
+
+                    HStack(spacing: 16) {
+                        HStack(spacing: 8) {
+                            Text(t("mkxp-z 平滑采样", "mkxp-z Smooth")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.mkxpZSmoothScaling },
+                                set: { appState.settings.runtimeDefaults.mkxpZSmoothScaling = $0 }
+                            ))
+                        }
+                        HStack(spacing: 8) {
+                            Text(t("mkxp-z VSync", "mkxp-z VSync")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.mkxpZVSync },
+                                set: { appState.settings.runtimeDefaults.mkxpZVSync = $0 }
+                            ))
+                        }
+                        HStack(spacing: 8) {
+                            Text(t("mkxp-z 锁比例", "mkxp-z Aspect")).font(.callout)
+                            HakuToggleSwitch(isOn: Binding(
+                                get: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio },
+                                set: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio = $0 }
+                            ))
+                        }
+                    }
+                }
+            }
+
             settingsCard(title: t("游戏控制布局", "Game control layouts"), symbol: "rectangle.grid.2x2") {
                 SessionLayoutEditor(appState: appState)
             }

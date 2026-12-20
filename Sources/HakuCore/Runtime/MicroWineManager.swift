@@ -58,6 +58,79 @@ private struct PrefixMarker: Codable {
     let schemaVersion: Int
     let createdAt: Date
     let windowsVersion: String
+    let retinaMode: Bool?
+    let mouseWarpOverride: String?
+}
+
+public struct WinePrefixCandidateSnapshot: Sendable, Equatable {
+    public let prefixURL: URL
+    public let isShared: Bool
+    public let isProvisioned: Bool
+    public let saveFileCount: Int
+    public let totalSaveBytes: Int64
+    public let latestSaveModifiedAt: Date?
+    public let appliedWindowsVersion: String?
+    public let appliedRetinaMode: Bool?
+    public let appliedMouseWarp: String?
+
+    public init(
+        prefixURL: URL,
+        isShared: Bool,
+        isProvisioned: Bool,
+        saveFileCount: Int,
+        totalSaveBytes: Int64,
+        latestSaveModifiedAt: Date?,
+        appliedWindowsVersion: String? = nil,
+        appliedRetinaMode: Bool? = nil,
+        appliedMouseWarp: String? = nil
+    ) {
+        self.prefixURL = prefixURL
+        self.isShared = isShared
+        self.isProvisioned = isProvisioned
+        self.saveFileCount = saveFileCount
+        self.totalSaveBytes = totalSaveBytes
+        self.latestSaveModifiedAt = latestSaveModifiedAt
+        self.appliedWindowsVersion = appliedWindowsVersion
+        self.appliedRetinaMode = appliedRetinaMode
+        self.appliedMouseWarp = appliedMouseWarp
+    }
+}
+
+public enum WinePrefixBindingReason: String, Sendable, Equatable {
+    case explicitIsolated
+    case existingIsolatedPrefixPinned
+    case sameExeNameConflict
+    case registryDivergenceIsolation
+    case concurrentActiveCollision
+    case sharedDefault
+
+    public func localizedDescription(_ lang: AppLanguage) -> String {
+        switch self {
+        case .explicitIsolated:
+            return L10n.t("游戏已配置为独立隔离容器", "Game explicitly uses an isolated per-game prefix", lang)
+        case .existingIsolatedPrefixPinned:
+            return L10n.t("已锁定既有独立容器，防止切换回共享容器丢失进度", "Pinned to existing isolated prefix to preserve existing progress", lang)
+        case .sameExeNameConflict:
+            return L10n.t("检测到库中存在同名 .exe，建议独立容器以免 AppDefaults 互相覆盖", "Another game shares the same .exe filename; isolated container avoids AppDefaults collision", lang)
+        case .registryDivergenceIsolation:
+            return L10n.t("本游戏的 Windows 版本 / Retina / 鼠标设置与全局不同，自动隔离防止污染共享容器", "Per-game Windows/Retina/mouse registry overrides differ from shared defaults; automatically isolated", lang)
+        case .concurrentActiveCollision:
+            return L10n.t("共享容器当前被其他游戏占用，自动使用独立容器并行运行", "Shared container is currently in use by another running game; isolated for concurrent launch", lang)
+        case .sharedDefault:
+            return L10n.t("使用共享容器 (default)", "Using shared container (default)", lang)
+        }
+    }
+}
+
+public struct WineContainerInspection: Sendable, Equatable {
+    public let resolvedPrefixURL: URL
+    public let bindingReason: WinePrefixBindingReason
+    public let sharedCandidate: WinePrefixCandidateSnapshot
+    public let isolatedCandidate: WinePrefixCandidateSnapshot
+    public let hasDualPrefixSaveBranch: Bool
+    public let sameExeNameConflicts: [String]
+    public let isDirectInputDisabled: Bool
+    public let resolvedExeBasename: String?
 }
 
 private struct DXMTManifest: Codable {
@@ -100,31 +173,187 @@ public struct MicroWineManager: Sendable {
         }
     }
 
-    public func resolveEffectivePrefixURL(for game: GameEntry, activePrefixPaths: Set<String>) -> URL {
-        let base = prefixURL(for: game)
-        if activePrefixPaths.contains(base.path) {
-            return saveManager.winePrefixesRootURL
-                .appendingPathComponent("game-\(game.id.uuidString)", isDirectory: true)
-                .standardizedFileURL
+    public func resolveEffectivePrefixURL(
+        for game: GameEntry,
+        activePrefixPaths: Set<String>,
+        allGames: [GameEntry] = [],
+        runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()
+    ) -> URL {
+        inspectContainer(
+            for: game,
+            allGames: allGames,
+            activePrefixPaths: activePrefixPaths,
+            runtimeDefaults: runtimeDefaults
+        ).resolvedPrefixURL
+    }
+
+    public func isolatedPrefixURL(for game: GameEntry) -> URL {
+        saveManager.winePrefixesRootURL
+            .appendingPathComponent("game-\(game.id.uuidString)", isDirectory: true)
+            .standardizedFileURL
+    }
+
+    public func inspectContainer(
+        for game: GameEntry,
+        allGames: [GameEntry],
+        activePrefixPaths: Set<String> = [],
+        runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()
+    ) -> WineContainerInspection {
+        let sharedURL = defaultPrefixURL
+        let isolatedURL = isolatedPrefixURL(for: game)
+        let sharedSnap = readCandidateSnapshot(at: sharedURL, isShared: true)
+        let isolatedSnap = readCandidateSnapshot(at: isolatedURL, isShared: false)
+
+        let rawWineCfg = game.wineConfig ?? WineGameConfig(
+            graphicsBackend: runtimeDefaults.wineGraphicsBackend,
+            prefixMode: runtimeDefaults.winePrefixMode,
+            windowsVersion: runtimeDefaults.wineWindowsVersion,
+            enableESync: runtimeDefaults.wineEnableESync,
+            enableRetinaMode: runtimeDefaults.wineEnableRetinaMode
+        )
+        let exeName = Self.resolveEntryBasename(for: game)
+        let conflicts: [String] = {
+            guard let exeName else { return [] }
+            let lower = exeName.lowercased()
+            return allGames.compactMap { other in
+                guard other.id != game.id, other.preferredBackend == .microWine else { return nil }
+                guard let otherExe = Self.resolveEntryBasename(for: other), otherExe.lowercased() == lower else {
+                    return nil
+                }
+                return other.title
+            }
+        }()
+
+        let hasDualBranch = sharedSnap.saveFileCount > 0 && isolatedSnap.saveFileCount > 0
+        let dinputDisabled = GameLaunchConfigResolver.isDirectInputDisabled(game: game, dllOverrides: rawWineCfg.dllOverrides)
+
+        let resolvedURL: URL
+        let reason: WinePrefixBindingReason
+        if rawWineCfg.prefixMode == .isolated {
+            resolvedURL = isolatedURL
+            reason = .explicitIsolated
+        } else if isolatedSnap.isProvisioned {
+            // Pin deterministically once a game has its own provisioned isolated prefix so launch order never flips saves.
+            resolvedURL = isolatedURL
+            reason = .existingIsolatedPrefixPinned
+        } else if rawWineCfg.hasRegistryDivergence(comparedTo: runtimeDefaults) {
+            resolvedURL = isolatedURL
+            reason = .registryDivergenceIsolation
+        } else if activePrefixPaths.contains(sharedURL.path) {
+            resolvedURL = isolatedURL
+            reason = .concurrentActiveCollision
+        } else {
+            resolvedURL = sharedURL
+            reason = .sharedDefault
         }
-        return base
+
+        return WineContainerInspection(
+            resolvedPrefixURL: resolvedURL,
+            bindingReason: reason,
+            sharedCandidate: sharedSnap,
+            isolatedCandidate: isolatedSnap,
+            hasDualPrefixSaveBranch: hasDualBranch,
+            sameExeNameConflicts: conflicts,
+            isDirectInputDisabled: dinputDisabled,
+            resolvedExeBasename: exeName
+        )
+    }
+
+    private static func resolveEntryBasename(for game: GameEntry) -> String? {
+        if let rel = game.entryRelativePath, !rel.isEmpty {
+            let name = URL(fileURLWithPath: rel).lastPathComponent
+            if name.lowercased().hasSuffix(".exe") {
+                return name
+            }
+        }
+        return EngineFingerprinter.pickPrimaryWindowsExecutable(in: game.rootURL)?.lastPathComponent
+    }
+
+    private func readCandidateSnapshot(at prefixURL: URL, isShared: Bool) -> WinePrefixCandidateSnapshot {
+        let fm = FileManager.default
+        let provisioned = isPrefixProvisioned(at: prefixURL)
+        let marker = readPrefixMarker(at: prefixURL)
+        let usersDir = prefixURL.appendingPathComponent("drive_c/users", isDirectory: true)
+        var saveCount = 0
+        var saveBytes: Int64 = 0
+        var latestDate: Date?
+
+        if fm.fileExists(atPath: usersDir.path),
+           let enumerator = fm.enumerator(
+                at: usersDir,
+                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+           ) {
+            let ignoredExts: Set<String> = ["lnk", "tmp", "log", "reg", "ini", "dat"]
+            for case let fileURL as URL in enumerator {
+                let relDepth = fileURL.pathComponents.count - usersDir.pathComponents.count
+                if relDepth > 6 {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
+                if values?.isSymbolicLink == true { continue }
+                guard values?.isRegularFile == true else { continue }
+                let lowerPath = fileURL.path.lowercased()
+                if lowerPath.contains("/temp/") || lowerPath.contains("/internet cache/") || lowerPath.contains("/recent/") {
+                    continue
+                }
+                let ext = fileURL.pathExtension.lowercased()
+                if ignoredExts.contains(ext) && !lowerPath.contains("save") {
+                    continue
+                }
+                saveCount += 1
+                saveBytes += Int64(values?.fileSize ?? 0)
+                if let mtime = values?.contentModificationDate {
+                    if latestDate == nil || mtime > latestDate! {
+                        latestDate = mtime
+                    }
+                }
+            }
+        }
+
+        return WinePrefixCandidateSnapshot(
+            prefixURL: prefixURL,
+            isShared: isShared,
+            isProvisioned: provisioned,
+            saveFileCount: saveCount,
+            totalSaveBytes: saveBytes,
+            latestSaveModifiedAt: latestDate,
+            appliedWindowsVersion: marker?.windowsVersion,
+            appliedRetinaMode: marker?.retinaMode,
+            appliedMouseWarp: marker?.mouseWarpOverride
+        )
+    }
+
+    private func readPrefixMarker(at prefixURL: URL) -> PrefixMarker? {
+        let markerURL = prefixURL.appendingPathComponent(Self.prefixMarkerFilename)
+        guard let data = try? Data(contentsOf: markerURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(PrefixMarker.self, from: data)
     }
 
     @discardableResult
-    public func cloneDefaultPrefixIfPossible(to targetURL: URL) -> Bool {
+    public func cloneDefaultPrefixIfPossible(to targetURL: URL, activePrefixPaths: Set<String> = []) -> Bool {
         let fm = FileManager.default
         let dst = targetURL.standardizedFileURL
         let src = defaultPrefixURL.standardizedFileURL
         guard dst != src,
+              !activePrefixPaths.contains(src.path),
               !isPrefixProvisioned(at: dst),
               isPrefixProvisioned(at: src) else {
             return false
         }
+        // Never delete a non-empty unknown destination directory before cloning.
+        if fm.fileExists(atPath: dst.path) {
+            let existing = (try? fm.contentsOfDirectory(atPath: dst.path)) ?? []
+            if !existing.isEmpty {
+                return false
+            }
+            try? fm.removeItem(at: dst)
+        }
         do {
             try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fm.fileExists(atPath: dst.path) {
-                try fm.removeItem(at: dst)
-            }
             try fm.copyItem(at: src, to: dst)
             return true
         } catch {
@@ -329,9 +558,10 @@ public struct MicroWineManager: Sendable {
         wineExecutable: URL,
         targetExeURL: URL,
         prefixURL: URL,
-        saveDirectoryURL: URL
+        saveDirectoryURL: URL,
+        configOverride: WineGameConfig? = nil
     ) -> (environment: [String: String], arguments: [String], notes: [String]) {
-        let config = game.wineConfig ?? WineGameConfig()
+        let config = configOverride ?? game.wineConfig ?? WineGameConfig()
         var env = ProcessInfo.processInfo.environment
 
         env["WINEPREFIX"] = prefixURL.path
@@ -373,7 +603,9 @@ public struct MicroWineManager: Sendable {
         }
 
         let extraOverrides = config.dllOverrides.trimmingCharacters(in: .whitespacesAndNewlines)
-        if game.engine == .kirikiri && !extraOverrides.lowercased().contains("dinput") {
+        let parsedOverrides = GameLaunchConfigResolver.parseDLLOverrides(extraOverrides)
+        let hasExplicitDInput = parsedOverrides.contains { $0.module == "dinput" || $0.module == "dinput8" }
+        if game.engine == .kirikiri && !hasExplicitDInput {
             // Avoid CrossOver 23.7 dinput/mouse.c WH_MOUSE_LL critical-section deadlock/sluggish cursor in KiriKiri2;
             // KiriKiri2 uses native Win32 WM_MOUSEMOVE/WM_LBUTTONDOWN cleanly without dinput hooks.
             overrides.append("dinput=d;dinput8=d")
@@ -382,6 +614,10 @@ public struct MicroWineManager: Sendable {
             overrides.append(extraOverrides)
         }
         env["WINEDLLOVERRIDES"] = overrides.joined(separator: ";")
+        let trimmedDXMTConfig = config.dxmtConfigOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        if useDXMT && !trimmedDXMTConfig.isEmpty {
+            env["DXMT_CONFIG"] = trimmedDXMTConfig
+        }
         env["HAKU_SAVE_DIR"] = saveDirectoryURL.path
         if config.enableMetalHUD {
             env["MTL_HUD_ENABLED"] = "1"
@@ -472,6 +708,7 @@ public struct MicroWineManager: Sendable {
 
     public static func buildPrefixRegistryFile(config: WineGameConfig) -> String {
         let retinaValue = config.enableRetinaMode ? "y" : "n"
+        let mouseWarpValue = config.mouseWarpOverride.registryValue ?? "disable"
         let cjkSystemLink = encodeRegMultiSZ([
             "arialuni.ttf,Arial Unicode MS",
             "stheiti.ttc,Heiti SC",
@@ -515,7 +752,7 @@ public struct MicroWineManager: Sendable {
         "LeftOptionIsAlt"="Y"
 
         [HKEY_CURRENT_USER\\Software\\Wine\\DirectInput]
-        "MouseWarpOverride"="disable"
+        "MouseWarpOverride"="\(mouseWarpValue)"
 
         [HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts]
         "Arial Unicode MS (TrueType)"="arialuni.ttf"
@@ -589,6 +826,37 @@ public struct MicroWineManager: Sendable {
         """
     }
 
+    public static func buildManagedRegistryDeltaFile(config: WineGameConfig) -> String {
+        let retinaValue = config.enableRetinaMode ? "y" : "n"
+        let mouseWarpValue = config.mouseWarpOverride.registryValue ?? "disable"
+        return """
+        Windows Registry Editor Version 5.00
+
+        [HKEY_CURRENT_USER\\Software\\Wine]
+        "Version"="\(config.windowsVersion.rawValue)"
+
+        [HKEY_CURRENT_USER\\Software\\Wine\\Mac Driver]
+        "RetinaMode"="\(retinaValue)"
+
+        [HKEY_CURRENT_USER\\Software\\Wine\\DirectInput]
+        "MouseWarpOverride"="\(mouseWarpValue)"
+
+        """
+    }
+
+    public func needsManagedRegistrySync(at prefixURL: URL, config: WineGameConfig) -> Bool {
+        guard isPrefixProvisioned(at: prefixURL), let marker = readPrefixMarker(at: prefixURL) else {
+            return false
+        }
+        let targetWarp = config.mouseWarpOverride.registryValue ?? "disable"
+        if marker.windowsVersion != config.windowsVersion.rawValue { return true }
+        if let appliedRetina = marker.retinaMode, appliedRetina != config.enableRetinaMode { return true }
+        if marker.retinaMode == nil && config.enableRetinaMode { return true }
+        if let appliedWarp = marker.mouseWarpOverride, appliedWarp != targetWarp { return true }
+        if marker.mouseWarpOverride == nil && targetWarp != "disable" { return true }
+        return false
+    }
+
     public func provisionPrefixIfNeeded(
         prefixURL: URL,
         wineExecutable: URL,
@@ -606,9 +874,11 @@ public struct MicroWineManager: Sendable {
         let libDir = wineLibraryDirectory(near: wineBin)
         let dxmtRoot = dxmtRootURL
         let regContent = Self.buildPrefixRegistryFile(config: config)
+        let deltaRegContent = Self.buildManagedRegistryDeltaFile(config: config)
         let alreadyBooted = isPrefixProvisioned(at: prefixURL)
         let needsUpgrade = needsPrefixUpgrade(at: prefixURL)
         let shouldApplyFontsAndRegistry = !alreadyBooted || needsUpgrade || forceReapply
+        let shouldSyncManagedDelta = alreadyBooted && !shouldApplyFontsAndRegistry && needsManagedRegistrySync(at: prefixURL, config: config)
 
         try await Task.detached(priority: .userInitiated) {
             let fm = FileManager.default
@@ -646,17 +916,28 @@ public struct MicroWineManager: Sendable {
                 if let wineserver {
                     _ = try? Self.runSync(executable: wineserver, args: ["-w"], cwd: prefixURL, env: env)
                 }
+            } else if shouldSyncManagedDelta {
+                let deltaURL = prefixURL.appendingPathComponent("haku_managed_delta.reg")
+                let regData = Self.encodeRegFileUTF16LE(deltaRegContent)
+                try regData.write(to: deltaURL, options: .atomic)
+                try Self.runSync(executable: wineBin, args: ["regedit", "/S", deltaURL.path], cwd: prefixURL, env: env)
+
+                if let wineserver {
+                    _ = try? Self.runSync(executable: wineserver, args: ["-w"], cwd: prefixURL, env: env)
+                }
             }
 
             if useDXMT {
                 Self.deployDXMTDLLs(from: dxmtRoot, intoPrefix: prefixURL, fm: fm)
             }
 
-            if shouldApplyFontsAndRegistry {
+            if shouldApplyFontsAndRegistry || shouldSyncManagedDelta {
                 let marker = PrefixMarker(
                     schemaVersion: Self.currentPrefixSchemaVersion,
                     createdAt: Date(),
-                    windowsVersion: config.windowsVersion.rawValue
+                    windowsVersion: config.windowsVersion.rawValue,
+                    retinaMode: config.enableRetinaMode,
+                    mouseWarpOverride: config.mouseWarpOverride.registryValue ?? "disable"
                 )
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

@@ -728,9 +728,24 @@ public final class AppState {
                     .filter { $0.isRunning && $0.backend == .microWine }
                     .compactMap(\.activeWinePrefixPath)
             )
-            let effectivePrefixURL: URL? = (game.preferredBackend == .microWine)
-                ? microWineManager.resolveEffectivePrefixURL(for: game, activePrefixPaths: activeWinePrefixes)
+            let resolvedConfig = GameLaunchConfigResolver.resolve(
+                game: game,
+                globalEnhancementMode: settings.enhancementMode ?? .original,
+                globalEnhancementLimit: settings.enhancementLimit,
+                globalSpeed: settings.defaultGameSpeed,
+                globalVolume: settings.defaultGameVolume,
+                globalStartMuted: settings.defaultStartMuted,
+                runtimeDefaults: settings.runtimeDefaults
+            )
+            let containerInspection: WineContainerInspection? = (game.preferredBackend == .microWine)
+                ? microWineManager.inspectContainer(
+                    for: game,
+                    allGames: games,
+                    activePrefixPaths: activeWinePrefixes,
+                    runtimeDefaults: settings.runtimeDefaults
+                )
                 : nil
+            let effectivePrefixURL = containerInspection?.resolvedPrefixURL
 
             let plan: LaunchPlan
             do {
@@ -744,45 +759,60 @@ public final class AppState {
                     sessionID: sessionID,
                     controlSHMPath: controlChannel?.fileURL.path,
                     companionDylibURL: companionDylibURL,
-                    winePrefixOverrideURL: effectivePrefixURL
+                    winePrefixOverrideURL: effectivePrefixURL,
+                    runtimeDefaults: settings.runtimeDefaults
                 )
             } catch {
                 controlChannel?.closeAndCleanup()
                 throw error
             }
 
-            let initialSpeed = game.defaultSpeed ?? settings.defaultGameSpeed
-            let initialVolume = game.defaultVolume ?? settings.defaultGameVolume
-            let initialMuted = game.startMuted ?? settings.defaultStartMuted
-            let initialHDFactor = game.usesNativeWineWindow ? HDUpscaleFactor.off1x : (settings.enhancementMode?.factor ?? settings.defaultUpscaleFactor)
-            let initialHDStyle = settings.enhancementMode?.style ?? settings.upscaleStyle
+            let initialSpeed = resolvedConfig.speed
+            let initialVolume = resolvedConfig.volume
+            let initialMuted = resolvedConfig.startMuted
+            let hasGameDisplayOverride = game.enhancementModeOverride != nil || game.enhancementLimitOverride != nil
+            let initialHDFactor: HDUpscaleFactor
+            let initialHDStyle: HDUpscaleStyle
+            let initialLimit = resolvedConfig.enhancementLimit
+            if game.usesNativeWineWindow {
+                initialHDFactor = .off1x
+                initialHDStyle = resolvedConfig.enhancementMode.style
+            } else if !hasGameDisplayOverride && settings.enhancementMode == nil {
+                initialHDFactor = settings.defaultUpscaleFactor
+                initialHDStyle = settings.upscaleStyle
+            } else {
+                initialHDFactor = resolvedConfig.enhancementMode.factor
+                initialHDStyle = resolvedConfig.enhancementMode.style
+            }
             controlChannel?.updateControl(
                 speed: initialSpeed,
                 volume: initialVolume,
                 muted: initialMuted,
                 upscaleMode: initialHDStyle.companionModeCode(factor: initialHDFactor),
-                upscaleScaleFactor: initialHDFactor.floatScale, limitWidth: UInt32(settings.enhancementLimit.rawValue)
+                upscaleScaleFactor: initialHDFactor.floatScale,
+                limitWidth: UInt32(initialLimit.rawValue)
             )
 
             if plan.backend == .microWine, let wineExe = resolved.executableURL {
                 let prefixURL = effectivePrefixURL ?? microWineManager.prefixURL(for: game)
                 if !microWineManager.isPrefixProvisioned(at: prefixURL) {
-                    _ = microWineManager.cloneDefaultPrefixIfPossible(to: prefixURL)
+                    _ = microWineManager.cloneDefaultPrefixIfPossible(to: prefixURL, activePrefixPaths: activeWinePrefixes)
                 }
                 let alreadyBooted = microWineManager.isPrefixProvisioned(at: prefixURL)
                 let needsUpgrade = microWineManager.needsPrefixUpgrade(at: prefixURL)
-                if !alreadyBooted || needsUpgrade {
+                let needsRegistrySync = alreadyBooted && microWineManager.needsManagedRegistrySync(at: prefixURL, config: resolvedConfig.wineConfig)
+                let sharedIsBusy = (prefixURL == microWineManager.defaultPrefixURL) && activeWinePrefixes.contains(prefixURL.path)
+                if (!alreadyBooted || needsUpgrade || needsRegistrySync) && !sharedIsBusy {
                     isBusy = true
                     busyMessage = alreadyBooted
                         ? "Upgrading Micro-Wine CJK fonts & registry..."
                         : "Initializing Micro-Wine container (CJK fonts & Shift-JIS)..."
                     defer { isBusy = false; busyMessage = "" }
-                    let cfg = game.wineConfig ?? WineGameConfig()
                     try await microWineManager.provisionPrefixIfNeeded(
                         prefixURL: prefixURL,
                         wineExecutable: wineExe,
-                        config: cfg,
-                        useDXMT: microWineManager.shouldUseDXMT(config: cfg, game: game)
+                        config: resolvedConfig.wineConfig,
+                        useDXMT: microWineManager.shouldUseDXMT(config: resolvedConfig.wineConfig, game: game)
                     )
                     await refreshRuntimes()
                 }
@@ -802,7 +832,7 @@ public final class AppState {
                 session.isMuted = initialMuted
                 session.upscaleFactor = initialHDFactor
                 session.upscaleStyle = initialHDStyle
-                session.enhancementLimit = settings.enhancementLimit
+                session.enhancementLimit = initialLimit
                 session.supportsLiveSpeed = true
                 session.supportsLiveAudio = true
                 activeSessions.append(session)
@@ -816,7 +846,7 @@ public final class AppState {
                     initialMuted: initialMuted,
                     initialUpscaleFactor: initialHDFactor,
                     initialUpscaleStyle: initialHDStyle,
-                    initialLimit: settings.enhancementLimit,
+                    initialLimit: initialLimit,
                     onEnhancement: { [weak self, weak session] mode in
                         guard let session else { return }
                         self?.updateSessionControl(session, upscaleFactor: mode.factor, upscaleStyle: mode.style)
@@ -870,7 +900,7 @@ public final class AppState {
             session.isMuted = initialMuted
             session.upscaleFactor = initialHDFactor
             session.upscaleStyle = initialHDStyle
-            session.enhancementLimit = settings.enhancementLimit
+            session.enhancementLimit = initialLimit
             session.supportsLiveSpeed = (controlChannel != nil)
             session.supportsLiveAudio = (controlChannel != nil)
             session.onProcessStarted = { [weak self] _ in
@@ -1062,6 +1092,17 @@ public final class AppState {
         } catch {
             bannerError = error.localizedDescription
         }
+    }
+
+    public func saveSessionEnhancementAsGameDefault(_ session: RunningSession) async {
+        var updated = games.first(where: { $0.id == session.game.id }) ?? session.game
+        updated.enhancementModeOverride = session.enhancement
+        updated.enhancementLimitOverride = session.enhancementLimit
+        await updateGame(updated)
+        showToast(t(
+            "已将「\(session.enhancement.title(lang))」保存为本游戏默认",
+            "Saved \"\(session.enhancement.title(lang))\" as default for this game"
+        ))
     }
 
     public func toggleFavorite(_ game: GameEntry) async {

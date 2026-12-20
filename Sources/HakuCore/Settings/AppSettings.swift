@@ -42,6 +42,7 @@ public final class AppSettings {
         var pinnedMenuBarItems: [HakuMenuBarPinID] = []
         var showTelemetryInMenuBarOnlyWhenGaming: Bool = true
         var catalogSources: [GameCatalogSource] = GameSourceCatalog.defaultPresets()
+        var runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()
 
         init() {}
 
@@ -81,6 +82,7 @@ public final class AppSettings {
             pinnedMenuBarItems = try c.decodeIfPresent([HakuMenuBarPinID].self, forKey: .pinnedMenuBarItems) ?? []
             showTelemetryInMenuBarOnlyWhenGaming = try c.decodeIfPresent(Bool.self, forKey: .showTelemetryInMenuBarOnlyWhenGaming) ?? true
             catalogSources = try c.decodeIfPresent([GameCatalogSource].self, forKey: .catalogSources) ?? GameSourceCatalog.defaultPresets()
+            runtimeDefaults = try c.decodeIfPresent(GlobalRuntimeDefaults.self, forKey: .runtimeDefaults) ?? GlobalRuntimeDefaults()
         }
     }
 
@@ -237,6 +239,10 @@ public final class AppSettings {
         didSet { storedPayload.catalogSources = catalogSources; persistPayload() }
     }
 
+    public var runtimeDefaults: GlobalRuntimeDefaults {
+        didSet { storedPayload.runtimeDefaults = runtimeDefaults; persistPayload() }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let decodedPayload: StoragePayload
@@ -289,6 +295,7 @@ public final class AppSettings {
         self.pinnedMenuBarItems = normalizedPayload.pinnedMenuBarItems
         self.showTelemetryInMenuBarOnlyWhenGaming = normalizedPayload.showTelemetryInMenuBarOnlyWhenGaming
         self.catalogSources = normalizedPayload.catalogSources
+        self.runtimeDefaults = normalizedPayload.runtimeDefaults
         self.isLoading = false
     }
 
