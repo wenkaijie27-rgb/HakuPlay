@@ -767,6 +767,17 @@ public final class AppState {
                 throw error
             }
 
+            let dxmtInspection: MicroWineManager.DXMTConfigInspection? = (plan.backend == .microWine)
+                ? microWineManager.inspectDXMTConfig(
+                    config: resolvedConfig.wineConfig,
+                    gameRootURL: game.rootURL,
+                    useDXMT: microWineManager.shouldUseDXMT(config: resolvedConfig.wineConfig, game: game)
+                )
+                : nil
+            let dxmtSwapchainFactor: Double? = (dxmtInspection?.isSwapchainUpscalingActive == true)
+                ? dxmtInspection?.effectiveFactor
+                : nil
+
             let initialSpeed = resolvedConfig.speed
             let initialVolume = resolvedConfig.volume
             let initialMuted = resolvedConfig.startMuted
@@ -774,7 +785,7 @@ public final class AppState {
             let initialHDFactor: HDUpscaleFactor
             let initialHDStyle: HDUpscaleStyle
             let initialLimit = resolvedConfig.enhancementLimit
-            if game.usesNativeWineWindow {
+            if game.usesNativeWineWindow || dxmtSwapchainFactor != nil {
                 initialHDFactor = .off1x
                 initialHDStyle = resolvedConfig.enhancementMode.style
             } else if !hasGameDisplayOverride && settings.enhancementMode == nil {
@@ -790,7 +801,7 @@ public final class AppState {
                 muted: initialMuted,
                 upscaleMode: initialHDStyle.companionModeCode(factor: initialHDFactor),
                 upscaleScaleFactor: initialHDFactor.floatScale,
-                limitWidth: UInt32(initialLimit.rawValue)
+                limitWidth: UInt32(dxmtSwapchainFactor != nil ? 0 : initialLimit.rawValue)
             )
 
             if plan.backend == .microWine, let wineExe = resolved.executableURL {
@@ -895,6 +906,7 @@ public final class AppState {
             let session = RunningSession(id: sessionID, game: game, backend: plan.backend)
             session.controlChannel = controlChannel
             session.activeWinePrefixPath = effectivePrefixURL?.path
+            session.dxmtSwapchainUpscalingFactor = dxmtSwapchainFactor
             session.speedMultiplier = initialSpeed
             session.volume = initialVolume
             session.isMuted = initialMuted
@@ -1365,7 +1377,9 @@ public final class AppState {
             session.isMuted = muted
         }
         if let limit { session.enhancementLimit = limit }
-        if let upscaleFactor, session.allowsEnhancement {
+        if session.isDXMTSwapchainUpscalingActive {
+            session.upscaleFactor = .off1x
+        } else if let upscaleFactor, session.allowsEnhancement {
             session.upscaleFactor = upscaleFactor
         }
         if let upscaleStyle {

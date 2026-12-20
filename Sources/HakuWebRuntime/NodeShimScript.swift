@@ -463,9 +463,9 @@ public enum NodeShimScript {
                 vec3 mn = min(min(min(n, s), min(w, e)), c);
                 vec3 mx = max(max(max(n, s), max(w, e)), c);
                 vec3 hMn = mn / max(4.0 * mx, vec3(1e-4));
-                vec3 hMx = (1.0 - mx) / max(4.0 * mn - 4.0, vec3(-1e-4));
+                vec3 hMx = (1.0 - mx) / max(4.0 * (1.0 - mn), vec3(1e-4));
                 vec3 lRGB = max(-hMn, -hMx);
-                float lobe = max(-0.24 * clamp(uSharpness, 0.0, 1.0), min(max(lRGB.r, max(lRGB.g, lRGB.b)), 0.0));
+                float lobe = max(-0.1875 * clamp(uSharpness, 0.0, 1.0), min(max(lRGB.r, max(lRGB.g, lRGB.b)), 0.0));
                 vec3 res = (c + (n + s + w + e) * lobe) / max(1.0 + 4.0 * lobe, 1e-4);
                 float a = texture(uTex, vUV).a;
                 oColor = vec4(clamp(res, 0.0, 1.0), a);

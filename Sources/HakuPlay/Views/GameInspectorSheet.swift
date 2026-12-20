@@ -648,10 +648,74 @@ struct GameInspectorSheet: View {
             TextField(t("DLL 覆盖（如 dinput8=n,b）", "DLL Overrides (e.g. dinput8=n,b)"), text: wineConfigBinding.dllOverrides)
             TextField(t("DXMT 进程级配置 (DXMT_CONFIG)", "DXMT Config (DXMT_CONFIG)"), text: wineConfigBinding.dxmtConfigOverride)
 
+            let draftWineCfg = model.draft.wineConfig ?? defaultWineConfigFromGlobals
+            let dxmtReady = appState.microWineManager.isDXMTInstalled()
+            let metalFXReady = MetalFXCapability.current.supportsMetalFXSpatial
+            let willUseDXMT = appState.microWineManager.shouldUseDXMT(config: draftWineCfg, game: model.draft)
+            let dxmtInspection = appState.microWineManager.inspectDXMTConfig(
+                config: draftWineCfg,
+                gameRootURL: model.draft.rootURL,
+                useDXMT: willUseDXMT
+            )
+            let canPickDXMTSwapchain = dxmtReady && metalFXReady && willUseDXMT
+
+            VStack(alignment: .leading, spacing: 4) {
+                Picker(t("DXMT MetalFX 交换链超分 (D3D11 · 需重启)", "DXMT MetalFX Swapchain (D3D11 · Relaunch)"), selection: wineConfigBinding.dxmtMetalFXSwapchain) {
+                    ForEach(DXMTMetalFXSwapchainMode.allCases) { mode in
+                        Text(mode.localizedTitle(appState.lang)).tag(mode)
+                    }
+                }
+                .disabled(!canPickDXMTSwapchain)
+
+                if !dxmtReady {
+                    Text(t("尚未安装 DXMT，可前往「运行时管理」一键安装。", "DXMT is not installed. Install it from Runtime Manager."))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if !metalFXReady {
+                    Text(t("当前 GPU 不支持 MetalFX 空间缩放。", "This GPU does not support MetalFX spatial scaling."))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if !willUseDXMT {
+                    Text(t("当前图形后端为 WineD3D（或自动避开 2D 引擎），需切换至 DXMT 后才生效。", "Graphics backend is WineD3D (or auto-skipped for 2D engines); switch to DXMT to enable."))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if dxmtInspection.isSwapchainUpscalingActive, let factor = dxmtInspection.effectiveFactor {
+                    let factorStr = factor.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", factor) : String(format: "%.1f", factor)
+                    let sourceText: String = {
+                        switch dxmtInspection.source {
+                        case .dxmtConfigOverride: return t("DXMT_CONFIG 覆盖", "DXMT_CONFIG override")
+                        case .gameConfFile: return t("游戏目录 dxmt.conf", "game dxmt.conf")
+                        default: return t("本游戏设置", "game setting")
+                        }
+                    }()
+                    Label(
+                        t("已检测到 DXMT MetalFX 交换链超分（\(factorStr)×，来源：\(sourceText)）；启动时将自动暂停外层窗口增强以避免双重缩放。",
+                          "DXMT MetalFX swapchain active (\(factorStr)× from \(sourceText)); outer window enhancement pauses automatically to avoid double scaling."),
+                        systemImage: "sparkles.rectangle.stack"
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.blue)
+                }
+            }
+
             Button(t("打开容器 C: 盘目录", "Open Prefix C: Drive")) {
                 appState.openWinePrefixDriveC(for: model.draft)
             }
             .buttonStyle(.bordered)
+
+            if model.draft.engine == .rpgMakerRGSS && model.draft.preferredBackend == .microWine {
+                Label(
+                    t(
+                        "RGSS3 音频提示：在 Rosetta 2 下，部分 RPG Maker VX Ace 游戏在解码 OGG 背景音乐时可能出现约 187 ms 的周期性微卡顿（由 RGSS300.dll 内部解码锁触发）。若本作不依赖仅限 Windows 的 DLL，可将「运行组件」切换为原生 mkxp-z（Metal + arm64），既可消除卡顿又能完整保留 LOOPSTART/LOOPLENGTH 无缝循环。",
+                        "RGSS3 Audio Note: Under Rosetta 2, decoding OGG BGM inside RGSS300.dll may cause periodic ~187 ms stalls due to an internal lock. If this game doesn't require Windows-only DLLs, switch Runtime Backend to native mkxp-z (Metal + arm64) to eliminate stalls while preserving LOOPSTART/LOOPLENGTH loop points."
+                    ),
+                    systemImage: "waveform.path.ecg"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(8)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+            }
         }
     }
 

@@ -483,6 +483,8 @@ public final class RunningSession: Identifiable {
 
     public var controlChannel: SessionControlChannel?
     public var activeWinePrefixPath: String?
+    public var dxmtSwapchainUpscalingFactor: Double? = nil
+    public var isDXMTSwapchainUpscalingActive: Bool { (dxmtSwapchainUpscalingFactor ?? 0) > 1.0 }
     public var speedMultiplier: Double = 1.0
     public var volume: Double = 1.0
     public var isMuted: Bool = false

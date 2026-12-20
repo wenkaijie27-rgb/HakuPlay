@@ -903,17 +903,19 @@ static OSStatus haku_audio_render_trampoline(
     void *origRefCon = NULL;
     AudioUnit unit = NULL;
     AudioStreamBasicDescription asbd;
+    memset(&asbd, 0, sizeof(asbd));
     bool hasASBD = false;
 
-    os_unfair_lock_lock(&g_audioLock);
-    if (slot && slot->active && slot->origProc) {
-        origProc = slot->origProc;
-        origRefCon = slot->origRefCon;
-        unit = slot->unit;
-        asbd = slot->asbd;
-        hasASBD = slot->hasASBD;
+    /* Lock-free fast path for real-time CoreAudio I/O thread: never block on g_audioLock. */
+    if (slot && __atomic_load_n(&slot->active, __ATOMIC_ACQUIRE)) {
+        origProc = __atomic_load_n(&slot->origProc, __ATOMIC_RELAXED);
+        origRefCon = __atomic_load_n(&slot->origRefCon, __ATOMIC_RELAXED);
+        unit = __atomic_load_n(&slot->unit, __ATOMIC_RELAXED);
+        if (__atomic_load_n(&slot->hasASBD, __ATOMIC_ACQUIRE)) {
+            asbd = slot->asbd;
+            hasASBD = true;
+        }
     }
-    os_unfair_lock_unlock(&g_audioLock);
 
     if (!origProc) {
         if (ioData) {
@@ -931,15 +933,19 @@ static OSStatus haku_audio_render_trampoline(
         return err;
     }
 
-    if (!hasASBD && unit != NULL) {
+    if (!hasASBD && unit != NULL && !__atomic_load_n(&slot->hasASBD, __ATOMIC_ACQUIRE)) {
         UInt32 sz = sizeof(asbd);
-        if (AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, inBusNumber, &asbd, &sz) == noErr) {
-            os_unfair_lock_lock(&g_audioLock);
-            if (slot->active && slot->unit == unit) {
-                slot->asbd = asbd;
-                slot->hasASBD = true;
+        AudioStreamBasicDescription fetched;
+        memset(&fetched, 0, sizeof(fetched));
+        if (AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, inBusNumber, &fetched, &sz) == noErr) {
+            if (os_unfair_lock_trylock(&g_audioLock)) {
+                if (slot->active && slot->unit == unit && !slot->hasASBD) {
+                    slot->asbd = fetched;
+                    __atomic_store_n(&slot->hasASBD, true, __ATOMIC_RELEASE);
+                }
+                os_unfair_lock_unlock(&g_audioLock);
             }
-            os_unfair_lock_unlock(&g_audioLock);
+            asbd = fetched;
             hasASBD = true;
         }
     }
@@ -1006,8 +1012,8 @@ static HakuAudioSlot *haku_find_or_alloc_audio_slot_locked(AudioUnit unit, bool 
     }
     if (allocateIfMissing && freeSlot) {
         memset(freeSlot, 0, sizeof(*freeSlot));
-        freeSlot->unit = unit;
-        freeSlot->active = true;
+        __atomic_store_n(&freeSlot->unit, unit, __ATOMIC_RELAXED);
+        __atomic_store_n(&freeSlot->active, true, __ATOMIC_RELEASE);
         return freeSlot;
     }
     return NULL;
@@ -1029,8 +1035,9 @@ static OSStatus haku_AudioUnitSetProperty(
                 os_unfair_lock_lock(&g_audioLock);
                 HakuAudioSlot *slot = haku_find_or_alloc_audio_slot_locked(inUnit, true);
                 if (slot) {
-                    slot->origProc = cb->inputProc;
-                    slot->origRefCon = cb->inputProcRefCon;
+                    __atomic_store_n(&slot->origProc, cb->inputProc, __ATOMIC_RELAXED);
+                    __atomic_store_n(&slot->origRefCon, cb->inputProcRefCon, __ATOMIC_RELAXED);
+                    __atomic_store_n(&slot->active, true, __ATOMIC_RELEASE);
                     uint32_t count = 0;
                     for (int i = 0; i < HAKU_MAX_AUDIO_SLOTS; i++) {
                         if (g_audioSlots[i].active) count++;
@@ -1053,7 +1060,7 @@ static OSStatus haku_AudioUnitSetProperty(
             HakuAudioSlot *slot = haku_find_or_alloc_audio_slot_locked(inUnit, false);
             if (slot) {
                 slot->asbd = *fmt;
-                slot->hasASBD = true;
+                __atomic_store_n(&slot->hasASBD, true, __ATOMIC_RELEASE);
             }
             os_unfair_lock_unlock(&g_audioLock);
         }
@@ -1721,12 +1728,22 @@ static void haku_wait_for_reader(HakuSurfaceGate *gate) {
 
 @implementation HakuMetalPresenterView
 
+static CGFloat haku_default_backing_scale(NSWindow *win) {
+    if (win) {
+        if (win.backingScaleFactor > 0.0) return win.backingScaleFactor;
+        if (win.screen && win.screen.backingScaleFactor > 0.0) return win.screen.backingScaleFactor;
+    }
+    NSScreen *mainScreen = [NSScreen mainScreen];
+    if (mainScreen && mainScreen.backingScaleFactor > 0.0) return mainScreen.backingScaleFactor;
+    return 1.0;
+}
+
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
         _lock = OS_UNFAIR_LOCK_INIT;
         _cachedLogicalSize = frameRect.size;
-        _cachedBackingScale = 2.0;
+        _cachedBackingScale = haku_default_backing_scale(nil);
         self.wantsLayer = YES;
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
         self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -1837,7 +1854,7 @@ static void haku_wait_for_reader(HakuSurfaceGate *gate) {
     CGFloat backing = _cachedBackingScale;
     if ([NSThread isMainThread]) {
         boundsSz = self.bounds.size;
-        backing = self.window ? self.window.backingScaleFactor : 2.0;
+        backing = haku_default_backing_scale(self.window);
         _cachedLogicalSize = boundsSz;
         _cachedBackingScale = backing;
     }
@@ -2148,7 +2165,7 @@ static void haku_publish_original_state(HakuWindowScaleState *st,
         srcH = (uint32_t)llround(fmax(nativeSz.height, 0.0));
     }
     if (displayW == 0 || displayH == 0) {
-        CGFloat backing = (st && st.lastBackingScale > 0.0) ? st.lastBackingScale : 2.0;
+        CGFloat backing = (st && st.lastBackingScale > 0.0) ? st.lastBackingScale : haku_default_backing_scale(nil);
         if (nativeSz.width > 0.0 && nativeSz.height > 0.0) {
             displayW = (uint32_t)llround(nativeSz.width * backing);
             displayH = (uint32_t)llround(nativeSz.height * backing);
@@ -2231,7 +2248,7 @@ static void haku_update_wine_window_geometry_state(NSWindow *win) {
     if (st.applyingWineFrame) return;
     if (!st.hasNativeContentSize && (sz.width < 320.0 || sz.height < 200.0)) return;
     if (!st) st = haku_scale_state_for_window(win, YES);
-    st.lastBackingScale = win.backingScaleFactor > 0.0 ? win.backingScaleFactor : 2.0;
+    st.lastBackingScale = haku_default_backing_scale(win);
     if (!st.hasNativeContentSize) {
         st.nativeContentSize = sz;
         st.hasNativeContentSize = YES;
@@ -2535,7 +2552,7 @@ static void haku_WineContentView_updateLayer(id selfObj, SEL _cmd) {
             st.presenterView.hidden = YES;
         }
         CGSize bounds = view.bounds.size;
-        CGFloat backing = win.backingScaleFactor > 0.0 ? win.backingScaleFactor : 2.0;
+        CGFloat backing = haku_default_backing_scale(win);
         uint32_t dw = (uint32_t)llround(fmax(bounds.width, 0.0) * backing);
         uint32_t dh = (uint32_t)llround(fmax(bounds.height, 0.0) * backing);
         haku_publish_original_state(st, w, h, dw, dh, false);
@@ -2589,7 +2606,7 @@ static void haku_start_presenter_watcher_if_needed(void) {
                     haku_present_static_window_frame_if_needed(w, st);
                 } else {
                     CGSize bounds = w.contentView ? w.contentView.bounds.size : CGSizeZero;
-                    CGFloat backing = w.backingScaleFactor > 0.0 ? w.backingScaleFactor : 2.0;
+                    CGFloat backing = haku_default_backing_scale(w);
                     uint32_t srcW = (uint32_t)llround(fmax(st.nativeContentSize.width, 0.0));
                     uint32_t srcH = (uint32_t)llround(fmax(st.nativeContentSize.height, 0.0));
                     uint32_t dw = (uint32_t)llround(fmax(bounds.width, 0.0) * backing);
@@ -2669,8 +2686,19 @@ static void haku_install_wine_window_hooks_if_available(void) {
                                          NSWindowDidChangeScreenProfileNotification]) {
         [center addObserverForName:change object:nil queue:nil usingBlock:^(NSNotification *note) {
             NSWindow *window = note.object;
-            HakuMetalPresenterView *view = haku_scale_state_for_window(window, NO).presenterView;
-            [view syncViewportLogicalSize:window.contentView.bounds.size backingScale:window.backingScaleFactor];
+            HakuWindowScaleState *st = haku_scale_state_for_window(window, NO);
+            CGFloat backing = haku_default_backing_scale(window);
+            if (st) st.lastBackingScale = backing;
+            HakuMetalPresenterView *view = st.presenterView;
+            [view syncViewportLogicalSize:window.contentView.bounds.size backingScale:backing];
+            if (st && haku_current_upscale_mode() == 0 && st.hasNativeContentSize) {
+                CGSize bounds = window.contentView ? window.contentView.bounds.size : CGSizeZero;
+                uint32_t srcW = (uint32_t)llround(fmax(st.nativeContentSize.width, 0.0));
+                uint32_t srcH = (uint32_t)llround(fmax(st.nativeContentSize.height, 0.0));
+                uint32_t dw = (uint32_t)llround(fmax(bounds.width, 0.0) * backing);
+                uint32_t dh = (uint32_t)llround(fmax(bounds.height, 0.0) * backing);
+                haku_publish_original_state(st, srcW, srcH, dw, dh, true);
+            }
         }];
     }
     [center addObserverForName:NSWindowWillEnterFullScreenNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
@@ -2842,7 +2870,7 @@ static void haku_gl_present_to_metal_if_needed(CGLContextObj ctx, bool isSwapBuf
             haku_ensure_presenter_attached_on_main(gameWin, NO);
         }
         CGSize nativeSz = winState ? winState.nativeContentSize : CGSizeZero;
-        CGFloat backing = (winState && winState.lastBackingScale > 0.0) ? winState.lastBackingScale : 2.0;
+        CGFloat backing = (winState && winState.lastBackingScale > 0.0) ? winState.lastBackingScale : haku_default_backing_scale(gameWin);
         uint32_t srcW = (uint32_t)llround(fmax(nativeSz.width, 0.0));
         uint32_t srcH = (uint32_t)llround(fmax(nativeSz.height, 0.0));
         uint32_t dw = (uint32_t)llround(fmax(nativeSz.width, 0.0) * backing);

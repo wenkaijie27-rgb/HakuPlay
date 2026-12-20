@@ -1003,6 +1003,20 @@ struct SettingsView: View {
                             .padding(.vertical, 3)
                             .background((cap.supportsMetalFXSpatial ? Color.green : Color.blue).opacity(0.18), in: Capsule())
                             .foregroundStyle(cap.supportsMetalFXSpatial ? .green : .blue)
+                        if cap.deviceName != "Unavailable" {
+                            let memKind = cap.hasUnifiedMemory
+                                ? t("统一内存", "Unified Memory")
+                                : (cap.isLowPower ? t("集显", "Integrated GPU") : t("独立显卡", "Discrete GPU"))
+                            let budgetGB = cap.recommendedMaxWorkingSetBytes > 0
+                                ? String(format: "%.1f GB", Double(cap.recommendedMaxWorkingSetBytes) / 1_073_741_824.0)
+                                : nil
+                            let detail = [cap.deviceName, memKind, budgetGB].compactMap { $0 }.joined(separator: " · ")
+                            Text(detail)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                         Spacer()
                     }
 

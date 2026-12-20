@@ -355,6 +355,42 @@ public enum WineWindowsVersion: String, Codable, CaseIterable, Identifiable, Sen
     }
 }
 
+public enum DXMTMetalFXSwapchainMode: String, Codable, CaseIterable, Identifiable, Sendable, Hashable {
+    case off
+    case x1_5 = "1.5"
+    case x2_0 = "2.0"
+
+    public var id: String { rawValue }
+
+    public var factor: Double? {
+        switch self {
+        case .off: return nil
+        case .x1_5: return 1.5
+        case .x2_0: return 2.0
+        }
+    }
+
+    public func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .off:
+            return L10n.t("关闭（默认 · 使用外层窗口增强）", "Off (Default · Use outer enhancement)", lang)
+        case .x1_5:
+            return L10n.t("1.5×（D3D11 原生 MetalFX 交换链）", "1.5× (Native D3D11 MetalFX swapchain)", lang)
+        case .x2_0:
+            return L10n.t("2.0×（D3D11 原生 MetalFX 交换链）", "2.0× (Native D3D11 MetalFX swapchain)", lang)
+        }
+    }
+
+    public func localizedDescription(_ lang: AppLanguage) -> String {
+        switch self {
+        case .off:
+            return L10n.t("不启用 DXMT 内部交换链超分，由 Playfolio 按窗口按需增强。", "Leave DXMT swapchain upscaling off; Playfolio handles window-adaptive enhancement.", lang)
+        case .x1_5, .x2_0:
+            return L10n.t("仅对支持 DXMT (D3D10/11) 且硬件支持 MetalFX 的游戏生效；启用后将自动暂停外层窗口增强以避免双重缩放（需重启生效）。", "Applies to D3D10/11 DXMT games on MetalFX-capable GPUs; automatically pauses outer window enhancement to prevent double scaling (relaunch required).", lang)
+        }
+    }
+}
+
 public struct WineGameConfig: Codable, Sendable, Hashable {
     public var graphicsBackend: WineGraphicsBackend
     public var prefixMode: WinePrefixMode
@@ -367,6 +403,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
     public var dllOverrides: String
     public var mouseWarpOverride: WineMouseWarpOverride
     public var dxmtConfigOverride: String
+    public var dxmtMetalFXSwapchain: DXMTMetalFXSwapchainMode
 
     public init(
         graphicsBackend: WineGraphicsBackend = .auto,
@@ -379,7 +416,8 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         virtualDesktop: String? = nil,
         dllOverrides: String = "",
         mouseWarpOverride: WineMouseWarpOverride = .inherit,
-        dxmtConfigOverride: String = ""
+        dxmtConfigOverride: String = "",
+        dxmtMetalFXSwapchain: DXMTMetalFXSwapchainMode = .off
     ) {
         self.graphicsBackend = graphicsBackend
         self.prefixMode = prefixMode
@@ -392,6 +430,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         self.dllOverrides = dllOverrides
         self.mouseWarpOverride = mouseWarpOverride
         self.dxmtConfigOverride = dxmtConfigOverride
+        self.dxmtMetalFXSwapchain = dxmtMetalFXSwapchain
     }
 
     public init(from decoder: Decoder) throws {
@@ -407,6 +446,7 @@ public struct WineGameConfig: Codable, Sendable, Hashable {
         dllOverrides = try c.decodeIfPresent(String.self, forKey: .dllOverrides) ?? ""
         mouseWarpOverride = try c.decodeIfPresent(WineMouseWarpOverride.self, forKey: .mouseWarpOverride) ?? .inherit
         dxmtConfigOverride = try c.decodeIfPresent(String.self, forKey: .dxmtConfigOverride) ?? ""
+        dxmtMetalFXSwapchain = try c.decodeIfPresent(DXMTMetalFXSwapchainMode.self, forKey: .dxmtMetalFXSwapchain) ?? .off
     }
 
     public func hasRegistryDivergence(comparedTo defaults: GlobalRuntimeDefaults) -> Bool {

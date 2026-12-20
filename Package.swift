@@ -67,7 +67,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HakuCoreTests",
-            dependencies: ["HakuCore"],
+            dependencies: ["HakuCore", "HakuWebRuntime"],
             path: "Tests/HakuCoreTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6)

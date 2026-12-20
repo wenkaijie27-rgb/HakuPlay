@@ -439,6 +439,92 @@ public struct MicroWineManager: Sendable {
         return hasWine32on64(executableURL: executableURL) ? "CrossOver wine32on64" : "Wine WoW64"
     }
 
+    public enum DXMTMetalFXSource: String, Sendable, Equatable {
+        case none
+        case playfolioSetting
+        case dxmtConfigOverride
+        case gameConfFile
+    }
+
+    public struct DXMTConfigInspection: Sendable, Equatable {
+        public let isSwapchainUpscalingActive: Bool
+        public let effectiveFactor: Double?
+        public let source: DXMTMetalFXSource
+        public let hasGameLocalConf: Bool
+
+        public init(
+            isSwapchainUpscalingActive: Bool = false,
+            effectiveFactor: Double? = nil,
+            source: DXMTMetalFXSource = .none,
+            hasGameLocalConf: Bool = false
+        ) {
+            self.isSwapchainUpscalingActive = isSwapchainUpscalingActive
+            self.effectiveFactor = effectiveFactor
+            self.source = source
+            self.hasGameLocalConf = hasGameLocalConf
+        }
+    }
+
+    private static func parseDXMTUpscaleFactor(fromConfigString text: String, separator: Character) -> Double? {
+        for rawEntry in text.split(separator: separator) {
+            let trimmed = rawEntry.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix("[") { continue }
+            let parts = trimmed.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            let key = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if key == "d3d11.metalspatialupscalefactor" {
+                let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                return Double(value)
+            }
+        }
+        return nil
+    }
+
+    public func inspectDXMTConfig(
+        config: WineGameConfig,
+        gameRootURL: URL,
+        useDXMT: Bool
+    ) -> DXMTConfigInspection {
+        let localConfURL = gameRootURL.appendingPathComponent("dxmt.conf")
+        let hasLocalConf = FileManager.default.fileExists(atPath: localConfURL.path)
+        guard useDXMT else {
+            return DXMTConfigInspection(hasGameLocalConf: hasLocalConf)
+        }
+
+        // Priority: explicit DXMT_CONFIG override > Playfolio per-game selector > local game dxmt.conf
+        if let overrideFactor = Self.parseDXMTUpscaleFactor(fromConfigString: config.dxmtConfigOverride, separator: ";") {
+            let active = overrideFactor > 1.0
+            return DXMTConfigInspection(
+                isSwapchainUpscalingActive: active,
+                effectiveFactor: active ? overrideFactor : nil,
+                source: .dxmtConfigOverride,
+                hasGameLocalConf: hasLocalConf
+            )
+        }
+
+        if let selectedFactor = config.dxmtMetalFXSwapchain.factor, selectedFactor > 1.0 {
+            return DXMTConfigInspection(
+                isSwapchainUpscalingActive: true,
+                effectiveFactor: selectedFactor,
+                source: .playfolioSetting,
+                hasGameLocalConf: hasLocalConf
+            )
+        }
+
+        if hasLocalConf, let confText = try? String(contentsOf: localConfURL, encoding: .utf8),
+           let fileFactor = Self.parseDXMTUpscaleFactor(fromConfigString: confText, separator: "\n"),
+           fileFactor > 1.0 {
+            return DXMTConfigInspection(
+                isSwapchainUpscalingActive: true,
+                effectiveFactor: fileFactor,
+                source: .gameConfFile,
+                hasGameLocalConf: true
+            )
+        }
+
+        return DXMTConfigInspection(hasGameLocalConf: hasLocalConf)
+    }
+
     public func shouldUseDXMT(config: WineGameConfig, game: GameEntry? = nil) -> Bool {
         guard isDXMTInstalled() else { return false }
         switch config.graphicsBackend {
@@ -614,9 +700,23 @@ public struct MicroWineManager: Sendable {
             overrides.append(extraOverrides)
         }
         env["WINEDLLOVERRIDES"] = overrides.joined(separator: ";")
+        let dxmtInspection = inspectDXMTConfig(config: config, gameRootURL: game.rootURL, useDXMT: useDXMT)
         let trimmedDXMTConfig = config.dxmtConfigOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        var effectiveDXMTConfigParts: [String] = []
         if useDXMT && !trimmedDXMTConfig.isEmpty {
-            env["DXMT_CONFIG"] = trimmedDXMTConfig
+            effectiveDXMTConfigParts.append(trimmedDXMTConfig)
+        }
+        if useDXMT && dxmtInspection.isSwapchainUpscalingActive, let factor = dxmtInspection.effectiveFactor {
+            if env["DXMT_METALFX_SPATIAL_SWAPCHAIN"] != "0" {
+                env["DXMT_METALFX_SPATIAL_SWAPCHAIN"] = "1"
+            }
+            if dxmtInspection.source == .playfolioSetting {
+                let factorStr = factor.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", factor) : String(format: "%.1f", factor)
+                effectiveDXMTConfigParts.append("d3d11.metalSpatialUpscaleFactor=\(factorStr)")
+            }
+        }
+        if useDXMT && !effectiveDXMTConfigParts.isEmpty {
+            env["DXMT_CONFIG"] = effectiveDXMTConfigParts.joined(separator: ";")
         }
         env["HAKU_SAVE_DIR"] = saveDirectoryURL.path
         if config.enableMetalHUD {
@@ -637,7 +737,12 @@ public struct MicroWineManager: Sendable {
             "Locale: \(localeValue) · ESync: \(config.enableESync ? "ON" : "OFF")"
         ]
         if useDXMT {
-            notes.append("Graphics: DXMT (D3D10/11 → Metal)")
+            if dxmtInspection.isSwapchainUpscalingActive, let factor = dxmtInspection.effectiveFactor {
+                let factorStr = factor.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", factor) : String(format: "%.1f", factor)
+                notes.append("Graphics: DXMT MetalFX Swapchain (\(factorStr)×) · outer window upscaling paused")
+            } else {
+                notes.append("Graphics: DXMT (D3D10/11 → Metal)")
+            }
         } else {
             notes.append("Graphics: WineD3D (OpenGL / DirectDraw)")
         }

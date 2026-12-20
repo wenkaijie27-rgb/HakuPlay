@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-20 06:42 PST · Stage P3 已完成（`0.9.1 build 18` 本地候选包）。** 完成 G4 音频根因核验与 CoreAudio 实时线程无锁化加固（确认《竞技场之神》126 首 OGG 含 `LOOPSTART`/`LOOPLENGTH` 循环注释，拒绝盲目 OGG→WAV 转换并在检查器中指引无 Win DLL 的 RGSS3 切原生 `mkxp-z`）；修复 WebGL2 `fsCrisp` RCAS 分母符号 bug 并经真实 `WKWebView` 离屏探针验过（`flatMaxDiff=0`, `changedPixels=38378`, `edgeDeltaMax=28`, 0 JS/WebGL 错误）；原生 Metal FSR 1.0 离屏 A/B 实测 `hakuFSR1RCAS` 后因 `flat_max=3`、`halo_p99=10.75` 依数据门槛保留现行 `hakuFSR1EASU + hakuReconstruct`；新增 `DXMTMetalFXSwapchainMode` / `DXMTConfigInspection` 与外层增强双重缩放互斥；去除 `HakuCompanion.m` 硬编码 `2.0` 缩放因子并扩展 `MetalFXCapability` 硬件能力元数据。103/103 单测全过，双架构签名候选包位于 [dist/P3/Playfolio.app](dist/P3/Playfolio.app) 与 [dist/P3/Playfolio Lite.app](<dist/P3/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P4。
+
 **2026-12-20 06:05 PST · Stage P2 已完成（`0.9.1 build 17` 本地候选包 + 基线提交准备就绪）。** 落地 [Playfolio-Display-and-Overrides.md](docs/Playfolio-Display-and-Overrides.md) 中的分层高级配置覆盖与 Wine 容器防污染隔离：新增 `GameLaunchConfigResolver` 四层继承、Micro-Wine 只读容器巡检与确定性 `game-<UUID>` 锁定/防误删/增量 `regedit` 同步/进程级 `DXMT_CONFIG`、多引擎已验证参数透传、UUID 优先跨机备份匹配及空间安全参数数组 UI。98/98 单测与真实 Wine A/B 双前缀注册表隔离实机验证全通；候选包在 [dist/P2/Playfolio.app](dist/P2/Playfolio.app) 与 [dist/P2/Playfolio Lite.app](<dist/P2/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P3。
 
 **2026-12-20 02:45 PST · Stage P1 已完成（`0.9.1 build 16` 本地候选包 + 基线收敛）。** 修复切后台 FPS 滞留、GDI/OpenGL 原画（`HakuOriginal`）回执、WebGL2 高度上限及切回原画时的 `origCAF` 缺失异常；`build-app.sh` 新增 `--output-dir`。92/92 单测、隔离双游戏（《竞技场之神》OpenGL + 《传说陨落》GDI）并发全档位往返及 `WKWebView` 离屏探针全部通过；候选包在 [dist/P1/Playfolio.app](dist/P1/Playfolio.app) 与 [dist/P1/Playfolio Lite.app](<dist/P1/Playfolio Lite.app>)，未覆盖运行中的旧版 `dist/Playfolio.app`（PID 66285），未推送 GitHub。下一步进入 Stage P2。
@@ -32,6 +34,45 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-20 06:42 PST · Stage P3 音频实时线程加固、RCAS 评估修复、DXMT MetalFX 交换链互斥与跨设备能力
+
+- **需求与接手基线**：用户确认推进 Stage P3，并询问项目中 OpenGL 代码是否属于 Wine 必需、能否进一步改用原生 Metal。接手基线为 Stage P2 本地提交 `7be49d8`（`main` 分支，另有历史未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。全程未改动用户游戏目录/存档/正式 Wine 前缀或运行中进程，未覆盖 `dist/Playfolio.app`，未执行 `git push`。
+- **OpenGL vs Metal 审计结论（已同步回复用户）**：
+  - 全部 Tier 1/2 原生运行时（`EasyRPG Player`、`KirikiriSDL2`、`mkxp-z`、`Ruffle`）二进制 `otool -L` 均已链接原生 `Metal.framework`；`HakuMetalPresenter` 超分合成管线也完全运行在 Metal / MetalFX 上；`HakuWebRuntime` 走 `WKWebView` 内 WebGL2（底层由 WebKit ANGLE → Metal）。
+  - `HakuCompanion.m` 中的 `OpenGL/CGL` 钩子（`CGLFlushDrawable` / `glFlush` / `NSOpenGLContext` / `CGLTexImageIOSurface2D`）**专门用于拦截 Wine / WineD3D（如 RPG Maker RGSS、DirectDraw/D3D9）和少量遗留 GL2 游戏**（如 Ren'Py `gl2`、ONScripter SDL2）。数据通过零拷贝 `IOSurface` 送入 Metal，不在游戏逻辑外强改 Wine 内部渲染后端；D3D10/11 游戏可通过可选 **DXMT** 走原生 Metal，RGSS3 无 Win DLL 游戏可切原生 **mkxp-z（Metal + arm64）**。
+- **关键决策**：
+  1. **拒绝盲目 OGG→WAV 预解码缓存**：只读 `ffprobe` 核验《竞技场之神》`Audio/BGM` 共 **126 个 OGG（264.42 MB）**，抽查曲目全部携带 Vorbis `LOOPSTART` / `LOOPLENGTH` 无缝循环注释。全量转 WAV 将膨胀至 ~2.6 GB 且破坏 `RGSS300.dll` 循环点；根因在 Rosetta 2 下 `RGSS300.dll` 内部 32 位解码锁（Wine DirectSound 调参无法消除）。因此改为加固 CoreAudio 回调为无锁快路径，并在 `GameInspectorSheet` 为 RGSS3+Micro-Wine 增加切换原生 `mkxp-z` 的提示。
+  2. **RCAS 数据门槛决策**：修复 WebGL2 `fsCrisp` 符号 bug（`4.0 * (1.0 - mn)`，限幅 `0.1875`）；而在 `/tmp/PlayfolioP3RCAS.*` 隔离拷贝中对原生 Metal FSR 1.0 `hakuFSR1RCAS` 做 A/B 实测（`1920×1440`，工作 `1280×960`）：GPU p50 `0.619 → 0.780 ms`（`+0.161 ms`），edge contrast `24.066 → 27.369`（`+13.7%`），但 `flat_max = 3`（p99 = `1`）且 `halo_p99 = 10.750 / halo_max = 25.750`，1px pan MAE `0.000 → 0.000`。依预设零光晕/低平色漂移门槛，**不合入原生 `HakuCompanion.m`**，保留已验证的 `hakuFSR1EASU + hakuReconstruct`。
+  3. **DXMT MetalFX 交换链互斥**：按 `DXMT_CONFIG 覆盖 > Playfolio 游戏设置 > 游戏目录 dxmt.conf（只读）` 解析，启用时向进程注入 `DXMT_METALFX_SPATIAL_SWAPCHAIN=1` 与 `d3d11.metalSpatialUpscaleFactor`，并强制暂停该会话的外层窗口增强以避免双重缩放（磁盘原偏好保留不篡改，且不影响倍速/音量/等比缩放）。
+- **实际变更（文件与符号）**：
+  1. [HakuCompanion.m](Sources/HakuCompanion/HakuCompanion.m)：`haku_audio_render_trampoline` / `haku_find_or_alloc_audio_slot_locked` / `haku_AudioUnitSetProperty` 改为 `__ATOMIC_ACQUIRE` / `__ATOMIC_RELEASE` 无锁快路径 + `os_unfair_lock_trylock`（避免 CoreAudio 实时 I/O 线程阻塞）；新增 `haku_default_backing_scale(NSWindow *)` 替换全文件 8 处硬编码 `2.0` 缩放因子并在 `NSWindowDidChangeScreenNotification` / `NSWindowDidChangeScreenProfileNotification` 同步 `lastBackingScale` 及原画状态。
+  2. [NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)：修复 `fsCrisp` RCAS 分母符号 bug（`4.0 * mn - 4.0` → `4.0 * (1.0 - mn)`，限幅 `-0.24` → `-0.1875`）。
+  3. [GameEngine.swift](Sources/HakuCore/Models/GameEngine.swift)：新增 `DXMTMetalFXSwapchainMode`（`off` / `1.5` / `2.0`）与 `WineGameConfig.dxmtMetalFXSwapchain`（向后兼容旧 JSON）。
+  4. [MicroWineManager.swift](Sources/HakuCore/Runtime/MicroWineManager.swift)：新增 `DXMTMetalFXSource`、`DXMTConfigInspection`、`parseDXMTUpscaleFactor`、`inspectDXMTConfig(config:gameRootURL:useDXMT:)`；更新 `buildLaunchEnvironmentAndArgs` 注入 `DXMT_METALFX_SPATIAL_SWAPCHAIN=1` 并无损合并 `DXMT_CONFIG`。
+  5. [RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift) & [UpscaleSettings.swift](Sources/HakuCore/Models/UpscaleSettings.swift)：`RunningSession` 新增 `dxmtSwapchainUpscalingFactor` / `isDXMTSwapchainUpscalingActive`，互斥更新 `allowsEnhancement`；扩展 `MetalFXCapability` 增加 `isLowPower`、`hasUnifiedMemory`、`recommendedMaxWorkingSetBytes`、`maxTextureDimension`。
+  6. [AppState.swift](Sources/HakuPlay/AppState.swift)：`launch(_:)` 与 `updateSessionControl` 接入 `dxmtInspection` 互斥锁止外层增强。
+  7. [SessionControls.swift](Sources/HakuPlay/UI/SessionControls.swift)：`EnhancementPanel.unavailable` 提示 DXMT MetalFX 交换链已接管超分并暂停外层增强。
+  8. [GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift)：新增 RGSS3 + Micro-Wine 音频锁提示（指引无 Win DLL 游戏切 `mkxp-z`）；新增 `DXMT MetalFX 交换链超分` 选择器与互斥提示。
+  9. [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：在画面增强硬件徽章旁动态展示 `MTLDevice` 设备名、统一内存/集显/独显类型与推荐工作集上限（零 M2 硬编码）。
+  10. [Package.swift](Package.swift)：`HakuCoreTests` 添加显式 `HakuWebRuntime` 依赖以消除 SwiftPM 隐式依赖警告。
+  11. [Info.plist](Resources/Info.plist) & [Info-Lite.plist](Resources/Info-Lite.plist)：`CFBundleVersion` 由 `17` 递增至 `18`（保持 `0.9.1`）。
+  12. [Stage3PerformanceAndDXMTTests.swift](Tests/HakuCoreTests/Stage3PerformanceAndDXMTTests.swift)（新增）与 [PROGRESS.md](PROGRESS.md)：新增 5 项单测并更新 `Phase 11 (Stage P3)`。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**16 个套件共 103 项测试全部通过**（`1.143s`，含 `Stage3PerformanceAndDXMTTests` 5 项与真实子进程 CoreAudio `AudioUnitRender` 缩放/静音测试）。
+  - 离屏 GPU 基准（`Apple M2`, `scripts/qa/bench-enhancement.sh`，`640×480` 提取自 `dist/QA-G4/11-menu.png` 裁去 56px 标题栏）：
+    - Baseline `MetalFX` (`p50/p95 ms`)：`960×720` `0.349/0.384`、`1280×960` `0.623/1.447`、`1920×1440` `1.148/2.395`、`2560×1920` `1.675/2.802`、`3840×2880` `3.603/6.157`；
+    - Baseline `FSR 1.0 EASU + hakuReconstruct` (`p50/p95 ms`)：`960×720` `0.283/0.524`、`1280×960` `0.541/1.363`、`1920×1440`（`work 1280×960`）`0.483–0.770/1.114–1.443`、`2560×1920` `0.530/1.021`、`3840×2880` `0.689/1.074`；
+    - A/B 隔离 `hakuFSR1RCAS`（`1920×1440`, `work 1280×960`）：`p50=0.780 ms (+0.161 ms)`, `edge_contrast 24.066→27.369 (+13.7%)`, `flat_max=3 (p99=1)`, `halo_p99=10.750 / halo_max=25.750`, `pan_mae=0.000→0.000` → 拒绝合入原生库；全部 `/tmp/PlayfolioP3*` 已清理。
+  - 真实 `WKWebView` 离屏 RCAS 探针（链接 `.build/playfolio-arm64/release` 的 `HakuCore.o` + `HakuWebRuntime.o`，测试页注入定时器驱动 `rAF`）：`ovSize=2560x1920`, `glErr1=0`, `glErr2=0`, `flatMaxDiff=0`, `changedPixels=38378`, `edgeDeltaMax=28`, `edgeDeltaMean=0.213`, `removedAfterOff=1`, `ERRORS=[]`, `STATE_CHECK: active=true original=true`。
+  - 双架构构建与严格签名：`dist/P3/Playfolio.app`（`arm64`, `17M`）与 `dist/P3/Playfolio Lite.app`（`x86_64`, `17M`）均通过 `codesign --verify --deep --strict`，内嵌 `libHakuCompanion.dylib` 均含 `x86_64 arm64`。
+- **限制与说明**：本机为 Apple Silicon M2 + macOS 27.3，尚未在真实 Intel Mac（Playfolio Lite）、物理 1× 外接显示器、高刷 120Hz 屏幕及支持 D3D11 DXMT MetalFX Swapchain 的实机游戏上验收。
+- **产物与回退**：候选包位于 [dist/P3/Playfolio.app](dist/P3/Playfolio.app) 与 [dist/P3/Playfolio Lite.app](<dist/P3/Playfolio Lite.app>)。仅暂存正式源码、测试、资源与核心文档完成本地提交（`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪）。回退可用 `git revert <P3_SHA>` 或重开旧版 `dist/P2/` / `dist/Playfolio.app`。
+- **待办（下一阶段 Stage P4）**：
+  1. 便携存档与快照归档导入/导出（`.playfolio-save.zip`）便于换机迁移；
+  2. BYOS 只读社区 MTool 词典与兼容配方订阅预览（冲突安全合并）；
+  3. 菜单栏弹窗浅/深玻璃背景在真实桌面合成下的文字可读性排查打磨。
 
 ### 2026-12-20 06:05 PST · Stage P2 分层游戏级高级覆盖、Wine 容器防污染与跨设备备份收口
 

@@ -6,21 +6,53 @@ import MetalFX
 public struct MetalFXCapability: Sendable, Equatable {
     public let deviceName: String
     public let supportsMetalFXSpatial: Bool
+    public let isLowPower: Bool
+    public let hasUnifiedMemory: Bool
+    public let recommendedMaxWorkingSetBytes: UInt64
+    public let maxTextureDimension: Int
 
-    public init(deviceName: String, supportsMetalFXSpatial: Bool) {
+    public init(
+        deviceName: String,
+        supportsMetalFXSpatial: Bool,
+        isLowPower: Bool = false,
+        hasUnifiedMemory: Bool = true,
+        recommendedMaxWorkingSetBytes: UInt64 = 0,
+        maxTextureDimension: Int = 8192
+    ) {
         self.deviceName = deviceName
         self.supportsMetalFXSpatial = supportsMetalFXSpatial
+        self.isLowPower = isLowPower
+        self.hasUnifiedMemory = hasUnifiedMemory
+        self.recommendedMaxWorkingSetBytes = recommendedMaxWorkingSetBytes
+        self.maxTextureDimension = maxTextureDimension
     }
 
     public static let current: MetalFXCapability = detect()
 
     public static func detect() -> MetalFXCapability {
         guard let device = MTLCreateSystemDefaultDevice() else {
-            return MetalFXCapability(deviceName: "Unavailable", supportsMetalFXSpatial: false)
+            return MetalFXCapability(
+                deviceName: "Unavailable",
+                supportsMetalFXSpatial: false,
+                isLowPower: false,
+                hasUnifiedMemory: false,
+                recommendedMaxWorkingSetBytes: 0,
+                maxTextureDimension: 0
+            )
         }
+        let maxTexDim: Int = {
+            if device.supportsFamily(.apple3) || device.supportsFamily(.mac2) {
+                return 16384
+            }
+            return 8192
+        }()
         return MetalFXCapability(
             deviceName: device.name,
-            supportsMetalFXSpatial: MTLFXSpatialScalerDescriptor.supportsDevice(device)
+            supportsMetalFXSpatial: MTLFXSpatialScalerDescriptor.supportsDevice(device),
+            isLowPower: device.isLowPower,
+            hasUnifiedMemory: device.hasUnifiedMemory,
+            recommendedMaxWorkingSetBytes: device.recommendedMaxWorkingSetSize,
+            maxTextureDimension: maxTexDim
         )
     }
 }
@@ -337,7 +369,9 @@ extension RunningSession {
     public var enhancement: EnhancementMode { EnhancementMode(upscaleFactor, upscaleStyle) }
     public var legacyEnhancement: Bool { upscaleFactor.isEnabled && upscaleFactor != .adaptive }
     public var allowsEnhancement: Bool {
-        !game.usesNativeWineWindow && (backend == .wkWebView || SessionControlChannel.supportsCompanionInjection(backend: backend))
+        !game.usesNativeWineWindow
+            && !isDXMTSwapchainUpscalingActive
+            && (backend == .wkWebView || SessionControlChannel.supportsCompanionInjection(backend: backend))
     }
     public func displayBadge(_ lang: AppLanguage, telemetry: GameSessionTelemetry?) -> String {
         guard allowsEnhancement else { return L10n.t("不可用", "N/A", lang) }

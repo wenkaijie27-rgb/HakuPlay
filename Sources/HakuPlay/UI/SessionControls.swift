@@ -118,6 +118,13 @@ struct EnhancementPanel: View {
         return p
     }
     private var unavailable: String? {
+        if let factor = session.dxmtSwapchainUpscalingFactor, factor > 1.0 {
+            let factorStr = factor.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", factor) : String(format: "%.1f", factor)
+            return t(
+                "DXMT MetalFX 交换链 (\(factorStr)×) 已接管底层 D3D11 超分，已自动暂停外层窗口增强以避免双重缩放",
+                "DXMT MetalFX swapchain (\(factorStr)×) handles D3D11 upscaling natively; outer enhancement is paused to prevent double scaling"
+            )
+        }
         if session.game.usesNativeWineWindow { return t("Wine 原生窗口已接管显示", "Wine controls this window") }
         if !session.allowsEnhancement { return t("此运行组件暂不支持画面增强", "This runtime cannot enhance frames") }
         if info?.state == .finalOnly { return t("仅取得最终画面，无法访问原图", "Only the final frame is available") }
