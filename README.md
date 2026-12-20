@@ -5,77 +5,74 @@
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/wenkaijie27-rgb/HakuPlay)](https://github.com/wenkaijie27-rgb/HakuPlay/releases)
 
-**Playfolio** 是 macOS 上的经典游戏与视觉小说启动器，原名 HakuPlay。通过游戏库管理本地游戏，按需安装运行时，并在游戏中使用翻译、音量、倍速、画面增强和存档快照。
+**Playfolio** 是 macOS 上的原生多引擎游戏与视觉小说启动器（原名 **HakuPlay**），基于 Swift 6 + SwiftUI + AppKit + Metal / MetalFX + 通用 Objective-C Companion 动态库构建。支持在单个应用内统一管理本地游戏、按需隔离安装运行时、无损独立存档与快照迁移，并提供翻译、独立音量/静音、倍速、单窗等比画面增强与实时性能遥测。
 
 ## 下载安装与旧版升级
 
-下表是 v0.9.1 的构建产物。已发布版本以 [GitHub Releases](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 为准。
+以下为 `v0.9.1` 双架构正式发布产物，请前往 [GitHub Releases](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 下载（校验和见随附 `SHA256SUMS.txt`）：
 
-| 应用 | 平台 | 安装包 |
+| 应用 | 平台要求 | 安装包 |
 |---|---|---|
-| Playfolio | Apple Silicon，macOS 27+ | `Playfolio-0.9.0-arm64-macOS27.dmg` |
-| Playfolio Lite | Intel，macOS 26+ | `Playfolio-Lite-0.9.0-x86_64-macOS26.dmg` |
+| **Playfolio** | Apple Silicon，macOS 27+ | `Playfolio-0.9.1-arm64-macOS27.dmg` / `.zip` |
+| **Playfolio Lite** | Intel (`x86_64`)，macOS 26+ | `Playfolio-Lite-0.9.1-x86_64-macOS26.dmg` / `.zip` |
 
-升级前请保存游戏进度并退出游戏和旧版应用。选择相同版本系列，在原设备、相同 macOS 用户下直接打开新版。手动安装时，两个名称不同的应用包可能并存，请避免同时运行。旧版自动更新器按原路径替换包，Finder 中可能仍显示旧文件名。确认新版的游戏库和存档正常后，可将旧应用包移出应用程序目录。保留数据目录。
-
-- 游戏库、导入的游戏、运行时、Wine 容器、存档和配置继续使用 `~/Library/Application Support/HakuPlay/`。原地升级无需更名或搬移。用户自己导入的外部游戏文件夹也应保留原路径。
-- 两版各自沿用原有 Bundle ID、设置域及本地签名身份。跨版本系列切换时，两套偏好独立。macOS 可能重新询问屏幕录制或辅助功能授权。
-- 设置备份 JSON 主要保存选项和游戏配置。备份存档还需要单独保存数据目录和游戏自身使用的存档文件。
+升级说明：
+- 升级前请保存游戏进度并退出运行中的游戏与旧版应用；在原设备、同一 macOS 用户下直接替换或打开新版即可。
+- **无损继承数据**：游戏库、已导入游戏、运行时、Wine 容器、隔离存档与配置继续使用 `~/Library/Application Support/HakuPlay/`，无需搬移或重命名。
+- **保留原有标识**：标准版与 Lite 版各自沿用原有 Bundle ID、设置域与本地持久签名身份（`HakuPlay Local Dev`）。首次从 ad-hoc 公开包覆盖安装时，macOS 可能需重新确认屏幕录制/辅助功能权限。
+- **配置备份 vs 存档备份**：JSON 设置备份迁移选项与游戏兼容配方（默认剥离 API Key）；游戏存档请使用新增的 **`.playfolio-save.zip` 便携存档归档**（或单独备份数据目录）。
 
 ## 核心特性（`v0.9.1`）
 
-### 1. LocalOCR 级外观体验、控制中心拖拽钉选与实时游戏遥测
-- **自适应外观与精准 3D 视差**：默认 **跟随系统**（支持浅色 / 深色 / 跟随系统零重启切换），并在单动作控制瓷贴上提供 Apple TV 3D 视差悬停动效，多按钮卡片与游戏列表保持沉稳静止、交互降噪无干扰。
-- **游戏实时性能遥测（FPS / RAM / CPU / GPU）**：零子进程开销原生调用 Darwin `libproc` 进程树与 `IOKit` `IOAccelerator`，结合 WebRuntime `rAF` 与超清视口帧捕获流实时显示游戏帧率、物理内存足迹、多核 CPU 与 GPU 负载折线图（无游戏运行时自动 0% 休眠），并支持为 Wine 游戏开启原生 Apple Metal HUD。
-- **Control Center 级菜单栏钉选引擎**：在 **设置 → 外观与菜单栏弹窗** 工作室中，可将 `FPS` / `RAM` / `CPU` / `GPU` / `性能总览` / `Local OCR` / `超清视口` / `一键静音` 等组件**直接拖入顶部仿真菜单栏（或点击图钉 📌）**，原生常驻在 macOS 状态栏并支持「仅在游戏运行时显示性能指标」。
+### 1. 单窗等比缩放与三模式画面增强（Metal / MetalFX / WebGL2）
+- **单窗等比自由缩放**：彻底移除旧版 ScreenCaptureKit 副窗录屏超分方案，通过零拷贝 `IOSurface → Metal` 在原游戏窗口内直接实现等比缩放与 4pt 边缘拖拽防误点保护，支持 `syncWindowColorSpace` 色彩空间保真与纹理失效黑屏自愈。
+- **三模式画面增强（默认原画）**：提供 **`原画` / `自动增强` / `像素画`** 及可选处理宽度上限（跟随窗口 / `1280` / `1920` / `2560`），原生路径优先走单级 MetalFX 空间缩放（不支持 MetalFX 的设备自动回退 `FSR 1.0 EASU + hakuReconstruct`），支持 **`设为本游戏默认`**。
+- **WebGL2 RCAS 修复与 DXMT MetalFX 互斥**：修复 WebRuntime `fsCrisp` RCAS 分母符号问题（平色零漂移、边缘清晰锐化）；支持为 D3D10/11 游戏配置 **DXMT MetalFX 交换链超分（`1.5×` / `2.0×`）**，启用后（含 `DXMT_CONFIG` 或游戏目录 `dxmt.conf`）自动暂停外层窗口增强以避免双重缩放。
+- **跨设备能力驱动**：基于 `MTLDevice` 运行时属性探测（统一内存 / 集显 / 独显、推荐工作集、最大纹理尺寸）与实时 `NSScreen` `1×`/`2×` 缩放因子同步，无任何特定机型硬编码。
 
-### 2. 画面增强与窗口缩放
+### 2. 四层配置继承与 Micro-Wine 容器防污染
+- **四层解析器（`GameLaunchConfigResolver`）**：`产品默认 → 全局组件默认 → 游戏 UUID 覆盖 → 本次会话`，在设置与游戏检查器间统一来源标记与「恢复继承」。
+- **空间安全参数数组编辑器**：逐项编辑启动参数数组（不经 Shell 拆分，保留引号内空格），并按后端开放已验证参数（EasyRPG、mkxp-z、ONScripter-Yuri、Ruffle、Ren'Py `RENPY_RENDERER`、NW.js `--disable-gpu`）。
+- **Micro-Wine 容器防污染隔离**：
+  - 只读巡检容器归属、同名 `.exe` 冲突预警、双容器存档分支提示（绝不自动覆盖或合并）；
+  - 存在注册表差异/冲突/独立偏好时确定性锁定 `game-<UUID>`，拒绝热拷贝运行中 `default` 及误删非空目录；
+  - 增量 `regedit` 差异同步、精确 `dinput`/`dinput8` 判定与 `MouseWarpOverride` 无效提醒、进程级 `DXMT_CONFIG` 注入；
+  - RGSS3 + Rosetta 2 音频提示：对不依赖 Windows 专属 DLL 的游戏，引导切至原生 `mkxp-z`（`arm64 + Metal`）以规避 `RGSS300.dll` 约 187 ms 解码锁并完整保留 `LOOPSTART`/`LOOPLENGTH` 循环点。
 
-默认使用原画，支持等比缩放窗口。设置可选择原画、自动增强或像素画，正在运行的游戏可临时切换。旧版已启用的固定倍率继续保留，选择新模式即可切换，设置中也可恢复旧偏好。
+### 3. 便携存档与快照归档（`.playfolio-save.zip`）
+- 按游戏一键导出隔离存档与历史快照（含 `manifest.json` 校验信息）。
+- 导入前只读校验并**拒绝逃逸符号链接与路径穿越**，提示来源 UUID / 引擎差异。
+- 提供两种安全模式：**替换当前存档（自动创建安全备份快照并无损合并非冲突历史快照）** 与 **仅导入为新快照（不改动当前存档）**。
 
-- 自动增强按可见内容的实际像素计算。可设置处理宽度上限，窗口大小不受限制。支持的原生路径优先尝试一次 MetalFX 空间缩放，FSR 1 兼容路径每边最多增强到两倍，剩余部分等比缩放。
-- 像素画按显示网格采样。网页游戏单独使用 WebGL 2。原图尺寸已足够时跳过增强，只有最终帧时不对同尺寸画面重复处理。
-- 运行中的画面面板显示原图、增强和显示区域尺寸。选择与实际结果分开，等待回报时显示待机。原生渲染需要随包的新版 Companion，不能混用旧版库。
+### 4. BYOS 社区 MTool 词典与兼容配方订阅（只读预览 + 安全合并）
+- 严格零内置第三方链接，支持添加自选 `https://` 或本地 JSON 订阅源，随配置备份迁移。
+- **MTool 词典合并预览**：展示新增 / 冲突 / 相同条数及冲突样本，默认 **`仅补充缺失词条`**（可选覆盖冲突词条）。
+- **兼容配方安全过滤**：仅在引擎与标题唯一无歧义时匹配游戏，**强制剔除并告警** `dllOverrides`、`customArguments`、`env`、`executablePath`、`rootPath`、`command`、`shell`、`dxmtConfigOverride` 等不安全字段。
 
-### 3. 更新与 JSON 配置迁移
+### 5. LocalOCR 级外观体验、控制中心弹窗与实时遥测
+- **深/浅液态玻璃可读性打磨**：默认跟随系统，浅/深模式自适应对比度衬底、色阶加深与高对比度激活态，全部单选/菜单项提供可见勾选与辅助功能状态。
+- **Control Center 弹窗工作室与菜单栏钉选**：16 个组件自由拖拽布局与尺寸调整，支持将 `FPS` / `RAM` / `CPU` / `GPU` / `性能总览` / `Local OCR` / `超清开关` / `一键静音` 钉选至顶部菜单栏（默认仅在游戏运行时显示性能指标）。
+- **无锁 CoreAudio 与精确遥测**：CoreAudio 渲染回调采用原子无锁快路径（支持逐游戏独立音量/静音与 `0.5×–5.0×` 变速）；切后台/停帧超 `1.5s–2.0s` 自动将滞留 FPS 归零。
+- **13 项底栏与弹窗布局自定义**：自由配置底部运行状态条与菜单栏弹窗内的会话操作按钮。
 
-应用按架构选择 ZIP 升级包，仍访问原更新仓库。兼容签名证书的名称保留为 `HakuPlay Local Dev`。
-
-- **一键备份与换机恢复**：将界面语言、控制中心弹窗 2D 网格布局、倍速/音量默认策略、超清偏好、BYOS 发现源、AI 翻译参数及每款游戏兼容配方导出为单文件 JSON（默认剥离敏感 API Key），在新 Mac 上一键还原。
-
-### 4. 可定制控制中心弹窗、游玩增强与 100% 双语切换
-- **所见即所得（WYSIWYG）菜单栏弹窗工作室**：提供 10 个控制中心磁吸组件，支持卡片本体拖拽换位、角弧自由拉宽/拉高（`1×1`–`2×2`）、窗口边缘缩放与 3 套预设布局，所改即所见并实时同步顶部菜单栏常驻弹窗。
-- **游玩增强工具箱**：`0.5x–5.0x` 分数倍速调节（含 `1.2x` / `1.5x` / `2.0x` 快捷按钮）、独立音量滑块与静音开关、跨引擎隔离存档时间线快照（修改前自动备份）以及扩展版 RPG Maker 修改器（金币 / 变量 / 开关 / 全队满状态 / 穿墙）。
-- **零默认 BYOS 游戏发现中心 & 首次欢迎向导**：内置 **简体中文 / English** 无重启实时切换与 4 步欢迎向导；默认零开启任何外部站点源，按需启用 itch.io 等公开源或粘贴直链 URL 一键下载导入。
-
-### 5. Tier 1 · 零额外体积 WebRuntime 与原生解释器
-- **内置 `HakuWebRuntime`（`WKWebView` + 自定义 `WKURLSchemeHandler`）**：原生零拷贝并发静态服务、HTTP `Range` 分片读取，全面支持 **RPG Maker MV / MZ**、**TyranoScript**、**Construct 2/3** 与 **HTML5** 游戏：
-  - 内置同步 `Node fs / path / nw` 垫片，隔离存档可靠读写；
-  - 支持游戏 **变速倍率（`0.5x`–`5.0x`）**、**RPG Maker Trainer**、实时超清锐化/像素滤镜以及 **MTool（`ManualTransFile.json`）** 即时词典替换；
-- **五大原生外部引擎**：**EasyRPG Player**（RM2k/2k3）、**mkxp-z**（RMXP/VX/VXAce，纯 ASCII 代理目录规避 `Downloads` 与路径编码闪退）、**KirikiriSDL2**（纯脚本 `.xp3`）、**ONScripter-Yuri**（UTF-8 / Shift-JIS / GBK 自动嗅探）、**Ruffle**（Flash `.swf`）。
-
-### 6. Tier 2 & Tier 3 · Micro-Wine (`CrossOver 23.7.1 wine32on64`) + DXMT Metal
-- **Tier 2**：按需一键安装 **Ren'Py SDK** 与 **NW.js**（自动识别含 `child_process` / `ffi-napi` 原生 Node 插件的游戏）。
-- **Tier 3（Windows 兼容层）**：
-  - 一键拉取自包含全部动态库的 **CrossOver 23.7.1（`wine32on64` + 64-bit）**，提交前强制执行 `wineserver --version` 自检，彻底根除残缺 `dylib` 报错与 32 位 KiriKiri2 / Borland SEH 崩溃；
-  - 伴生一键安装 **DXMT（Direct3D 10/11 → Metal）**，并在 `Auto` 模式下智能区分 2D 引擎（直走轻量化渲染）与 3D/Unity 游戏；
-  - **真 CJK 字体 + UTF-16LE 注册表自动注入**：软链 macOS 原生 `Arial Unicode MS`、`Heiti SC`、`Hiragino Sans`、`Songti SC` 等字体并写入 `FontLink\SystemLink`，解决游戏左上角 Win32 菜单栏与系统弹窗方框乱码（`□□□`）；
-  - **1 键兼容预设（Quick Presets）** 与 **智能启动诊断（`LaunchDiagnosticSheet`）**：出错自动给出中文根因、关键过滤日志与一键切换修复操作。
-
-### 7. Local OCR 悬浮取景器、MTool 与常驻菜单栏
-- **Local OCR（全局快捷键 `⇧⌘T`）**：多显示器跟随弹窗（`ScreenCaptureKit` + `Vision`），内置 `16×8` 静止帧差分降耗，支持 `ManualTransFile.json` 词典加载 / 社区补丁合并（`Merge Patch JSON`）/ 导出及 Ollama / OpenAI 兜底翻译。
-- **LocalOCR 级 Runtime Governance**：8 大引擎版本巡检（含单项失败点击重试）、带速率实时下载、Finder 定位、安全回收站卸载与内置安装日志浮层。
-- **常驻菜单栏生命周期**：关闭主窗口继续常驻菜单栏（实时显示运行游戏数 `🎮 N`），支持控制中心快速启动/调节倍速音量与 `⌘,` 快捷键直达设置。
+### 6. 全引擎生态与本地 OCR / 翻译
+- **内置 `HakuWebRuntime`（`WKWebView`）**：零拷贝并发静态服务、同步 `Node fs / path / nw` 垫片、RPG Maker MV/MZ / TyranoScript / Construct / HTML5、MTool 即时替换、扩展修改器与修改前自动快照。
+- **Tier 1 / Tier 2 外部原生引擎**：`EasyRPG Player`、`mkxp-z`（纯 ASCII 代理目录）、`KirikiriSDL2`、`ONScripter-Yuri`、`Ruffle`、`Ren'Py SDK`、`NW.js`。
+- **Tier 3 Micro-Wine (`CrossOver 23.7.1 wine32on64`) + DXMT**：自包含完整动态库、CJK 真字体注册表注入、`LaunchDiagnosticSheet` 智能诊断。
+- **Local OCR（`⇧⌘T`）与 Runtime Governance**：多屏跟随取景框、`ScreenCaptureKit` + `Vision`、Ollama/OpenAI 兜底翻译、8 引擎在线版本巡检、安全卸载与内置安装日志。
 
 ---
+
+## OpenGL 与 Metal 架构说明
+
+- 已安装的 Tier 1/2 原生运行时（`EasyRPG Player`、`KirikiriSDL2`、`mkxp-z`、`Ruffle`）以及 `HakuMetalPresenter` 增强合成管线均直接运行在原生 **Metal / MetalFX** 上；`HakuWebRuntime` 运行在 WebKit WebGL2（底层 ANGLE → Metal）。
+- `libHakuCompanion.dylib` 中的 OpenGL/CGL 钩子**仅用于拦截 WineD3D（DirectDraw / D3D9 / RGSS300.dll）与遗留 GL2 游戏输出**，通过零拷贝 `IOSurface` 桥接至 Metal，避免魔改 Wine。D3D10/11 游戏可启用 DXMT 走原生 Metal。
 
 ## 开源协议与 GPL 隔离边界
 
-宿主应用与核心库（`HakuCore`、`HakuWebRuntime`、`HakuOCR`、`Playfolio`）全部采用 **MIT License** 开源。所有外部 GPL / LGPL / MPL 引擎（`EasyRPG Player`、`mkxp-z`、`KirikiriSDL2`、`ONScripter-Yuri`、`Ruffle`、`Ren'Py`、`NW.js`、`Wine`、`DXMT`）均按需下载至 `~/Library/Application Support/HakuPlay/Runtimes/`，并**严格作为独立隔离的子进程**运行，从不静态或动态链接进宿主主程序。
+宿主应用与核心库（`HakuCore`、`HakuWebRuntime`、`HakuOCR`、`Playfolio`）全部采用 **MIT License** 开源。所有外部 GPL / LGPL / MPL 引擎均按需安装至 `~/Library/Application Support/HakuPlay/Runtimes/`，严格作为**独立隔离的子进程**运行。
 
----
-
-## 开发者从源码构建（可选）
+## 开发者从源码构建
 
 需要 macOS 26+ SDK 与 Swift 6.2+（支持 Xcode 或纯 CommandLineTools）：
 
@@ -83,13 +80,13 @@
 git clone https://github.com/wenkaijie27-rgb/HakuPlay.git
 cd HakuPlay
 
-# 运行测试
-./scripts/test.sh
+# 运行单元测试（含无损隔离检查与真实子进程 Companion 验证）
+./scripts/test.sh --skip testLiveWineCrossoverInjectionProof
 
-# 构建并严格签名 Apple Silicon（macOS 27）与 Intel Lite（macOS 26）应用包
+# 构建并持久签名 Apple Silicon（macOS 27）与 Intel Lite（macOS 26）应用包
 ./scripts/build-app.sh
 ./scripts/build-app.sh --lite-intel
 
-# 一站式测试 + 双架构构建 + 生成 DMG / ZIP / SHA256SUMS.txt 至 dist/release/
+# 构建公开 ad-hoc 发布包（DMG / ZIP / SHA256SUMS.txt 至 dist/release/）
 ./scripts/package-release.sh
 ```

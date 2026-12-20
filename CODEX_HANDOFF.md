@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-20 07:36 PST · Stage P5 完成，`Playfolio v0.9.1 (build 20)` 已正式发布至 GitHub Releases。** 已更新 [README.md](README.md)、[PROGRESS.md](PROGRESS.md) 与 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md)（10 大像素级验收场景）；打包双架构公开 ad-hoc 发布包至 `dist/release/`（`Playfolio-0.9.1-arm64-macOS27.dmg/.zip`、`Playfolio-Lite-0.9.1-x86_64-macOS26.dmg/.zip`、`SHA256SUMS.txt`）；确认无运行中主程序后更新本机持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 build 20`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 build 20`）；推送 `main` 与 `v0.9.1` 标签并创建 GitHub Release（`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪）。待用户按 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 执行 Gemini Computer Use 像素级实机验收。
+
 **2026-12-20 07:21 PST · Stage P4 已完成（`0.9.1 build 19` 本地候选包）。** 交付便携存档与快照归档 `.playfolio-save.zip`（`SaveArchiveCodec` 导出/安全校验防符号链接逃逸/替换前自动备份或仅存为新快照，无损合并历史快照）、零默认链接 BYOS 社区 MTool 词典与兼容配方订阅（`CommunityFeedManager` 只读预览、自动剔除并告警不安全字段 `dllOverrides`/`customArguments`/`env`/`executablePath` 等、冲突安全合并），以及菜单栏弹窗深/浅液态玻璃对比度衬底、色阶增强与勾选/无障碍选中态打磨（`StatusPopoverView` + `StatusBarController.showPopup` 同步外观）。109/109 单测全过；双架构签名包位于 [dist/P4/Playfolio.app](dist/P4/Playfolio.app) 与 [dist/P4/Playfolio Lite.app](<dist/P4/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P5（文档/Prompt 更新、Gemini Computer Use 像素级 QA、及经用户明确授权后发布 GitHub Release）。
 
 **2026-12-20 06:42 PST · Stage P3 已完成（`0.9.1 build 18` 本地候选包）。** 完成 G4 音频根因核验与 CoreAudio 实时线程无锁化加固（确认《竞技场之神》126 首 OGG 含 `LOOPSTART`/`LOOPLENGTH` 循环注释，拒绝盲目 OGG→WAV 转换并在检查器中指引无 Win DLL 的 RGSS3 切原生 `mkxp-z`）；修复 WebGL2 `fsCrisp` RCAS 分母符号 bug 并经真实 `WKWebView` 离屏探针验过（`flatMaxDiff=0`, `changedPixels=38378`, `edgeDeltaMax=28`, 0 JS/WebGL 错误）；原生 Metal FSR 1.0 离屏 A/B 实测 `hakuFSR1RCAS` 后因 `flat_max=3`、`halo_p99=10.75` 依数据门槛保留现行 `hakuFSR1EASU + hakuReconstruct`；新增 `DXMTMetalFXSwapchainMode` / `DXMTConfigInspection` 与外层增强双重缩放互斥；去除 `HakuCompanion.m` 硬编码 `2.0` 缩放因子并扩展 `MetalFXCapability` 硬件能力元数据。103/103 单测全过，双架构签名候选包位于 [dist/P3/Playfolio.app](dist/P3/Playfolio.app) 与 [dist/P3/Playfolio Lite.app](<dist/P3/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P4。
@@ -36,6 +38,27 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-20 07:36 PST · Stage P5 全面收尾、文档/QA Prompt 更新与 `v0.9.1` GitHub Release 正式发布
+
+- **需求与接手基线**：用户确认进入 Stage P5，要求完成收尾、直接发布至 GitHub 并生成 Gemini Computer Use 像素级验收 Prompt。接手基线为 Stage P4 本地提交 `9ae4065`（`main` 分支，另有历史未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **实际变更（文件与构建）**：
+  1. [Info.plist](Resources/Info.plist) & [Info-Lite.plist](Resources/Info-Lite.plist)：保持 `CFBundleShortVersionString = 0.9.1`，`CFBundleVersion` 由 `19` 递增至 `20`。
+  2. [README.md](README.md)：更新 `v0.9.1` 双架构下载表，完整补齐 Stage P1–P4 核心特性与 OpenGL vs Metal 架构说明。
+  3. [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md)：全面重写为 **Playfolio v0.9.1** 10 大像素级端到端验收场景 Prompt。
+  4. [PROGRESS.md](PROGRESS.md)：新增 `Phase 13 (Stage P5)` 里程碑记录。
+- **验证及发布产物**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**17 个套件共 109 项测试全部通过**（`1.086s`）。
+  - 公开 ad-hoc 发布产物（`dist/release/`，全部通过 `codesign --verify --deep --strict`、`lipo -info` 确认通用 `libHakuCompanion.dylib: x86_64 arm64`，包内 `Info.plist` 实测 `0.9.1 / 20`）：
+    - `Playfolio-0.9.1-arm64-macOS27.dmg`（`6.6M`，SHA256 `0c0b463a254964370547bf0f2cbef5bdea41c3cae4e2211ce757940ab3e02e31`）
+    - `Playfolio-0.9.1-arm64-macOS27.zip`（`5.9M`，SHA256 `025ac8ee96eecbeb1aa49d772604ec16b3e8821cab82a5ab76e514a3f8e1eeb0`）
+    - `Playfolio-Lite-0.9.1-x86_64-macOS26.dmg`（`6.8M`，SHA256 `c1f4f3b2f4062be7536c58d5df49b51d6c30fec09eaf2c7981b2412af5f5b787`）
+    - `Playfolio-Lite-0.9.1-x86_64-macOS26.zip`（`6.1M`，SHA256 `8d07045e6e88aa43bad8196e6ee1917981b8044ca43a478d2423d80f0857c5d6`）
+    - `SHA256SUMS.txt`（`412B`）
+  - 本机持久签名包（确认无运行中 `Playfolio.app` / `HakuPlay.app` 后更新，签名为 `HakuPlay Local Dev`）：[dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 / 20`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 20`）。
+- **限制与说明**：本机为 Apple Silicon M2 + macOS 27.3；物理 Intel Mac（`Playfolio Lite`）、1× 外接屏、120Hz 屏及实机 D3D11 DXMT MetalFX Swapchain 游戏仍待后续跨设备实测；菜单栏弹窗深/浅玻璃在复杂壁纸下的视觉效果待本轮 Gemini Computer Use QA 验收。
+- **待办**：根据用户提交的 Gemini Computer Use 像素级 QA 报告集中修复发现的 P0/P1/P2（如有）。
 
 ### 2026-12-20 07:21 PST · Stage P4 便携存档归档、BYOS 社区订阅安全合并与菜单栏弹窗可读性打磨
 
