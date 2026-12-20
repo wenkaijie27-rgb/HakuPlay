@@ -9,6 +9,9 @@ private final class GameInspectorModel: ObservableObject {
     @Published var appliedPresetName: String?
     @Published var snapshots: [SaveSnapshot] = []
     @Published var newSnapshotLabel: String = ""
+    @Published var includeSnapshotsInExport: Bool = true
+    @Published var pendingArchiveImport: SaveArchiveInspection? = nil
+    @Published var archiveImportMode: SaveArchiveImportMode = .replaceCurrentSaves
     @Published var easyRPGFPSLimitText: String
 
     init(game: GameEntry) {
@@ -366,6 +369,107 @@ struct GameInspectorSheet: View {
                         }
                     }
                     .buttonStyle(.bordered)
+
+                    Divider().opacity(0.35)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(t("便携存档归档 (.playfolio-save.zip)", "Portable Save Archive (.playfolio-save.zip)"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        Toggle(t("导出时包含历史快照", "Include snapshots when exporting"), isOn: $model.includeSnapshotsInExport)
+                            .font(.caption)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                appState.exportSaveArchive(for: model.draft, includeSnapshots: model.includeSnapshotsInExport)
+                            } label: {
+                                Label(t("导出归档...", "Export Archive..."), systemImage: "square.and.arrow.up")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                appState.inspectSaveArchiveForImport(for: model.draft) { inspection in
+                                    model.archiveImportMode = (inspection.matchesTargetGameID && inspection.matchesTargetEngine)
+                                        ? .replaceCurrentSaves
+                                        : .importAsSnapshotOnly
+                                    model.pendingArchiveImport = inspection
+                                }
+                            } label: {
+                                Label(t("导入归档...", "Import Archive..."), systemImage: "square.and.arrow.down")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        if let pending = model.pendingArchiveImport {
+                            VStack(alignment: .leading, spacing: 7) {
+                                Label(
+                                    t("待导入存档归档：\(pending.manifest.gameTitle)", "Archive ready: \(pending.manifest.gameTitle)"),
+                                    systemImage: "archivebox.fill"
+                                )
+                                .font(.caption.weight(.semibold))
+
+                                Text(t(
+                                    "引擎：\(pending.manifest.engine.shortBadge) · 存档文件 \(pending.actualSaveFileCount) 个 · 历史快照 \(pending.actualSnapshotCount) 个 · \(pending.manifest.exportedAt.formatted(date: .abbreviated, time: .shortened))",
+                                    "Engine: \(pending.manifest.engine.shortBadge) · \(pending.actualSaveFileCount) save file(s) · \(pending.actualSnapshotCount) snapshot(s) · \(pending.manifest.exportedAt.formatted(date: .abbreviated, time: .shortened))"
+                                ))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+
+                                if !pending.matchesTargetGameID || !pending.matchesTargetEngine {
+                                    Label(
+                                        t(
+                                            !pending.matchesTargetEngine
+                                                ? "引擎与当前游戏不同，默认建议「仅导入为新快照」以防覆盖错误进度。"
+                                                : "来源游戏 UUID 与本机不同（可能来自其他 Mac 或重装导入），请确认后再选择替换或导入快照。",
+                                            !pending.matchesTargetEngine
+                                                ? "Engine differs from this game. Importing as a snapshot only is recommended."
+                                                : "Game UUID differs (likely exported from another Mac). Confirm before replacing live saves."
+                                        ),
+                                        systemImage: "exclamationmark.triangle.fill"
+                                    )
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                }
+
+                                ForEach(SaveArchiveImportMode.allCases) { mode in
+                                    radioRow(
+                                        title: mode.localizedTitle(appState.lang),
+                                        selected: model.archiveImportMode == mode
+                                    ) {
+                                        model.archiveImportMode = mode
+                                    }
+                                }
+
+                                HStack(spacing: 8) {
+                                    Button(t("确认导入", "Confirm Import")) {
+                                        model.snapshots = appState.commitSaveArchiveImport(
+                                            pending,
+                                            for: model.draft,
+                                            mode: model.archiveImportMode
+                                        )
+                                        model.pendingArchiveImport = nil
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+
+                                    Button(t("取消", "Cancel")) {
+                                        model.pendingArchiveImport = nil
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(10)
+                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder((!pending.matchesTargetEngine ? Color.orange : Color.accentColor).opacity(0.45), lineWidth: 1)
+                            )
+                        }
+                    }
                 }
             }
             .formStyle(.grouped)

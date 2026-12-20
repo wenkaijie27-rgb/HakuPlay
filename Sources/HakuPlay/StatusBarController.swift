@@ -550,6 +550,7 @@ final class StatusBarController: NSObject {
     func showPopup() {
         guard let panel = popupPanel, let button = statusItem.button, let buttonWindow = button.window else { return }
 
+        syncAppearance()
         if let hostingView {
             hostingView.rootView = makePopoverView()
         }

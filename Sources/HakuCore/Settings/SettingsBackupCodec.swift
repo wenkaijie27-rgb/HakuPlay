@@ -37,6 +37,7 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var pinnedMenuBarItems: [HakuMenuBarPinID]?
     public var showTelemetryInMenuBarOnlyWhenGaming: Bool?
     public var catalogSources: [GameCatalogSource]
+    public var communityFeeds: [CommunityFeedSource]?
     public var runtimeDefaults: GlobalRuntimeDefaults?
 
     public init(
@@ -72,6 +73,7 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         pinnedMenuBarItems: [HakuMenuBarPinID]? = [],
         showTelemetryInMenuBarOnlyWhenGaming: Bool? = true,
         catalogSources: [GameCatalogSource],
+        communityFeeds: [CommunityFeedSource]? = nil,
         runtimeDefaults: GlobalRuntimeDefaults? = nil
     ) {
         self.appLanguage = appLanguage
@@ -109,6 +111,7 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         self.pinnedMenuBarItems = pinnedMenuBarItems
         self.showTelemetryInMenuBarOnlyWhenGaming = showTelemetryInMenuBarOnlyWhenGaming
         self.catalogSources = catalogSources
+        self.communityFeeds = communityFeeds
         self.runtimeDefaults = runtimeDefaults
     }
 }
@@ -325,6 +328,7 @@ extension AppSettings {
             pinnedMenuBarItems: pinnedMenuBarItems,
             showTelemetryInMenuBarOnlyWhenGaming: showTelemetryInMenuBarOnlyWhenGaming,
             catalogSources: catalogSources,
+            communityFeeds: communityFeeds.isEmpty ? nil : communityFeeds,
             runtimeDefaults: runtimeDefaults
         )
     }
@@ -374,6 +378,9 @@ extension AppSettings {
         }
         if let onlyWhenGaming = snapshot.showTelemetryInMenuBarOnlyWhenGaming {
             showTelemetryInMenuBarOnlyWhenGaming = onlyWhenGaming
+        }
+        if let incomingCommunityFeeds = snapshot.communityFeeds {
+            communityFeeds = incomingCommunityFeeds
         }
         if let incomingRuntimeDefaults = snapshot.runtimeDefaults {
             runtimeDefaults = incomingRuntimeDefaults

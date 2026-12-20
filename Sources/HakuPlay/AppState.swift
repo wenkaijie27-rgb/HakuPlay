@@ -94,6 +94,8 @@ public final class AppState {
     public let settings = AppSettings()
     public let popoverStudio = PopoverStudioState()
     public let saveSnapshotManager = SaveSnapshotManager()
+    public let saveArchiveCodec = SaveArchiveCodec()
+    public let communityFeedManager = CommunityFeedManager()
     public let hardwareProfile = HardwareProfile.current()
     public let libraryStore = GameLibraryStore()
     public let saveManager = SaveManager()
@@ -111,7 +113,7 @@ public final class AppState {
     private let fingerprinter = EngineFingerprinter()
     private let archiveExtractor = SmartArchiveExtractor()
     private let launcher = RuntimeLauncher()
-    private let sharedMToolDictionary = MToolDictionary()
+    public let sharedMToolDictionary = MToolDictionary()
 
     private var webControllers: [UUID: WebGameWindowController] = [:]
     private var ocrController: OCROverlayWindowController?
@@ -1345,6 +1347,52 @@ public final class AppState {
         }
     }
 
+    public func commitCommunityDictionaryMerge(
+        _ entries: [String: String],
+        strategy: MToolMergeStrategy
+    ) async -> MToolMergeResult {
+        let result = await sharedMToolDictionary.applyMerge(incoming: entries, strategy: strategy)
+        showToast(t(
+            "已合并词典：新增 \(result.addedCount) 条，覆盖 \(result.overwrittenCount) 条，跳过冲突 \(result.skippedConflictCount) 条（共 \(result.totalCountAfter) 条）",
+            "Merged dictionary: +\(result.addedCount) added, \(result.overwrittenCount) updated, \(result.skippedConflictCount) skipped (\(result.totalCountAfter) total)"
+        ))
+        return result
+    }
+
+    public func applyCommunityRecipe(
+        _ recipe: CommunityCompatibilityRecipe,
+        toGameID gameID: UUID,
+        overwriteExisting: Bool
+    ) async -> [String] {
+        guard var game = games.first(where: { $0.id == gameID }) else { return [] }
+        let applied = communityFeedManager.applyRecipe(recipe, to: &game, overwriteExistingOverrides: overwriteExisting)
+        guard !applied.isEmpty else {
+            showToast(t("没有需要变更的安全字段（保留了现有覆盖设置）", "No safe fields changed (existing overrides preserved)"))
+            return []
+        }
+        await updateGame(game)
+        showToast(t(
+            "已向「\(game.displayTitle)」应用 \(applied.count) 项兼容设置",
+            "Applied \(applied.count) safe setting(s) to \"\(game.displayTitle)\""
+        ))
+        return applied
+    }
+
+    public func pickLocalCommunityFeedFile(onPicked: @escaping @MainActor (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.title = t("选择本地 JSON 订阅文件", "Select Local JSON Feed File")
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                onPicked(url)
+            }
+        }
+    }
+
     public func showToast(_ message: String) {
         toastMessage = message
         Task {
@@ -1424,6 +1472,101 @@ public final class AppState {
 
     public func listSaveSnapshots(for game: GameEntry) -> [SaveSnapshot] {
         guard let dir = try? saveManager.saveDirectory(for: game.id) else { return [] }
+        return saveSnapshotManager.listSnapshots(in: dir)
+    }
+
+    public func exportSaveArchive(for game: GameEntry, includeSnapshots: Bool = true) {
+        guard let saveDir = try? saveManager.saveDirectory(for: game.id) else {
+            bannerError = t("无法定位该游戏的隔离存档目录。", "Unable to locate isolated save directory.")
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = t("导出便携存档归档", "Export Portable Save Archive")
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd"
+        let safeTitle = game.title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        panel.nameFieldStringValue = "\(safeTitle.isEmpty ? "Game" : safeTitle)-Saves-\(df.string(from: Date())).\(SaveArchiveCodec.fileExtension)"
+        panel.allowedContentTypes = [.zip]
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let manifest = try self.saveArchiveCodec.exportArchive(
+                        from: saveDir,
+                        game: game,
+                        appVersion: self.appUpdateManager.currentVersion.formatted,
+                        includeSnapshots: includeSnapshots,
+                        to: url
+                    )
+                    self.showToast(self.t(
+                        "已导出归档：\(url.lastPathComponent)（\(manifest.saveFileCount) 个存档，\(manifest.snapshotCount) 个快照）",
+                        "Exported \(url.lastPathComponent) (\(manifest.saveFileCount) save files, \(manifest.snapshotCount) snapshots)"
+                    ))
+                } catch {
+                    self.bannerError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func inspectSaveArchiveForImport(
+        for game: GameEntry,
+        onInspected: @escaping @MainActor (SaveArchiveInspection) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.title = t("选择便携存档归档 (.playfolio-save.zip)", "Select Portable Save Archive (.playfolio-save.zip)")
+        panel.allowedContentTypes = [.zip]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let inspection = try self.saveArchiveCodec.inspectArchive(at: url, targetGame: game)
+                    onInspected(inspection)
+                } catch {
+                    self.bannerError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func commitSaveArchiveImport(
+        _ inspection: SaveArchiveInspection,
+        for game: GameEntry,
+        mode: SaveArchiveImportMode
+    ) -> [SaveSnapshot] {
+        guard let dir = try? saveManager.saveDirectory(for: game.id) else {
+            return []
+        }
+        do {
+            let result = try saveArchiveCodec.importArchive(
+                at: inspection.archiveURL,
+                into: dir,
+                mode: mode,
+                snapshotManager: saveSnapshotManager
+            )
+            if mode == .replaceCurrentSaves {
+                showToast(t(
+                    "已导入 \(result.importedSaveFiles) 个存档文件并合并 \(result.importedSnapshots) 个历史快照（已自动备份原存档）",
+                    "Imported \(result.importedSaveFiles) save file(s) & merged \(result.importedSnapshots) snapshot(s) (auto-backup created)"
+                ))
+            } else {
+                showToast(t(
+                    "已将归档存为新快照（不改动当前存档），并合并 \(result.importedSnapshots) 个历史快照",
+                    "Saved archive as a new snapshot (live saves untouched) & merged \(result.importedSnapshots) snapshot(s)"
+                ))
+            }
+        } catch {
+            bannerError = error.localizedDescription
+        }
         return saveSnapshotManager.listSnapshots(in: dir)
     }
 

@@ -47,6 +47,8 @@ public struct SaveSnapshot: Identifiable, Codable, Sendable, Hashable {
             return L10n.t("修改器修改前自动快照", "Pre-Trainer Auto Backup", lang)
         case "Auto-backup before restore", "还原前自动备份":
             return L10n.t("还原前自动备份", "Auto-backup before restore", lang)
+        case "Auto-backup before archive import", "导入归档前自动备份":
+            return L10n.t("导入归档前自动备份", "Auto-backup before archive import", lang)
         case "Snapshot", "存档快照":
             return L10n.t("存档快照", "Snapshot", lang)
         default:

@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-20 07:21 PST · Stage P4 已完成（`0.9.1 build 19` 本地候选包）。** 交付便携存档与快照归档 `.playfolio-save.zip`（`SaveArchiveCodec` 导出/安全校验防符号链接逃逸/替换前自动备份或仅存为新快照，无损合并历史快照）、零默认链接 BYOS 社区 MTool 词典与兼容配方订阅（`CommunityFeedManager` 只读预览、自动剔除并告警不安全字段 `dllOverrides`/`customArguments`/`env`/`executablePath` 等、冲突安全合并），以及菜单栏弹窗深/浅液态玻璃对比度衬底、色阶增强与勾选/无障碍选中态打磨（`StatusPopoverView` + `StatusBarController.showPopup` 同步外观）。109/109 单测全过；双架构签名包位于 [dist/P4/Playfolio.app](dist/P4/Playfolio.app) 与 [dist/P4/Playfolio Lite.app](<dist/P4/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P5（文档/Prompt 更新、Gemini Computer Use 像素级 QA、及经用户明确授权后发布 GitHub Release）。
+
 **2026-12-20 06:42 PST · Stage P3 已完成（`0.9.1 build 18` 本地候选包）。** 完成 G4 音频根因核验与 CoreAudio 实时线程无锁化加固（确认《竞技场之神》126 首 OGG 含 `LOOPSTART`/`LOOPLENGTH` 循环注释，拒绝盲目 OGG→WAV 转换并在检查器中指引无 Win DLL 的 RGSS3 切原生 `mkxp-z`）；修复 WebGL2 `fsCrisp` RCAS 分母符号 bug 并经真实 `WKWebView` 离屏探针验过（`flatMaxDiff=0`, `changedPixels=38378`, `edgeDeltaMax=28`, 0 JS/WebGL 错误）；原生 Metal FSR 1.0 离屏 A/B 实测 `hakuFSR1RCAS` 后因 `flat_max=3`、`halo_p99=10.75` 依数据门槛保留现行 `hakuFSR1EASU + hakuReconstruct`；新增 `DXMTMetalFXSwapchainMode` / `DXMTConfigInspection` 与外层增强双重缩放互斥；去除 `HakuCompanion.m` 硬编码 `2.0` 缩放因子并扩展 `MetalFXCapability` 硬件能力元数据。103/103 单测全过，双架构签名候选包位于 [dist/P3/Playfolio.app](dist/P3/Playfolio.app) 与 [dist/P3/Playfolio Lite.app](<dist/P3/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P4。
 
 **2026-12-20 06:05 PST · Stage P2 已完成（`0.9.1 build 17` 本地候选包 + 基线提交准备就绪）。** 落地 [Playfolio-Display-and-Overrides.md](docs/Playfolio-Display-and-Overrides.md) 中的分层高级配置覆盖与 Wine 容器防污染隔离：新增 `GameLaunchConfigResolver` 四层继承、Micro-Wine 只读容器巡检与确定性 `game-<UUID>` 锁定/防误删/增量 `regedit` 同步/进程级 `DXMT_CONFIG`、多引擎已验证参数透传、UUID 优先跨机备份匹配及空间安全参数数组 UI。98/98 单测与真实 Wine A/B 双前缀注册表隔离实机验证全通；候选包在 [dist/P2/Playfolio.app](dist/P2/Playfolio.app) 与 [dist/P2/Playfolio Lite.app](<dist/P2/Playfolio Lite.app>)，未覆盖 `dist/Playfolio.app`，未推送 GitHub。下一步进入 Stage P3。
@@ -34,6 +36,32 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-20 07:21 PST · Stage P4 便携存档归档、BYOS 社区订阅安全合并与菜单栏弹窗可读性打磨
+
+- **需求与接手基线**：用户确认进入 Stage P4。接手基线为 Stage P3 本地提交 `6c5580a`（`main` 分支，另有历史未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。全程未覆盖 `dist/Playfolio.app`、未改动用户游戏目录/存档/正式 Wine 前缀、未引入 `@State` 或 `runModal()`、未执行 `git push`。
+- **实际变更（文件与符号）**：
+  1. [SaveArchiveCodec.swift](Sources/HakuCore/Library/SaveArchiveCodec.swift)（新增）：实现 `SaveArchiveManifest`、`SaveArchiveImportMode`（`replaceCurrentSaves` / `importAsSnapshotOnly`）、`SaveArchiveInspection`、`SaveArchiveImportResult`、`SaveArchiveError` 与 `SaveArchiveCodec`（`exportArchive`、`inspectArchive`、`importArchive`）。使用 `/usr/bin/ditto` 打包/解压 `.playfolio-save.zip`，导出时排除逃逸符号链接，导入/校验时拒绝任何符号链接或路径穿越；替换前自动创建安全备份快照并无损合并非冲突历史快照；仅存为快照模式完全不动当前存档。
+  2. [SaveSnapshotManager.swift](Sources/HakuCore/Library/SaveSnapshotManager.swift)：`SaveSnapshot.localizedLabel` 增补 `"Auto-backup before archive import"` 双语映射。
+  3. [MToolDictionary.swift](Sources/HakuCore/Translation/MToolDictionary.swift)：新增 `MToolMergeStrategy`、`MToolConflictSample`、`MToolMergePreview`、`MToolMergeResult` 与 actor 方法 `previewMerge(incoming:)`、`applyMerge(incoming:strategy:)`。
+  4. [CommunityFeedManager.swift](Sources/HakuCore/Discovery/CommunityFeedManager.swift)（新增）：实现 `CommunityFeedKind`、`CommunityFeedSource`、`CommunityCompatibilityRecipe`、`CommunityRecipeMatchPreview`、`CommunityRecipeFeedPreview`、`CommunityFeedError` 与 `CommunityFeedManager`（支持 `https://`、`file://` 及本地 `localhost/127.0.0.1` JSON）；严格禁止并上报 `dllOverrides`/`customArguments`/`env`/`environment`/`executablePath`/`rootPath`/`command`/`shell`/`dxmtConfigOverride` 等不安全字段；配方仅在 `engine + title.lowercased()` 唯一无歧义时匹配，默认只补充未覆盖字段。
+  5. [AppSettings.swift](Sources/HakuCore/Settings/AppSettings.swift) & [SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift)：新增 `communityFeeds: [CommunityFeedSource]`（默认严格为空 `[]`，零内置第三方地址），并随备份无损导入导出（保持 `restoredSettingCount: 27` 兼容既有用例）。
+  6. [AppState.swift](Sources/HakuPlay/AppState.swift)：新增 `saveArchiveCodec`、`communityFeedManager`、`sharedMToolDictionary`（由 `private` 改为 `public` 供只读预览）、`exportSaveArchive`、`inspectSaveArchiveForImport`、`commitSaveArchiveImport`、`commitCommunityDictionaryMerge`、`applyCommunityRecipe`、`pickLocalCommunityFeedFile`（全异步 `NSSavePanel.begin` / `NSOpenPanel.begin`）。
+  7. [GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift)：`GameInspectorModel` 扩展归档状态，在存档快照区新增「导出归档 (.playfolio-save.zip)...」「导入归档...」及内联只读确认卡片（含 UUID/引擎不匹配警告与带勾选单选导入模式）。
+  8. [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift)：新增 `CommunityFeedViewModel`（`@StateObject`）与第 4 张卡片「社区 MTool 词典与兼容配方订阅 (BYOS 只读预览)」，提供来源管理、词典冲突样本预览与配方不安全字段拦截告警。
+  9. [StatusPopoverView.swift](Sources/HakuPlay/Views/StatusPopoverView.swift) & [StatusBarController.swift](Sources/HakuPlay/StatusBarController.swift)：添加深/浅外观自适应衬底 `containerScrimColor`、`glassTileFill`、`glassTileBorder`、`readableMetricTint`、`subtleCaptionColor`、`activeTileForeground` 提升复杂壁纸下的液态玻璃对比度；将多游戏会话胶囊从纯颜色圆点改为 `checkmark.circle.fill` / `circle` + 无障碍选中态，并为速度预设按钮补充无障碍选中状态；`showPopup()` 前调用 `syncAppearance()` 确保弹窗外观即时跟随切换。
+  10. [Info.plist](Resources/Info.plist) & [Info-Lite.plist](Resources/Info-Lite.plist)：`CFBundleVersion` 由 `18` 递增至 `19`（保持 `0.9.1`）。
+  11. [Stage4MigrationAndCommunityTests.swift](Tests/HakuCoreTests/Stage4MigrationAndCommunityTests.swift)（新增）与 [PROGRESS.md](PROGRESS.md)：新增 6 项专项测试并记录 `Phase 12 (Stage P4)`。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**17 个套件共 109 项测试全部通过**（`0.701s`；首轮曾捕获并修复 `sharedMToolDictionary` 访问级别及测试中 `ISO8601DateFormatter` 秒级精度导致的 `Date` 断言差异；恶意的逃逸符号链接 zip 被 `SaveArchiveError.unsafeSymlinkOrPath` 正确拦截）。
+  - 双架构构建与严格签名：`./scripts/build-app.sh --output-dir dist/P4`（`arm64` `18M`）与 `./scripts/build-app.sh --lite-intel --output-dir dist/P4`（`x86_64` `19M`）均通过 `codesign --verify --deep --strict`，内嵌 `libHakuCompanion.dylib` 均含 `x86_64 arm64`。
+- **限制与说明**：菜单栏弹窗深/浅液态玻璃在真实复杂桌面壁纸上的实机截图验收尚未执行，计划在 Stage P5 交由 Gemini Computer Use 进行像素级核验；尚未在物理 Intel Mac（`Playfolio Lite`）、1× 外接屏与 120Hz 屏幕实测。
+- **产物与回退**：候选包位于 [dist/P4/Playfolio.app](dist/P4/Playfolio.app) 与 [dist/P4/Playfolio Lite.app](<dist/P4/Playfolio Lite.app>)。仅暂存 Stage P4 产品、测试、资源与核心文档完成本地提交（`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪）。回退可用 `git revert <P4_SHA>` 或重开 `dist/P3/` / `dist/Playfolio.app`。
+- **待办（下一阶段 Stage P5）**：
+  1. 更新 [PROGRESS.md](PROGRESS.md)、`README.md` 与 `QA_COMPUTER_USE_PROMPT.md`（覆盖 Playfolio `0.9.x` 新功能、菜单栏深/浅玻璃对比度、存档归档、BYOS 订阅安全预览）；
+  2. 生成像素级 QA Prompt 供 Gemini Computer Use 核验并修复全部 P0/P1/P2；
+  3. **仅在用户明确批准发布后**定版标签、推送 GitHub 并发布双架构 `Playfolio` & `Playfolio Lite` `DMG / ZIP / SHA256SUMS.txt` Release。
 
 ### 2026-12-20 06:42 PST · Stage P3 音频实时线程加固、RCAS 评估修复、DXMT MetalFX 交换链互斥与跨设备能力
 

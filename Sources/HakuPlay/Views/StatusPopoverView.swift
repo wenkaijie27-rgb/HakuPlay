@@ -43,6 +43,52 @@ struct StatusPopoverView: View {
         colorScheme == .light ? Color(red: 0.706, green: 0.325, blue: 0.035) : Color.accentColor
     }
 
+    private var containerScrimColor: Color {
+        colorScheme == .light ? Color.white.opacity(0.24) : Color.black.opacity(0.28)
+    }
+
+    private func glassTileFill(hovered: Bool = false) -> Color {
+        if colorScheme == .light {
+            return Color.white.opacity(hovered ? 0.78 : 0.58)
+        }
+        return Color.white.opacity(hovered ? 0.125 : 0.075)
+    }
+
+    private func glassTileBorder(accent: Color? = nil) -> Color {
+        if colorScheme == .light {
+            return accent?.opacity(0.48) ?? Color.black.opacity(0.13)
+        }
+        return accent?.opacity(0.42) ?? Color.white.opacity(0.14)
+    }
+
+    private func readableMetricTint(_ base: Color) -> Color {
+        guard colorScheme == .light else { return base }
+        switch base {
+        case .green: return Color(red: 0.05, green: 0.48, blue: 0.22)
+        case .orange: return Color(red: 0.72, green: 0.34, blue: 0.02)
+        case .cyan: return Color(red: 0.02, green: 0.44, blue: 0.58)
+        case .teal: return Color(red: 0.04, green: 0.46, blue: 0.44)
+        case .purple: return Color(red: 0.46, green: 0.20, blue: 0.68)
+        case .blue: return Color(red: 0.08, green: 0.34, blue: 0.72)
+        default: return base
+        }
+    }
+
+    private var subtleCaptionColor: Color {
+        Color.primary.opacity(colorScheme == .dark ? 0.72 : 0.66)
+    }
+
+    private func activeTileForeground(for tint: Color) -> Color {
+        if colorScheme == .light {
+            return .white
+        }
+        return (tint == .cyan || tint == .green || tint == .orange || tint == .accentColor) ? .black : .white
+    }
+
+    private func activeTileSubtitleForeground(for tint: Color) -> Color {
+        activeTileForeground(for: tint).opacity(0.80)
+    }
+
     private var displayedWidgets: [HakuPopoverWidgetID] {
         if isEditMode, let studioState {
             if studioState.activeDragWidget != nil || !studioState.liveWidgets.isEmpty {
@@ -133,7 +179,12 @@ struct StatusPopoverView: View {
                         .allowsHitTesting(!isEditMode)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(containerScrimColor, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(glassTileBorder(), lineWidth: 0.8)
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     if !isEditMode {
@@ -176,11 +227,13 @@ struct StatusPopoverView: View {
                     ? t("运行 \(runningCount)", "\(runningCount) Live")
                     : t("后台常驻", "Resident"))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.primary.opacity(0.75))
+                    .foregroundStyle(Color.primary.opacity(colorScheme == .dark ? 0.88 : 0.80))
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
+            .background(glassTileFill(), in: Capsule())
+            .overlay(Capsule().strokeBorder(glassTileBorder(accent: runningCount > 0 ? .green : .blue), lineWidth: 0.7))
             .glassEffect(.clear, in: Capsule())
             .help(t("点击顶部菜单栏图标可随时唤回主库窗口", "Click the Menu Bar icon anytime to reopen the main window"))
 
@@ -534,11 +587,11 @@ struct StatusPopoverView: View {
                     VStack(spacing: 5) {
                         Image(systemName: symbol)
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(isActive ? .black : tint)
+                            .foregroundStyle(isActive ? activeTileForeground(for: tint) : readableMetricTint(tint))
                             .offset(x: parallax.width * 0.85, y: parallax.height * 0.85)
                         Text(title)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(isActive ? .black : .primary)
+                            .foregroundStyle(isActive ? activeTileForeground(for: tint) : .primary)
                             .lineLimit(1)
                             .offset(x: parallax.width * 0.45, y: parallax.height * 0.45)
                     }
@@ -548,17 +601,17 @@ struct StatusPopoverView: View {
                     HStack(spacing: 9) {
                         Image(systemName: symbol)
                             .font(.system(size: span.rows > 1 ? 20 : 16, weight: .semibold))
-                            .foregroundStyle(isActive ? .black : tint)
+                            .foregroundStyle(isActive ? activeTileForeground(for: tint) : readableMetricTint(tint))
                             .frame(width: 26)
                             .offset(x: parallax.width * 0.85, y: parallax.height * 0.85)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(fullTitle)
                                 .font(.callout.weight(.semibold))
-                                .foregroundStyle(isActive ? .black : .primary)
+                                .foregroundStyle(isActive ? activeTileForeground(for: tint) : .primary)
                                 .lineLimit(1)
                             Text(subtitle)
                                 .font(.caption2)
-                                .foregroundStyle(isActive ? AnyShapeStyle(Color.black.opacity(0.75)) : AnyShapeStyle(.secondary))
+                                .foregroundStyle(isActive ? activeTileSubtitleForeground(for: tint) : subtleCaptionColor)
                                 .lineLimit(1)
                         }
                         .offset(x: parallax.width * 0.45, y: parallax.height * 0.45)
@@ -571,9 +624,13 @@ struct StatusPopoverView: View {
             }
             .background(
                 isActive
-                    ? tint.opacity(hovered ? 0.96 : 0.88)
-                    : Color.primary.opacity(hovered ? 0.095 : 0.055),
+                    ? readableMetricTint(tint).opacity(hovered ? 0.96 : 0.88)
+                    : glassTileFill(hovered: hovered),
                 in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(glassTileBorder(accent: isActive ? readableMetricTint(tint) : nil), lineWidth: 0.8)
             )
         }
     }
@@ -615,10 +672,10 @@ struct StatusPopoverView: View {
         }
         .padding(11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(glassTileFill(), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(running.isEmpty ? Color.primary.opacity(0.10) : Color.green.opacity(0.28), lineWidth: 0.8)
+                .strokeBorder(glassTileBorder(accent: running.isEmpty ? nil : .green), lineWidth: 0.8)
         )
     }
 
@@ -688,6 +745,8 @@ struct StatusPopoverView: View {
                             .controlSize(.mini)
                             .tint(selected ? readableAccent : .primary)
                             .disabled(!speedSupported)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityValue(selected ? t("已选中", "Selected") : "")
                         }
                         Button { appState.applyLiveWebBoost(muted: !muted) } label: {
                             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
@@ -723,10 +782,10 @@ struct StatusPopoverView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(glassTileFill(), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+                .strokeBorder(glassTileBorder(), lineWidth: 0.8)
         )
     }
 
@@ -776,10 +835,10 @@ struct StatusPopoverView: View {
         }
         .padding(11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(glassTileFill(), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+                .strokeBorder(glassTileBorder(), lineWidth: 0.8)
         )
     }
 
@@ -820,13 +879,17 @@ struct StatusPopoverView: View {
                 } else {
                     Image(systemName: "chevron.right")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(subtleCaptionColor)
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.primary.opacity(hovered ? 0.095 : 0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .background(glassTileFill(hovered: hovered), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(glassTileBorder(), lineWidth: 0.8)
+            )
         }
     }
 
@@ -873,7 +936,7 @@ struct StatusPopoverView: View {
                 } else {
                     Text(t("闲时零开销", "0% Idle"))
                         .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(subtleCaptionColor)
                 }
             }
 
@@ -912,26 +975,28 @@ struct StatusPopoverView: View {
                                     appState.selectControlSession(s.id)
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Circle()
-                                            .fill(selected ? readableAccent : Color.green)
-                                            .frame(width: 5, height: 5)
+                                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                            .foregroundStyle(selected ? readableAccent : subtleCaptionColor)
                                         Text(s.game.displayTitle)
                                             .font(.system(size: 9, weight: selected ? .bold : .medium))
                                             .lineLimit(1)
                                         if let sTel {
                                             Text("\(sTel.formattedFPS) FPS · \(sTel.compactMemory)")
                                                 .font(.system(size: 8.5, design: .monospaced))
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(subtleCaptionColor)
                                         }
                                     }
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
                                     .background(
-                                        selected ? readableAccent.opacity(0.18) : Color.primary.opacity(0.06),
+                                        selected ? readableAccent.opacity(colorScheme == .light ? 0.16 : 0.22) : glassTileFill(),
                                         in: Capsule()
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                                .accessibilityValue(selected ? t("已选中", "Selected") : "")
                             }
                         }
                     }
@@ -994,10 +1059,10 @@ struct StatusPopoverView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(glassTileFill(), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(hasActiveTelemetry ? Color.green.opacity(0.24) : Color.primary.opacity(0.10), lineWidth: 0.8)
+                .strokeBorder(glassTileBorder(accent: hasActiveTelemetry ? .green : nil), lineWidth: 0.8)
         )
     }
 
@@ -1008,7 +1073,7 @@ struct StatusPopoverView: View {
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(value == "—" ? Color.secondary : color)
+                .foregroundStyle(value == "—" ? subtleCaptionColor : readableMetricTint(color))
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1033,9 +1098,9 @@ struct StatusPopoverView: View {
             }
             Text(value)
                 .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(value == "—" ? Color.secondary : color)
+                .foregroundStyle(value == "—" ? subtleCaptionColor : readableMetricTint(color))
                 .lineLimit(1)
-            TelemetrySparklineView(samples: history, tint: color, maxDomain: maxDomain)
+            TelemetrySparklineView(samples: history, tint: readableMetricTint(color), maxDomain: maxDomain)
                 .frame(height: 26)
         }
         .padding(7)
@@ -1059,7 +1124,7 @@ struct StatusPopoverView: View {
                 VStack(spacing: 3) {
                     Image(systemName: symbol)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tint)
+                        .foregroundStyle(readableMetricTint(tint))
                     Text(valueText)
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
                         .foregroundStyle(valueText == "—" ? .secondary : .primary)
@@ -1077,18 +1142,18 @@ struct StatusPopoverView: View {
                     HStack(spacing: 5) {
                         Image(systemName: symbol)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(tint)
+                            .foregroundStyle(readableMetricTint(tint))
                         Text(title)
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(subtleCaptionColor)
                         Spacer(minLength: 2)
                         Text(valueText)
                             .font(.system(size: 14, weight: .bold, design: .monospaced))
-                            .foregroundStyle(valueText == "—" ? Color.secondary : tint)
+                            .foregroundStyle(valueText == "—" ? subtleCaptionColor : readableMetricTint(tint))
                             .lineLimit(1)
                     }
                     if isExpanded {
-                        TelemetrySparklineView(samples: history, tint: tint, maxDomain: maxDomain)
+                        TelemetrySparklineView(samples: history, tint: readableMetricTint(tint), maxDomain: maxDomain)
                             .frame(maxHeight: .infinity)
                     }
                     Text(unitOrSubtitle)
@@ -1101,10 +1166,10 @@ struct StatusPopoverView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(glassTileFill(), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+                .strokeBorder(glassTileBorder(), lineWidth: 0.8)
         )
     }
 
@@ -1124,13 +1189,13 @@ struct StatusPopoverView: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
-            Color.primary.opacity(dropModel.isDropTargeted ? 0.10 : 0.045),
+            glassTileFill(hovered: dropModel.isDropTargeted),
             in: RoundedRectangle(cornerRadius: 15, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(
-                    dropModel.isDropTargeted ? readableAccent : Color.primary.opacity(0.18),
+                    dropModel.isDropTargeted ? readableAccent : glassTileBorder(),
                     style: StrokeStyle(lineWidth: 1.3, dash: [5, 3])
                 )
         }
