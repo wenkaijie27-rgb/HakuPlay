@@ -19,14 +19,77 @@ private final class StoppedTaskTracker: @unchecked Sendable {
     }
 }
 
+/// Caches normalized (lowercased NFC) directory entries so Windows-authored games with
+/// mismatched casing or macOS NFD filenames resolve reliably without repeated full scans.
+private final class CaseInsensitivePathCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entriesByDir: [String: [String: String]] = [:]
+
+    func resolve(base: URL, relative: String, fm: FileManager) -> URL? {
+        let components = relative.split(separator: "/").map(String.init)
+        guard !components.isEmpty else { return base }
+        var current = base
+        for part in components {
+            if part == "." || part.isEmpty { continue }
+            if part == ".." {
+                let parent = current.deletingLastPathComponent().standardizedFileURL
+                let basePath = base.standardizedFileURL.path
+                guard parent.path == basePath || parent.path.hasPrefix(basePath + "/") else { return nil }
+                current = parent
+                continue
+            }
+            let exact = current.appendingPathComponent(part)
+            if fm.fileExists(atPath: exact.path) {
+                current = exact
+                continue
+            }
+            guard let matchedName = lookupEntry(in: current, matching: part, fm: fm) else {
+                return nil
+            }
+            current = current.appendingPathComponent(matchedName)
+        }
+        let std = current.standardizedFileURL
+        let basePath = base.standardizedFileURL.path
+        return (std.path == basePath || std.path.hasPrefix(basePath + "/")) ? std : nil
+    }
+
+    private func lookupEntry(in dir: URL, matching name: String, fm: FileManager) -> String? {
+        let key = dir.standardizedFileURL.path
+        let target = name.precomposedStringWithCanonicalMapping.lowercased()
+        let map: [String: String] = lock.withLock {
+            if let cached = entriesByDir[key] { return cached }
+            var built: [String: String] = [:]
+            if let items = try? fm.contentsOfDirectory(atPath: key) {
+                for item in items {
+                    built[item.precomposedStringWithCanonicalMapping.lowercased()] = item
+                }
+            }
+            if entriesByDir.count > 256 {
+                entriesByDir.removeAll(keepingCapacity: true)
+            }
+            entriesByDir[key] = built
+            return built
+        }
+        return map[target]
+    }
+}
+
 /// Serves local game assets over `haku-game://` and handles synchronous Node `fs` & MTool translation RPC calls.
 public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
     public static let scheme = "haku-game"
+
+    /// Valid 1×1 transparent PNG used by the Missing-Image Asset Guard so stale preloader
+    /// references (e.g. `img/menu/SumRndmDde.png`) never crash RPG Maker MV/MZ games on boot.
+    private nonisolated static let transparentPNG1x1 = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
+    private nonisolated static let guardImageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "gif"]
 
     private let gameRootURL: URL
     private let webBaseURL: URL
     private let saveDirectoryURL: URL
     private let mtoolDictionary: MToolDictionary?
+    private let enableMissingImageGuard: Bool
+    private let onDiagnosticLog: (@Sendable (String) -> Void)?
+    private let pathCache = CaseInsensitivePathCache()
 
     private let lock = NSLock()
     private let ioQueue = DispatchQueue(label: "com.hakuplay.scheme.io", qos: .userInitiated, attributes: .concurrent)
@@ -38,7 +101,9 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         gameRootURL: URL,
         entryRelativePath: String?,
         saveDirectoryURL: URL,
-        mtoolDictionary: MToolDictionary?
+        mtoolDictionary: MToolDictionary?,
+        enableMissingImageGuard: Bool = true,
+        onDiagnosticLog: (@Sendable (String) -> Void)? = nil
     ) {
         self.gameRootURL = gameRootURL.standardizedFileURL
         if let entryRelativePath, entryRelativePath.contains("/") {
@@ -49,6 +114,8 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         self.saveDirectoryURL = saveDirectoryURL.standardizedFileURL
         self.mtoolDictionary = mtoolDictionary
+        self.enableMissingImageGuard = enableMissingImageGuard
+        self.onDiagnosticLog = onDiagnosticLog
         super.init()
     }
 
@@ -105,7 +172,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private func serveStaticAsset(url: URL, task: any WKURLSchemeTask, id: ObjectIdentifier) {
-        var relPath = url.path
+        var relPath = url.path.replacingOccurrences(of: "\\", with: "/")
         if relPath.hasPrefix("/") {
             relPath.removeFirst()
         }
@@ -118,6 +185,9 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         let rangeHeader = task.request.value(forHTTPHeaderField: "Range")
         let gameRoot = gameRootURL
         let webBase = webBaseURL
+        let cache = pathCache
+        let guardEnabled = enableMissingImageGuard
+        let logCallback = onDiagnosticLog
 
         ioQueue.async { [weak self] in
             guard let self else { return }
@@ -133,7 +203,10 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                 relPath: targetRelPath,
                 rangeHeader: rangeHeader,
                 gameRoot: gameRoot,
-                webBase: webBase
+                webBase: webBase,
+                pathCache: cache,
+                enableMissingImageGuard: guardEnabled,
+                onDiagnosticLog: logCallback
             )
 
             DispatchQueue.main.async {
@@ -154,10 +227,14 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         relPath: String,
         rangeHeader: String?,
         gameRoot: URL,
-        webBase: URL
+        webBase: URL,
+        pathCache: CaseInsensitivePathCache,
+        enableMissingImageGuard: Bool,
+        onDiagnosticLog: (@Sendable (String) -> Void)?
     ) -> StaticAssetPayload {
-        let rootCandidate = safeJoin(base: gameRoot, relative: relPath)
-        let webCandidate = safeJoin(base: webBase, relative: relPath)
+        let normalizedRel = relPath.replacingOccurrences(of: "\\", with: "/")
+        let rootCandidate = safeJoin(base: gameRoot, relative: normalizedRel)
+        let webCandidate = safeJoin(base: webBase, relative: normalizedRel)
         let fm = FileManager.default
 
         let fileURL: URL? = {
@@ -167,8 +244,47 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
             if let w = webCandidate, fm.fileExists(atPath: w.path), !isDirectory(w, fm: fm) {
                 return w
             }
+            if let c = pathCache.resolve(base: gameRoot, relative: normalizedRel, fm: fm), !isDirectory(c, fm: fm) {
+                return c
+            }
+            if webBase != gameRoot,
+               let w = pathCache.resolve(base: webBase, relative: normalizedRel, fm: fm), !isDirectory(w, fm: fm) {
+                return w
+            }
             return nil
         }()
+
+        if fileURL == nil {
+            let lowerRel = normalizedRel.lowercased()
+            let ext = (normalizedRel as NSString).pathExtension.lowercased()
+            let isImageUnderImgDir = (lowerRel.hasPrefix("img/") || lowerRel.hasPrefix("www/img/"))
+                && guardImageExtensions.contains(ext)
+            if enableMissingImageGuard && isImageUnderImgDir {
+                onDiagnosticLog?("[Asset Guard] Missing image '\(normalizedRel)' — substituted 1×1 transparent PNG so the game can continue.\n")
+                return StaticAssetPayload(
+                    statusCode: 200,
+                    headers: [
+                        "Content-Type": "image/png",
+                        "Content-Length": "\(transparentPNG1x1.count)",
+                        "Access-Control-Allow-Origin": "*",
+                        "X-Playfolio-Fallback": "missing-image"
+                    ],
+                    data: transparentPNG1x1
+                )
+            }
+
+            var note = ""
+            if ext == "m4a" {
+                let oggRel = ((normalizedRel as NSString).deletingPathExtension) + ".ogg"
+                let oggExists = (safeJoin(base: gameRoot, relative: oggRel).map { fm.fileExists(atPath: $0.path) } ?? false)
+                    || (safeJoin(base: webBase, relative: oggRel).map { fm.fileExists(atPath: $0.path) } ?? false)
+                    || (pathCache.resolve(base: webBase, relative: oggRel, fm: fm) != nil)
+                if oggExists {
+                    note = " (note: .ogg exists on disk; WebKit on macOS requires .m4a or WASM Vorbis decoder)"
+                }
+            }
+            onDiagnosticLog?("[Asset 404] '\(normalizedRel)'\(note)\n")
+        }
 
         let notFound = StaticAssetPayload(
             statusCode: 404,
@@ -242,7 +358,8 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                 if fm.fileExists(atPath: targetURL.path, isDirectory: &isDir) {
                     let attrs = (try? fm.attributesOfItem(atPath: targetURL.path)) ?? [:]
                     let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
-                    resultPayload = ["ok": true, "isDirectory": isDir.boolValue, "size": size]
+                    let mtimeMs = ((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) * 1000.0
+                    resultPayload = ["ok": true, "isDirectory": isDir.boolValue, "size": size, "mtimeMs": mtimeMs]
                 } else {
                     resultPayload = ["ok": false, "error": "ENOENT"]
                 }
@@ -293,7 +410,62 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                     resultPayload = ["ok": false, "error": error.localizedDescription]
                 }
 
-            case "unlinkSync":
+            case "appendFileSync":
+                do {
+                    try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    let dataToAppend: Data
+                    if let base64 = json["base64"] as? String, let decoded = Data(base64Encoded: base64) {
+                        dataToAppend = decoded
+                    } else if let text = json["text"] as? String {
+                        dataToAppend = Data(text.utf8)
+                    } else {
+                        dataToAppend = Data()
+                    }
+                    if fm.fileExists(atPath: targetURL.path), let handle = try? FileHandle(forWritingTo: targetURL) {
+                        defer { try? handle.close() }
+                        try handle.seekToEnd()
+                        try handle.write(contentsOf: dataToAppend)
+                    } else {
+                        try dataToAppend.write(to: targetURL, options: .atomic)
+                    }
+                    resultPayload = ["ok": true]
+                } catch {
+                    resultPayload = ["ok": false, "error": error.localizedDescription]
+                }
+
+            case "renameSync":
+                if let rawDest = json["dest"] as? String, let destURL = resolveVirtualPath(rawDest) {
+                    do {
+                        try fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if fm.fileExists(atPath: destURL.path) {
+                            try fm.removeItem(at: destURL)
+                        }
+                        try fm.moveItem(at: targetURL, to: destURL)
+                        resultPayload = ["ok": true]
+                    } catch {
+                        resultPayload = ["ok": false, "error": error.localizedDescription]
+                    }
+                } else {
+                    resultPayload = ["ok": false, "error": "Blocked unsafe dest path"]
+                }
+
+            case "copyFileSync":
+                if let rawDest = json["dest"] as? String, let destURL = resolveVirtualPath(rawDest) {
+                    do {
+                        try fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if fm.fileExists(atPath: destURL.path) {
+                            try fm.removeItem(at: destURL)
+                        }
+                        try fm.copyItem(at: targetURL, to: destURL)
+                        resultPayload = ["ok": true]
+                    } catch {
+                        resultPayload = ["ok": false, "error": error.localizedDescription]
+                    }
+                } else {
+                    resultPayload = ["ok": false, "error": "Blocked unsafe dest path"]
+                }
+
+            case "unlinkSync", "rmdirSync", "rmSync":
                 do {
                     if fm.fileExists(atPath: targetURL.path) {
                         try fm.removeItem(at: targetURL)
@@ -385,10 +557,24 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         // Relative paths inside the game folder: prefer webBaseURL if it exists or if gameRoot has www/
+        let fm = FileManager.default
         if let candidate = Self.safeJoin(base: webBaseURL, relative: normalized) {
-            if FileManager.default.fileExists(atPath: candidate.path) || webBaseURL != gameRootURL {
+            if fm.fileExists(atPath: candidate.path) {
                 return candidate
             }
+        }
+        if let fuzzyWeb = pathCache.resolve(base: webBaseURL, relative: normalized, fm: fm) {
+            return fuzzyWeb
+        }
+        if let rootCandidate = Self.safeJoin(base: gameRootURL, relative: normalized),
+           fm.fileExists(atPath: rootCandidate.path) {
+            return rootCandidate
+        }
+        if let fuzzyRoot = pathCache.resolve(base: gameRootURL, relative: normalized, fm: fm) {
+            return fuzzyRoot
+        }
+        if webBaseURL != gameRootURL, let candidate = Self.safeJoin(base: webBaseURL, relative: normalized) {
+            return candidate
         }
         return Self.safeJoin(base: gameRootURL, relative: normalized)
     }

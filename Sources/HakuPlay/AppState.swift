@@ -321,7 +321,31 @@ public final class AppState {
     }
 
     public func reloadLibrary() async {
-        games = await libraryStore.games()
+        var loaded = await libraryStore.games()
+        var healedAny = false
+        let scanner = fingerprinter
+        for idx in loaded.indices {
+            let game = loaded[idx]
+            guard (game.engine == .rpgMakerMV || game.engine == .rpgMakerMZ),
+                  game.preferredBackend == .nwjs,
+                  game.warnings.contains(where: { $0.contains("Detected native Node.js plugin reference (child_process)") }) else {
+                continue
+            }
+            if let fresh = try? await Task.detached(priority: .utility, operation: {
+                try scanner.detect(at: game.rootURL)
+            }).value, fresh.recommendedBackend == .wkWebView {
+                var updated = game
+                updated.preferredBackend = .wkWebView
+                updated.warnings = fresh.warnings
+                loaded[idx] = updated
+                try? await libraryStore.addOrUpdate(updated)
+                healedAny = true
+            }
+        }
+        games = loaded
+        if healedAny {
+            onMenuBarPinsChanged?()
+        }
     }
 
     public func refreshRuntimes(repairPermissions: Bool = false, forceRecalculateSizes: Bool = false) async {
@@ -884,6 +908,11 @@ public final class AppState {
                     onFPSMeasured: { [weak self] fps in
                         self?.telemetryMonitor.reportLiveFPS(sessionID: session.id, fps: fps, source: .webRuntimeRAF)
                     },
+                    onDiagnosticLog: { [weak session] line in
+                        Task { @MainActor in
+                            session?.appendLog(line)
+                        }
+                    },
                     onWindowClosed: { [weak self] elapsed in
                         Task { @MainActor [weak self] in
                             guard let self else { return }
@@ -945,7 +974,9 @@ public final class AppState {
                 try session.startProcess(plan: plan) { [weak self] elapsed in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
+                        self.syncTelemetrySessions()
                         self.onSessionsChanged?()
+                        self.onMenuBarPinsChanged?()
                         if !session.wasTerminatedByUser, let code = session.exitCode, code != 0 {
                             if let report = LaunchDiagnosticsAnalyzer.analyze(
                                 game: game,

@@ -52,8 +52,10 @@ public enum FingerprinterError: LocalizedError, Sendable {
 }
 
 public struct EngineFingerprinter: Sendable {
+    /// Hard native binary Node addons that cannot run in WKWebView and genuinely require NW.js.
+    /// `child_process` is intentionally excluded because plugins like `RS_MessageSystem` only reference
+    /// it inside optional helper fallbacks and disabled plugins must never trigger NW.js routing.
     private static let highRiskNodeModules = [
-        "child_process",
         "ffi-napi",
         "ref-napi",
         "greenworks",
@@ -62,6 +64,12 @@ public struct EngineFingerprinter: Sendable {
         "sqlite3",
         "better-sqlite3"
     ]
+
+    private static let enabledPluginRegex = try? NSRegularExpression(
+        pattern: #"\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"status"\s*:\s*true\b"#
+    )
+    private static let jsBlockCommentRegex = try? NSRegularExpression(pattern: #"/\*[\s\S]*?\*/"#)
+    private static let jsLineCommentRegex = try? NSRegularExpression(pattern: #"//[^\n\r]*"#)
 
     private static let htmlTitleRegex = try? NSRegularExpression(pattern: #"<title>\s*([^<]+?)\s*</title>"#, options: [.caseInsensitive])
     private static let renpyNameRegex = try? NSRegularExpression(pattern: #"config\.name\s*=\s*(?:_\(\s*)?["']([^"']+)["']"#)
@@ -218,9 +226,13 @@ public struct EngineFingerprinter: Sendable {
         if let mvBase {
             let prefix = mvBase == root ? "" : "www/"
             let meta = inspectRPGMakerWeb(baseDir: mvBase, rootDir: root, prefix: prefix, isMZ: false, fm: fm)
-            let warnings = meta.usesNativeNode ? [
-                "Detected native Node.js plugin reference (\(meta.matchedModules.joined(separator: ", "))). Recommended backend: NW.js."
-            ] : []
+            var warnings: [String] = []
+            if meta.usesNativeNode {
+                warnings.append("Detected native Node.js plugin reference (\(meta.matchedModules.joined(separator: ", "))). Recommended backend: NW.js.")
+            }
+            if meta.hasOggOnlyAudio {
+                warnings.append("This RPG Maker MV game uses .ogg-only audio without .m4a tracks. macOS WKWebView may play silently; switch backend to NW.js if you need audio.")
+            }
             return FingerprintResult(
                 engine: .rpgMakerMV,
                 subEngineDetail: "RPG Maker MV",
@@ -542,6 +554,7 @@ public struct EngineFingerprinter: Sendable {
         var iconRelPath: String?
         var usesNativeNode: Bool
         var matchedModules: [String]
+        var hasOggOnlyAudio: Bool = false
     }
 
     private func inspectRPGMakerWeb(
@@ -563,18 +576,40 @@ public struct EngineFingerprinter: Sendable {
             iconRelPath = "\(prefix)icon/icon.png"
         }
 
+        let enabledPlugins = parseEnabledRPGMakerPlugins(at: baseDir.appendingPathComponent("js/plugins.js"), fm: fm)
+
         var matched: Set<String> = []
         let pluginsDir = baseDir.appendingPathComponent("js/plugins")
         if isDirectoryURL(pluginsDir, fm: fm) {
             for file in directoryEntries(at: pluginsDir, fm: fm) where file.pathExtension.lowercased() == "js" {
+                let stem = file.deletingPathExtension().lastPathComponent
+                if let enabledPlugins, !enabledPlugins.contains(stem) {
+                    continue
+                }
                 if let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 2 * 1024 * 1024 {
                     continue
                 }
                 guard let content = try? String(contentsOf: file, encoding: .utf8) else { continue }
+                let codeOnly = stripJSComments(content)
                 for mod in Self.highRiskNodeModules {
-                    if content.contains("require('\(mod)')") || content.contains("require(\"\(mod)\")") {
+                    if codeOnly.contains("require('\(mod)')") || codeOnly.contains("require(\"\(mod)\")") {
                         matched.insert(mod)
                     }
+                }
+            }
+        }
+
+        var hasOggOnlyAudio = false
+        if !isMZ && !fileExists(baseDir.appendingPathComponent("js/libs/vorbisdecoder.js"), fm: fm) {
+            for sub in ["audio/bgm", "audio/se"] {
+                let audioDir = baseDir.appendingPathComponent(sub)
+                guard isDirectoryURL(audioDir, fm: fm) else { continue }
+                let files = directoryEntries(at: audioDir, fm: fm)
+                let hasOgg = files.contains { $0.pathExtension.lowercased() == "ogg" }
+                let hasM4A = files.contains { $0.pathExtension.lowercased() == "m4a" }
+                if hasOgg && !hasM4A {
+                    hasOggOnlyAudio = true
+                    break
                 }
             }
         }
@@ -583,8 +618,38 @@ public struct EngineFingerprinter: Sendable {
             title: title,
             iconRelPath: iconRelPath,
             usesNativeNode: !matched.isEmpty,
-            matchedModules: matched.sorted()
+            matchedModules: matched.sorted(),
+            hasOggOnlyAudio: hasOggOnlyAudio
         )
+    }
+
+    private func parseEnabledRPGMakerPlugins(at url: URL, fm: FileManager) -> Set<String>? {
+        guard fm.fileExists(atPath: url.path),
+              let content = try? String(contentsOf: url, encoding: .utf8),
+              let regex = Self.enabledPluginRegex else {
+            return nil
+        }
+        // Only treat plugins.js as authoritative if it actually looks like an RPG Maker plugin manifest.
+        guard content.contains("$plugins") else { return nil }
+        var enabled: Set<String> = []
+        let matches = regex.matches(in: content, range: NSRange(content.startIndex..., in: content))
+        for match in matches {
+            guard match.numberOfRanges >= 2,
+                  let range = Range(match.range(at: 1), in: content) else { continue }
+            enabled.insert(String(content[range]))
+        }
+        return enabled
+    }
+
+    private func stripJSComments(_ source: String) -> String {
+        var result = source
+        if let block = Self.jsBlockCommentRegex {
+            result = block.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: " ")
+        }
+        if let line = Self.jsLineCommentRegex {
+            result = line.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
+        }
+        return result
     }
 
     private func readSystemJSONTitle(at url: URL, fm: FileManager) -> String? {

@@ -429,6 +429,8 @@ public struct RuntimeLauncher: Sendable {
             var args: [String] = []
             if resolvedConfig.nwjsDisableGPU {
                 args.append("--disable-gpu")
+            } else {
+                args.append("--ignore-gpu-blocklist")
             }
             args.append(targetDir.path)
             args.append(contentsOf: game.customArguments)

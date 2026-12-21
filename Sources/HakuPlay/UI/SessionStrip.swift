@@ -4,6 +4,7 @@ import SwiftUI
 private final class RowState: ObservableObject {
     @Published var expanded = false
     @Published var confirming = false
+    @Published var widthBucket: Int = 40
 }
 
 struct SessionStrip: View {
@@ -32,13 +33,7 @@ struct SessionStrip: View {
                 .help(t("设为快捷控制目标", "Target for quick controls") + " · " + session.game.displayTitle)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            ViewThatFits(in: .horizontal) {
-                line(layout.items)
-                line(layout.items.filter { !["engine","duration","cpu","memory","logs"].contains($0) })
-                line(layout.items.filter { ["title","gap","audio","display"].contains($0) })
-                line(layout.items.filter { ["title","gap"].contains($0) })
-                Spacer(minLength: 0)
-            }
+            line(visibleItems)
             Button { state.expanded.toggle() } label: {
                 Image(systemName: "ellipsis.circle").frame(width: 23, height: 23).contentShape(Rectangle())
             }
@@ -46,11 +41,43 @@ struct SessionStrip: View {
             .popover(isPresented: $state.expanded) { details }
         }
         .font(.caption).lineLimit(1)
+        .onGeometryChange(for: Int.self) { proxy in
+            max(1, Int((proxy.size.width / 24.0).rounded()))
+        } action: { bucket in
+            if state.widthBucket != bucket {
+                state.widthBucket = bucket
+            }
+        }
         .padding(.vertical, layout.compact ? 2 : 5).padding(.horizontal, 6)
         .background(selected && number > 0 ? Color.accentColor.opacity(0.07) : .clear,
                     in: RoundedRectangle(cornerRadius: 9))
         .onChange(of: session.isRunning) { _, _ in state.expanded = false; state.confirming = false }
         .onChange(of: state.expanded) { _, open in if !open { state.confirming = false } }
+    }
+
+    private var visibleItems: [String] {
+        let estWidth = state.widthBucket * 24
+        if estWidth >= 640 {
+            return layout.items
+        }
+        if estWidth >= 460 {
+            return layout.items.filter { !["engine", "duration", "cpu", "memory", "logs"].contains($0) }
+        }
+        if estWidth >= 300 {
+            return layout.items.filter { ["title", "gap", "audio", "display"].contains($0) }
+        }
+        return layout.items.filter { ["title", "gap"].contains($0) }
+    }
+
+    private static func formatElapsed(since start: Date, now: Date) -> String {
+        let total = max(0, Int(now.timeIntervalSince(start)))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%d:%02d", m, s)
     }
 
     private func line(_ ids: [String]) -> some View {
@@ -94,10 +121,14 @@ struct SessionStrip: View {
             }
         } else if session.isRunning {
             switch id {
-            case "fps": metric((tel?.formattedFPS ?? (preview ? "60" : "–")) + " FPS")
-            case "memory": metric(tel?.compactMemory ?? (preview ? "318M" : "– MB"))
-            case "cpu": metric("CPU " + (tel?.formattedCPU ?? (preview ? "12%" : "–")))
-            case "duration": Text(session.startedAt, style: .timer).monospacedDigit()
+            case "fps": metric((tel?.formattedFPS ?? (preview ? "60" : "–")) + " FPS", minWidth: 44)
+            case "memory": metric(tel?.compactMemory ?? (preview ? "318M" : "– MB"), minWidth: 42)
+            case "cpu": metric("CPU " + (tel?.formattedCPU ?? (preview ? "12%" : "–")), minWidth: 52)
+            case "duration":
+                Text(Self.formatElapsed(since: session.startedAt, now: tel?.sampledAt ?? Date()))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 40, alignment: .trailing)
             case "audio": SessionAudioControl(appState: appState, session: session, compact: layout.compact).frame(minWidth: layout.compact ? 64 : 78, alignment: .trailing)
             case "speed":
                 if session.supportsLiveSpeed { GameSpeedPicker(appState: appState, session: session) }
@@ -108,8 +139,11 @@ struct SessionStrip: View {
         }
     }
 
-    private func metric(_ text: String) -> some View {
-        Text(text).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+    private func metric(_ text: String, minWidth: CGFloat = 0) -> some View {
+        Text(text)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(minWidth: minWidth, alignment: .trailing)
     }
 
     private var details: some View {

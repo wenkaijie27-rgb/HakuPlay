@@ -1,4 +1,5 @@
 import Foundation
+import HakuCore
 
 public enum NodeShimScript {
     public static func buildDocumentStartScript(
@@ -7,7 +8,10 @@ public enum NodeShimScript {
         initialVolume: Double = 1.0,
         initialMuted: Bool = false,
         initialUpscaleFactor: Int = 1,
-        initialUpscaleFilter: String = "off"
+        initialUpscaleFilter: String = "off",
+        hostArch: String = HardwareProfile.current().isAppleSilicon ? "arm64" : "x86_64",
+        manifestJSON: String = "{}",
+        entryFilename: String = "./index.html"
     ) -> String {
         let escapedInit = initialTranslationEnabled ? "true" : "false"
         let clampedSpeed = min(5.0, max(0.5, initialSpeed))
@@ -15,10 +19,70 @@ public enum NodeShimScript {
         let escapedMuted = initialMuted ? "true" : "false"
         let clampedFactor = max(0, min(6, initialUpscaleFactor))
         let escapedFilter = initialUpscaleFilter.replacingOccurrences(of: "\"", with: "")
+        let escapedArch = hostArch.replacingOccurrences(of: "\"", with: "")
+        let escapedEntry = entryFilename
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let safeManifestLiteral: String = {
+            if let data = manifestJSON.data(using: .utf8),
+               (try? JSONSerialization.jsonObject(with: data)) != nil {
+                return manifestJSON
+            }
+            return "{}"
+        }()
         return """
         (function() {
           if (window.__HAKU_INITIALIZED__) return;
           window.__HAKU_INITIALIZED__ = true;
+          window.global = window.global || window;
+
+          // Diagnostic log bridge to Playfolio Logs Sheet (rate-limited to prevent flooding)
+          let hakuLogCount = 0;
+          const postHakuLog = (level, msg) => {
+            if (hakuLogCount > 250) return;
+            hakuLogCount += 1;
+            try {
+              const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hakuLog;
+              if (handler) {
+                handler.postMessage({ level: String(level || "log"), message: String(msg || "").slice(0, 2000) });
+              }
+            } catch (_) {}
+          };
+
+          const formatLogArgs = (args) => args.map((a) => {
+            if (a instanceof Error) return a.stack || a.message || String(a);
+            if (typeof a === "object" && a !== null) {
+              try { return JSON.stringify(a); } catch (_) { return String(a); }
+            }
+            return String(a);
+          }).join(" ");
+
+          window.addEventListener("error", (ev) => {
+            const loc = ev.filename ? ` (${ev.filename}:${ev.lineno || 0}:${ev.colno || 0})` : "";
+            const detail = (ev.error && ev.error.stack) ? ev.error.stack : `${ev.message || "Error"}${loc}`;
+            postHakuLog("error", detail);
+          });
+          window.addEventListener("unhandledrejection", (ev) => {
+            const r = ev.reason;
+            const detail = (r && r.stack) ? r.stack : String(r || "Unhandled rejection");
+            postHakuLog("rejection", detail);
+          });
+          if (typeof console !== "undefined") {
+            const origErr = console.error ? console.error.bind(console) : null;
+            const origWarn = console.warn ? console.warn.bind(console) : null;
+            if (origErr) {
+              console.error = function(...args) {
+                postHakuLog("error", formatLogArgs(args));
+                return origErr(...args);
+              };
+            }
+            if (origWarn) {
+              console.warn = function(...args) {
+                postHakuLog("warn", formatLogArgs(args));
+                return origWarn(...args);
+              };
+            }
+          }
 
           const callSyncFS = (op, payload) => {
             const xhr = new XMLHttpRequest();
@@ -44,6 +108,68 @@ public enum NodeShimScript {
             return btoa(bin);
           };
 
+          // Minimal Node.js Buffer polyfill backed by Uint8Array
+          const textEncoder = (typeof TextEncoder !== "undefined") ? new TextEncoder() : null;
+          const textDecoder = (typeof TextDecoder !== "undefined") ? new TextDecoder("utf-8") : null;
+          const wrapBuffer = (u8) => {
+            u8.__isHakuBuffer = true;
+            u8.toString = function(enc) {
+              const e = String(enc || "utf8").toLowerCase();
+              if (e === "base64") return uint8ToBase64(this);
+              if (e === "hex") return Array.from(this, (b) => b.toString(16).padStart(2, "0")).join("");
+              return textDecoder ? textDecoder.decode(this) : String.fromCharCode.apply(null, Array.from(this));
+            };
+            u8.equals = function(other) {
+              if (!other || this.length !== other.length) return false;
+              for (let i = 0; i < this.length; i++) if (this[i] !== other[i]) return false;
+              return true;
+            };
+            return u8;
+          };
+          const HakuBuffer = {
+            from: (input, enc) => {
+              if (typeof input === "string") {
+                const e = String(enc || "utf8").toLowerCase();
+                if (e === "base64") return wrapBuffer(base64ToUint8(input));
+                if (e === "hex") {
+                  const len = Math.floor(input.length / 2);
+                  const out = new Uint8Array(len);
+                  for (let i = 0; i < len; i++) out[i] = parseInt(input.slice(i * 2, i * 2 + 2), 16) || 0;
+                  return wrapBuffer(out);
+                }
+                return wrapBuffer(textEncoder ? textEncoder.encode(input) : new Uint8Array(Array.from(input, (c) => c.charCodeAt(0) & 0xff)));
+              }
+              if (input instanceof ArrayBuffer) return wrapBuffer(new Uint8Array(input.slice(0)));
+              if (ArrayBuffer.isView(input)) return wrapBuffer(new Uint8Array(input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength)));
+              if (Array.isArray(input)) return wrapBuffer(new Uint8Array(input));
+              return wrapBuffer(new Uint8Array(0));
+            },
+            alloc: (size, fill) => {
+              const out = new Uint8Array(Math.max(0, Number(size) || 0));
+              if (fill !== undefined) out.fill(typeof fill === "number" ? fill : (String(fill).charCodeAt(0) || 0));
+              return wrapBuffer(out);
+            },
+            allocUnsafe: (size) => wrapBuffer(new Uint8Array(Math.max(0, Number(size) || 0))),
+            concat: (list, totalLength) => {
+              const total = totalLength !== undefined ? Number(totalLength) : list.reduce((s, b) => s + (b ? b.length : 0), 0);
+              const out = new Uint8Array(Math.max(0, total));
+              let offset = 0;
+              for (const b of list) {
+                if (!b) continue;
+                const copyLen = Math.min(b.length, out.length - offset);
+                if (copyLen <= 0) break;
+                out.set(b.subarray ? b.subarray(0, copyLen) : b.slice(0, copyLen), offset);
+                offset += copyLen;
+              }
+              return wrapBuffer(out);
+            },
+            isBuffer: (obj) => !!(obj && obj.__isHakuBuffer),
+            byteLength: (str) => textEncoder ? textEncoder.encode(String(str || "")).length : String(str || "").length
+          };
+          if (typeof window.Buffer === "undefined") {
+            window.Buffer = HakuBuffer;
+          }
+
           const pathShim = {
             sep: "/",
             delimiter: ":",
@@ -63,13 +189,50 @@ public enum NodeShimScript {
               const idx = base.lastIndexOf(".");
               return idx > 0 ? base.slice(idx) : "";
             },
-            join: (...parts) => parts.filter(Boolean).join("/").replace(/\\/+/g, "/"),
+            join: (...parts) => parts.filter(Boolean).join("/").replace(/\\\\/g, "/").replace(/\\/+/g, "/"),
             resolve: (...parts) => pathShim.join(...parts),
-            normalize: (p) => String(p || "").replace(/\\\\/g, "/").replace(/\\/+/g, "/")
+            normalize: (p) => String(p || "").replace(/\\\\/g, "/").replace(/\\/+/g, "/"),
+            isAbsolute: (p) => /^(\\/|[A-Za-z]:[\\/])/.test(String(p || "")),
+            relative: (from, to) => {
+              const f = pathShim.normalize(from).replace(/\\/$/, "");
+              const t = pathShim.normalize(to);
+              return (f && t.startsWith(f + "/")) ? t.slice(f.length + 1) : t;
+            },
+            parse: (p) => {
+              const s = String(p || "");
+              const ext = pathShim.extname(s);
+              const base = pathShim.basename(s);
+              const name = ext ? base.slice(0, -ext.length) : base;
+              const dir = pathShim.dirname(s);
+              return { root: pathShim.isAbsolute(s) ? "/" : "", dir, base, ext, name };
+            },
+            format: (obj) => {
+              const o = obj || {};
+              const base = o.base || ((o.name || "") + (o.ext || ""));
+              return o.dir ? pathShim.join(o.dir, base) : base;
+            }
           };
+          pathShim.posix = pathShim;
+          pathShim.win32 = pathShim;
+
+          const makeStatObj = (res) => ({
+            size: res.size || 0,
+            mtimeMs: res.mtimeMs || 0,
+            mtime: new Date(res.mtimeMs || 0),
+            isDirectory: () => !!res.isDirectory,
+            isFile: () => !res.isDirectory,
+            isSymbolicLink: () => false
+          });
 
           const fsShim = {
             existsSync: (p) => !!callSyncFS("existsSync", { path: String(p) }).exists,
+            accessSync: (p) => {
+              if (!callSyncFS("existsSync", { path: String(p) }).exists) {
+                const err = new Error("ENOENT: no such file or directory, access '" + String(p) + "'");
+                err.code = "ENOENT";
+                throw err;
+              }
+            },
             mkdirSync: (p) => {
               const res = callSyncFS("mkdirSync", { path: String(p) });
               if (!res.ok) throw new Error(res.error || "mkdirSync failed");
@@ -81,19 +244,24 @@ public enum NodeShimScript {
             },
             statSync: (p) => {
               const res = callSyncFS("statSync", { path: String(p) });
-              if (!res.ok) throw new Error(res.error || "statSync failed");
-              return {
-                size: res.size || 0,
-                isDirectory: () => !!res.isDirectory,
-                isFile: () => !res.isDirectory
-              };
+              if (!res.ok) {
+                const err = new Error(res.error || "statSync failed");
+                err.code = "ENOENT";
+                throw err;
+              }
+              return makeStatObj(res);
             },
+            lstatSync: (p) => fsShim.statSync(p),
             readFileSync: (p, opts) => {
               const enc = typeof opts === "string" ? opts : (opts && opts.encoding) || null;
               const res = callSyncFS("readFileSync", { path: String(p), encoding: enc });
-              if (!res.ok) throw new Error(res.error || "readFileSync failed");
+              if (!res.ok) {
+                const err = new Error(res.error || "readFileSync failed");
+                err.code = "ENOENT";
+                throw err;
+              }
               if (enc) return res.text || "";
-              return base64ToUint8(res.base64 || "");
+              return wrapBuffer(base64ToUint8(res.base64 || ""));
             },
             writeFileSync: (p, data) => {
               const payload = { path: String(p) };
@@ -107,43 +275,301 @@ public enum NodeShimScript {
               const res = callSyncFS("writeFileSync", payload);
               if (!res.ok) throw new Error(res.error || "writeFileSync failed");
             },
+            appendFileSync: (p, data) => {
+              const payload = { path: String(p) };
+              if (typeof data === "string") {
+                payload.text = data;
+              } else if (data instanceof Uint8Array || ArrayBuffer.isView(data)) {
+                payload.base64 = uint8ToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+              } else {
+                payload.text = String(data ?? "");
+              }
+              const res = callSyncFS("appendFileSync", payload);
+              if (!res.ok) throw new Error(res.error || "appendFileSync failed");
+            },
+            renameSync: (oldP, newP) => {
+              const res = callSyncFS("renameSync", { path: String(oldP), dest: String(newP) });
+              if (!res.ok) throw new Error(res.error || "renameSync failed");
+            },
+            copyFileSync: (src, dst) => {
+              const res = callSyncFS("copyFileSync", { path: String(src), dest: String(dst) });
+              if (!res.ok) throw new Error(res.error || "copyFileSync failed");
+            },
             unlinkSync: (p) => {
               const res = callSyncFS("unlinkSync", { path: String(p) });
               if (!res.ok) throw new Error(res.error || "unlinkSync failed");
+            },
+            rmdirSync: (p) => {
+              const res = callSyncFS("rmdirSync", { path: String(p) });
+              if (!res.ok) throw new Error(res.error || "rmdirSync failed");
+            },
+            rmSync: (p) => {
+              const res = callSyncFS("rmSync", { path: String(p) });
+              if (!res.ok) throw new Error(res.error || "rmSync failed");
+            },
+            exists: (p, cb) => { Promise.resolve().then(() => cb && cb(fsShim.existsSync(p))); },
+            access: (p, mode, cb) => {
+              const fn = typeof mode === "function" ? mode : cb;
+              Promise.resolve().then(() => {
+                try { fsShim.accessSync(p); fn && fn(null); } catch (e) { fn && fn(e); }
+              });
+            },
+            readFile: (p, opts, cb) => {
+              const fn = typeof opts === "function" ? opts : cb;
+              const o = typeof opts === "function" ? undefined : opts;
+              Promise.resolve().then(() => {
+                try { fn && fn(null, fsShim.readFileSync(p, o)); } catch (e) { fn && fn(e); }
+              });
+            },
+            writeFile: (p, data, opts, cb) => {
+              const fn = typeof opts === "function" ? opts : cb;
+              Promise.resolve().then(() => {
+                try { fsShim.writeFileSync(p, data); fn && fn(null); } catch (e) { fn && fn(e); }
+              });
+            },
+            stat: (p, cb) => {
+              Promise.resolve().then(() => {
+                try { fnCall(cb, null, fsShim.statSync(p)); } catch (e) { fnCall(cb, e); }
+              });
+            },
+            lstat: (p, cb) => fsShim.stat(p, cb),
+            readdir: (p, opts, cb) => {
+              const fn = typeof opts === "function" ? opts : cb;
+              Promise.resolve().then(() => {
+                try { fn && fn(null, fsShim.readdirSync(p)); } catch (e) { fn && fn(e); }
+              });
+            },
+            mkdir: (p, opts, cb) => {
+              const fn = typeof opts === "function" ? opts : cb;
+              Promise.resolve().then(() => {
+                try { fsShim.mkdirSync(p); fn && fn(null); } catch (e) { fn && fn(e); }
+              });
+            },
+            unlink: (p, cb) => {
+              Promise.resolve().then(() => {
+                try { fsShim.unlinkSync(p); fnCall(cb, null); } catch (e) { fnCall(cb, e); }
+              });
+            },
+            rename: (o, n, cb) => {
+              Promise.resolve().then(() => {
+                try { fsShim.renameSync(o, n); fnCall(cb, null); } catch (e) { fnCall(cb, e); }
+              });
+            },
+            promises: {
+              readFile: (p, o) => new Promise((res, rej) => { try { res(fsShim.readFileSync(p, o)); } catch (e) { rej(e); } }),
+              writeFile: (p, d) => new Promise((res, rej) => { try { fsShim.writeFileSync(p, d); res(); } catch (e) { rej(e); } }),
+              stat: (p) => new Promise((res, rej) => { try { res(fsShim.statSync(p)); } catch (e) { rej(e); } }),
+              readdir: (p) => new Promise((res, rej) => { try { res(fsShim.readdirSync(p)); } catch (e) { rej(e); } }),
+              mkdir: (p) => new Promise((res, rej) => { try { fsShim.mkdirSync(p); res(); } catch (e) { rej(e); } }),
+              unlink: (p) => new Promise((res, rej) => { try { fsShim.unlinkSync(p); res(); } catch (e) { rej(e); } }),
+              access: (p) => new Promise((res, rej) => { try { fsShim.accessSync(p); res(); } catch (e) { rej(e); } })
             }
           };
+          const fnCall = (fn, ...args) => { if (typeof fn === "function") fn(...args); };
+
+          class HakuEventEmitter {
+            constructor() { this._events = Object.create(null); }
+            on(ev, fn) { (this._events[ev] = this._events[ev] || []).push(fn); return this; }
+            addListener(ev, fn) { return this.on(ev, fn); }
+            once(ev, fn) {
+              const wrap = (...args) => { this.removeListener(ev, wrap); fn.apply(this, args); };
+              return this.on(ev, wrap);
+            }
+            off(ev, fn) { return this.removeListener(ev, fn); }
+            removeListener(ev, fn) {
+              const list = this._events[ev];
+              if (list) this._events[ev] = list.filter((f) => f !== fn);
+              return this;
+            }
+            removeAllListeners(ev) {
+              if (ev) delete this._events[ev]; else this._events = Object.create(null);
+              return this;
+            }
+            emit(ev, ...args) {
+              const list = this._events[ev];
+              if (!list || !list.length) return false;
+              list.slice().forEach((fn) => fn.apply(this, args));
+              return true;
+            }
+          }
 
           const processShim = {
             platform: "darwin",
-            arch: "arm64",
+            arch: "\(escapedArch)",
             cwd: () => ".",
-            mainModule: { filename: "./index.html" },
+            argv: ["nw", "\(escapedEntry)"],
+            mainModule: { filename: "\(escapedEntry)" },
             versions: { node: "18.0.0", nw: "0.70.0" },
-            env: {}
+            env: {},
+            nextTick: (fn, ...args) => Promise.resolve().then(() => fn(...args)),
+            hrtime: (prev) => {
+              const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+              const sec = Math.floor(now / 1000);
+              const nsec = Math.floor((now % 1000) * 1e6);
+              if (!prev) return [sec, nsec];
+              let ds = sec - prev[0];
+              let dn = nsec - prev[1];
+              if (dn < 0) { ds -= 1; dn += 1e9; }
+              return [ds, dn];
+            },
+            exit: () => window.close(),
+            on: () => processShim,
+            once: () => processShim,
+            removeListener: () => processShim
           };
 
-          const nwWin = {
+          class HakuMenu {
+            constructor(opts) {
+              this.type = (opts && opts.type) || "contextmenu";
+              this.items = [];
+            }
+            append(item) { this.items.push(item); }
+            insert(item, i) { this.items.splice(i, 0, item); }
+            remove(item) {
+              const idx = this.items.indexOf(item);
+              if (idx >= 0) this.items.splice(idx, 1);
+            }
+            removeAt(i) { this.items.splice(i, 1); }
+            popup() {}
+            createMacBuiltin(appName, opts) { this._macBuiltin = { appName, opts }; }
+          }
+          class HakuMenuItem {
+            constructor(opts) { Object.assign(this, opts || {}); }
+          }
+          class HakuShortcut extends HakuEventEmitter {
+            constructor(opts) { super(); Object.assign(this, opts || {}); }
+          }
+
+          let parsedManifest = {};
+          try { parsedManifest = \(safeManifestLiteral); } catch (_) { parsedManifest = {}; }
+
+          const nwWin = Object.assign(new HakuEventEmitter(), {
+            menu: null,
+            x: 0,
+            y: 0,
+            isFullscreen: false,
+            zoomLevel: 0,
+            get title() { return document.title || ""; },
+            set title(v) { document.title = String(v || ""); },
+            get width() { return window.innerWidth || 816; },
+            get height() { return window.innerHeight || 624; },
             showDevTools: () => {},
-            enterFullscreen: () => document.documentElement.requestFullscreen?.(),
-            leaveFullscreen: () => document.exitFullscreen?.(),
+            enterFullscreen: () => { nwWin.isFullscreen = true; document.documentElement.requestFullscreen?.(); },
+            leaveFullscreen: () => { nwWin.isFullscreen = false; document.exitFullscreen?.(); },
+            toggleFullscreen: () => { nwWin.isFullscreen ? nwWin.leaveFullscreen() : nwWin.enterFullscreen(); },
+            enterKioskMode: () => nwWin.enterFullscreen(),
+            leaveKioskMode: () => nwWin.leaveFullscreen(),
             close: () => window.close(),
-            on: () => {},
+            reload: () => window.location.reload(),
+            reloadIgnoringCache: () => window.location.reload(),
             setMinimumSize: () => {},
+            setMaximumSize: () => {},
+            setResizable: () => {},
+            setAlwaysOnTop: () => {},
+            setPosition: () => {},
             resizeTo: () => {},
-            moveTo: () => {}
+            resizeBy: () => {},
+            moveTo: () => {},
+            moveBy: () => {},
+            maximize: () => {},
+            unmaximize: () => {},
+            minimize: () => {},
+            restore: () => {},
+            focus: () => {},
+            blur: () => {},
+            show: () => {},
+            hide: () => {},
+            capturePage: (cb) => { if (typeof cb === "function") cb(""); }
+          });
+
+          // Prevent Community_Basic.js / YEP_CoreEngine.js window resize/move calls from throwing or jittering
+          window.moveBy = () => {};
+          window.resizeBy = () => {};
+          window.moveTo = () => {};
+          window.resizeTo = () => {};
+
+          const nwScreen = {
+            Init: () => {},
+            screens: [{
+              id: 0,
+              bounds: { x: 0, y: 0, width: (window.screen && screen.width) || 1920, height: (window.screen && screen.height) || 1080 },
+              work_area: { x: 0, y: 0, width: (window.screen && screen.availWidth) || 1920, height: (window.screen && screen.availHeight) || 1080 },
+              scaleFactor: window.devicePixelRatio || 1
+            }],
+            on: () => {},
+            removeListener: () => {}
+          };
+
+          const nwClipboard = {
+            get: () => ({ get: () => "", set: () => {}, clear: () => {} })
           };
 
           window.process = window.process || processShim;
           window.nw = window.nw || {
-            App: { dataPath: "save", argv: [], fullArgv: [], manifest: {} },
-            Window: { get: () => nwWin },
-            Shell: { openExternal: () => {} }
+            App: {
+              dataPath: "save",
+              argv: [],
+              fullArgv: [],
+              filteredArgv: [],
+              manifest: parsedManifest,
+              quit: () => window.close(),
+              closeAllWindows: () => window.close(),
+              clearCache: () => {},
+              registerGlobalHotKey: () => {},
+              unregisterGlobalHotKey: () => {},
+              on: () => {}
+            },
+            Window: { get: () => nwWin, open: () => nwWin },
+            Menu: HakuMenu,
+            MenuItem: HakuMenuItem,
+            Shortcut: HakuShortcut,
+            Screen: nwScreen,
+            Clipboard: nwClipboard,
+            Shell: { openExternal: () => {}, openItem: () => {}, showItemInFolder: () => {} }
           };
 
           const moduleMap = {
             fs: fsShim,
+            "fs/promises": fsShim.promises,
             path: pathShim,
-            os: { platform: () => "darwin", homedir: () => ".", tmpdir: () => "/tmp" },
+            os: {
+              platform: () => "darwin",
+              arch: () => "\(escapedArch)",
+              homedir: () => ".",
+              tmpdir: () => "/tmp",
+              EOL: "\\n"
+            },
+            events: Object.assign(HakuEventEmitter, { EventEmitter: HakuEventEmitter }),
+            url: {
+              parse: (u) => {
+                try {
+                  const parsed = new URL(String(u), window.location.href);
+                  return { href: parsed.href, protocol: parsed.protocol, host: parsed.host, hostname: parsed.hostname, port: parsed.port, pathname: parsed.pathname, search: parsed.search, hash: parsed.hash };
+                } catch (_) {
+                  return { href: String(u), pathname: String(u) };
+                }
+              },
+              format: (obj) => (obj && obj.href) || "",
+              URL: window.URL
+            },
+            util: {
+              format: (...args) => formatLogArgs(args),
+              inspect: (v) => String(v),
+              promisify: (fn) => (...args) => new Promise((res, rej) => fn(...args, (err, val) => err ? rej(err) : res(val))),
+              inherits: (ctor, superCtor) => { ctor.prototype = Object.create(superCtor.prototype); ctor.prototype.constructor = ctor; }
+            },
+            querystring: {
+              parse: (s) => Object.fromEntries(new URLSearchParams(String(s || ""))),
+              stringify: (o) => new URLSearchParams(o || {}).toString()
+            },
+            crypto: {
+              randomBytes: (n) => {
+                const buf = HakuBuffer.alloc(n);
+                if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+                return buf;
+              }
+            },
+            buffer: { Buffer: HakuBuffer },
             process: processShim,
             "nw.gui": window.nw
           };
@@ -151,7 +577,7 @@ public enum NodeShimScript {
           if (typeof window.require !== "function") {
             window.require = function(name) {
               if (moduleMap[name]) return moduleMap[name];
-              console.warn("[HakuWebRuntime] Stubbed unsupported require:", name);
+              postHakuLog("warn", "[WebRuntime] Stubbed unsupported require: " + String(name));
               return {};
             };
           }

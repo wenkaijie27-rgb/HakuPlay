@@ -4,6 +4,10 @@
 
 ## 当前交接
 
+**2026-12-21 08:57 PST · Intel Mac 实机诊断后完成 4 支柱系统性兼容与性能大修（`0.9.1 build 22`，候选包位于 `dist/P6-Fix/` + 本地提交，未推送 GitHub）。** 根据用户回传的 Intel Mac (`macOS 26.7.4`, i7-1068NG7, Iris Plus) 只读报告与 `Playfolio_2026-12-21_082411_ogCk.sample.txt` 修正此前初判（《Dead Plate》缺失 `img/menu/SumRndmDde.png` 实为 `Aetherflow_PreloadEverything` 三段路径截断 bug；主线程卡顿实为 `SessionStrip` `ViewThatFits`/计时器与 `GameSpeedPicker` `NSPopUpButton` 触发 `NSWindow layoutIfNeeded` ↔ `AttributeGraph` 布局风暴；同时实测 `Elevator Hitch` 插件 `YEP_CoreEngine.updateResolution` 存在无防护 `moveBy`/`resizeBy`）。已实施：① 彻底移除 `SessionStrip` 的 `ViewThatFits` 与 `Text(..., style: .timer)` 并用纯 SwiftUI `Menu` 替代 `GameSpeedPicker`、补齐退出时 `syncTelemetrySessions()` 并禁用/节流 `GameTelemetryMonitor` 全系统 PID 扫描；② 全面补齐 [NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)（`nw.gui`/`Menu`/`createMacBuiltin`/`Buffer`/`fs.promises`/`EventEmitter`/`hakuLog` 错误转发/真实 `hostArch`）与 [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift)（大小写+NFC/NFD 路径回退与 `img/` 缺失图片 1×1 透明 PNG 守卫）；③ 升级 [EngineFingerprinter.swift](Sources/HakuCore/Detection/EngineFingerprinter.swift)（解析 `plugins.js` 仅扫启用插件、剥离注释、排除 `child_process` 误判、老库自动自愈、MV `.ogg`-only 音频提醒）；④ 禁止向 NW.js 注入伴生 dylib 并默认加 `--ignore-gpu-blocklist`。**117/117 单测全过**，**离屏 `WKWebView` 综合探针全过**（`PROBE_EXIT=0`）。因本机 `dist/Playfolio.app`（PID `14928`）正在运行，双架构候选包输出至 [dist/P6-Fix/Playfolio.app](dist/P6-Fix/Playfolio.app) 与 [dist/P6-Fix/Playfolio Lite.app](<dist/P6-Fix/Playfolio Lite.app>)，未覆盖运行中实例。
+
+**2026-12-21 08:14 PST · Intel Mac (`Playfolio Lite`) 运行《Elevator Hitch》与《Dead Plate》报错及卡顿根因分析（仅讨论，未实施）。** 已根据用户回传的截图与日志定位代码侧 3 类明确隐患：`NodeShimScript.swift` 伪造 `process.platform = "darwin"` / `nw` 却缺少 `nw.Menu`、`win.resizeBy`/`moveBy` 等 API 导致《Elevator Hitch》启动崩溃且 `WebGameWindowController` 未采集 JS 错误日志；`EngineFingerprinter.swift` 基于插件源码纯子串误判 NW.js 路由且 `SessionControlChannel.swift` 向 NW.js 多进程注入 `libHakuCompanion.dylib`（《Dead Plate》报 `img/menu/SumRndmDde.png` 加载失败的具体原因待 Intel 端核验）；`AppState.swift` 外置进程退出未调用 `syncTelemetrySessions()` 且 `GameTelemetryMonitor.swift` 每秒全系统 `proc_listallpids` + `sysctl(KERN_PROCARGS2, 16KB)` 扫描导致 Intel 端卡顿。已提供只读诊断命令与 AI 排查 Prompt，等待用户回传 Intel 实机结果后修复。
+
 **2026-12-20 10:10 PST · 首轮 `v0.9.1` Gemini Computer Use QA 整改完成（`0.9.1 build 21` 本地持久签名包 + 本地提交，未推送 GitHub）。** 已修复报告中的全部 2 项 P1 与 4 项 P2：新增 [FilePanelPresenter.swift](Sources/HakuPlay/UI/FilePanelPresenter.swift) 统一 `NSOpenPanel`/`NSSavePanel` 为单实例 `beginSheetModal(for:)` 并显式 `orderOut(nil)`（含 `WebGameWindowController`）；合并备份导出/恢复双 Toast 并加大常规设置页底距；完成 `HakuCompanion` / `ハクプレイ` / `(HakuPlay Demo)` 等界面与归档导出命名统一（保留内部目录/Bundle ID/签名证书名不变）；移除「外观与菜单栏弹窗」双层嵌套 `ScrollView` 并补充底部渐隐与滚动条提示；修复 `SessionStrip` `⋯ → 切换到游戏` 与菜单栏弹窗聚焦抢焦点；为运行时管理中心单组件检查失败补充可读原因摘要与重试 Toast。111/111 单测全过（`0.717s`）；双架构持久签名包已更新至 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 / 21`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 21`）。`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪。待用户复测并决定是否发布 `v0.9.2` / `v1.0.0`。
 
 **2026-12-20 07:36 PST · Stage P5 完成，`Playfolio v0.9.1 (build 20)` 已正式发布至 GitHub Releases。** 已更新 [README.md](README.md)、[PROGRESS.md](PROGRESS.md) 与 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md)（10 大像素级验收场景）；打包双架构公开 ad-hoc 发布包至 `dist/release/`（`Playfolio-0.9.1-arm64-macOS27.dmg/.zip`、`Playfolio-Lite-0.9.1-x86_64-macOS26.dmg/.zip`、`SHA256SUMS.txt`）；确认无运行中主程序后更新本机持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `18M`, `0.9.1 build 20`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 build 20`）；推送 `main` 与 `v0.9.1` 标签并创建 GitHub Release（`docs/F1*`、`docs/G*`、`scripts/qa/` 仍保留未跟踪）。待用户按 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 执行 Gemini Computer Use 像素级实机验收。
@@ -40,6 +44,56 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-21 08:57 PST · Intel Mac 实机诊断纠正 + 4 支柱系统性兼容与性能大修（`0.9.1 build 22`）
+
+- **需求与接手基线**：用户回传 Intel Mac（`MacBookPro16,2`、`macOS 26.7.4`、`i7-1068NG7`、`32 GB`、`Intel Iris Plus Graphics`）方案 A/B 只读诊断与 `/Users/wenkaijie/Downloads/Playfolio_2026-12-21_082411_ogCk.sample.txt`（实机运行 `Playfolio Lite 0.9.1 (20)`，安装路径 `/Applications/HakuPlay Lite.app`），要求做治本级系统性兼容与性能修复，避免“发现一个修一个”。接手基线为 `main` 分支 `d03b869`（历史未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **对 `08:14 PST` 初判的实证修正**：
+  - `Dead Plate` 报 `Loading Error: Failed to load: img/menu/SumRndmDde.png`：实为插件 `Aetherflow_PreloadEverything.js` 将三段路径 `menu/SumRndmDde/$test` 截断为 `img/menu/SumRndmDde.png`（真文件位于 `www/img/SumRndmDde/menu/$test.png`），并非加密或大小写问题；且 `RS_MessageSystem.js` 虽含 `require("child_process")` 但未在 `plugins.js` 启用，此前路由误判了 NW.js。
+  - `Elevator Hitch` 实机 `WKWebView` 报错与卡顿：`rpg_managers.js:1872-1882` 与 `Community_Basic.js:126-136` 在真实 `Utils.isNwjs()` 为 `false` 下不触发，但 `YEP_CoreEngine.js:1369-1384` 会无条件调用 `window.moveBy()` / `window.resizeBy()`；而宿主卡顿由 `sample` 直接实证：522 样本中主线程 301 次 `CA::Transaction::commit()`、187 次 `NSWindow layoutIfNeeded`、162 次 `AG::Subgraph::update()`，Playfolio 业务帧集中于 `SessionStrip.line(_:)`（`ViewThatFits` + `Text(..., style: .timer)`）、`GameSpeedPicker.body`（`NSPopUpButton`）及后台合作线程 `GameTelemetryMonitor.findPIDsMatchingSessionEnv`。
+- **实际变更（文件与符号）**：
+  1. **支柱 1 · 消除主线程布局风暴与 Intel 遥测扫描**：
+     - [SessionStrip.swift](Sources/HakuPlay/UI/SessionStrip.swift)：`RowState` 增加 `widthBucket`（`24pt` 量化档位），彻底移除 `ViewThatFits(in: .horizontal)` 与 `Text(session.startedAt, style: .timer)`（改为基于 `tel?.sampledAt` 的等宽 `formatElapsed`），并为 `fps`/`memory`/`cpu`/`duration` 固定最小宽度防止数字变化触发布局重算。
+     - [SessionControls.swift](Sources/HakuPlay/UI/SessionControls.swift)：`GameSpeedPicker` 从 `Picker`（`NSPopUpButton`）改为带可见 `checkmark` 与无障碍状态的纯 SwiftUI `Menu`。
+     - [AppState.swift](Sources/HakuPlay/AppState.swift)：外置进程 `onExit` 补齐 `syncTelemetrySessions()` 与 `onMenuBarPinsChanged?()`。
+     - [GameTelemetryMonitor.swift](Sources/HakuCore/Telemetry/GameTelemetryMonitor.swift)：新增 `cachedSeedPIDsBySession` 与 `lastEnvScanDateBySession`；对 `.wkWebView` 与 `.nwjs` 永不执行全系统 `findPIDsMatchingSessionEnv`，其余多进程后端（如 `.microWine`）仅在无存活 PID 或每 `5s` 节流扫描一次。
+  2. **支柱 2 · 工业级 `WKWebView` 兼容垫片与资源守卫**：
+     - [NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)：新增 `hostArch`/`manifestJSON`/`entryFilename` 默认参数；补齐 `nw.gui`（`HakuMenu`、`createMacBuiltin`、`HakuMenuItem`、`HakuShortcut`、完整 `nwWin`/`Screen`/`Clipboard`/`App.manifest`）；安全兜底 `window.moveBy`/`resizeBy`/`moveTo`/`resizeTo`；新增 `window.global`、`Buffer` polyfill、`fs`（`appendFileSync`/`renameSync`/`copyFileSync`/`lstatSync`/`rmdirSync`/`rmSync`/`accessSync`、回调异步 API 与 `fs.promises`）、`path`（`isAbsolute`/`relative`/`parse`/`format`）、`EventEmitter`/`url`/`util`/`querystring`/`crypto.randomBytes`、`process.nextTick`/`hrtime`/`argv`；新增 `hakuLog` 桥接转发 `error`/`unhandledrejection`/`console.error`/`console.warn`（限流 250 条）。
+     - [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift)：新增 `CaseInsensitivePathCache`（大小写无关 + Unicode NFC/NFD 归一化回退）、`enableMissingImageGuard`（`img/` 下缺失图片返回合法 1×1 透明 PNG + `X-Playfolio-Fallback: missing-image` 并记日志；缺失 `.js`/`.json`/`.m4a` 仍返回真实 `404` 并提示同路径 `.ogg` 存在）、`onDiagnosticLog` 回调，以及 `statSync.mtimeMs` / `appendFileSync` / `renameSync` / `copyFileSync` / `rmdirSync` / `rmSync`。
+     - [WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift) & [AppState.swift](Sources/HakuPlay/AppState.swift)：新增 `LogScriptHandler` 并在 `windowWillClose` 注销 `hakuLog`，透传 `hostArch`、游戏 `package.json` manifest 与 `entryFilename`，启动时写入 `[WebRuntime] Loaded ...`  banner 至 `session.logs`。
+  3. **支柱 3 · 指纹路由防误判、NW.js 隔离与老库自动自愈**：
+     - [EngineFingerprinter.swift](Sources/HakuCore/Detection/EngineFingerprinter.swift)：`highRiskNodeModules` 移除 `child_process`（仅保留硬原生二进制模块）；新增 `parseEnabledRPGMakerPlugins` 与 `stripJSComments`（仅扫描 `plugins.js` 中 `status: true` 插件且跳过注释）；新增 RPG Maker MV `.ogg`-only 音频提醒。
+     - [AppState.swift](Sources/HakuPlay/AppState.swift)：`reloadLibrary()` 自动重检并自愈旧库中因 `child_process` 误路由至 `.nwjs` 的 MV/MZ 游戏条目（回切 `.wkWebView`）。
+     - [SessionControlChannel.swift](Sources/HakuCore/Runtime/SessionControlChannel.swift)：`supportsCompanionInjection(backend: .nwjs)` 改为 `false`，禁止向 Chromium/NW.js 多进程沙盒注入 `libHakuCompanion.dylib`。
+     - [RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift)：`.nwjs` 在未勾选 `nwjsDisableGPU` 时默认传入 `--ignore-gpu-blocklist`。
+  4. **构建号、测试与文档**：[Info.plist](Resources/Info.plist) / [Info-Lite.plist](Resources/Info-Lite.plist) `CFBundleVersion` `21 → 22`；更新 [EngineFingerprinterTests.swift](Tests/HakuCoreTests/EngineFingerprinterTests.swift)（line 34 改用 `greenworks`）；新增 [Stage6SystemicCompatibilityTests.swift](Tests/HakuCoreTests/Stage6SystemicCompatibilityTests.swift)（6 项测试）；更新 [PROGRESS.md](PROGRESS.md)（`Phase 13.2`）。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**19 个套件共 117 项测试全部通过**（`2.829s`）。
+  - 离屏 `WKWebView` 综合兼容探针（真实链接 `HakuCore` + `HakuWebRuntime`，临时目录测后已清理）：`PROBE_EXIT=0`，`{"menuOK":true,"geomOK":true,"fsOK":true,"arch":"x86_64","manifestName":"Dead Plate","missingImgGuardOK":true,"caseInsensitiveOK":true,"missingJSStatus":404,"done":true}`，`JS_LOGS` 捕获 `PROBE_ERR_SENTINEL`，`DIAG_LOGS` 捕获 `SumRndmDde.png` 守卫与 `nonexistent_plugin.js` 404。
+  - 双架构构建与签名校验（因 `dist/Playfolio.app` PID `14928` 正在运行，安全输出至 `dist/P6-Fix/`）：
+    - [dist/P6-Fix/Playfolio.app](dist/P6-Fix/Playfolio.app)（`arm64`, `18M`, `0.9.1 / 22`, `HakuPlay Local Dev` 持久签名通过 `codesign --verify --deep --strict`）
+    - [dist/P6-Fix/Playfolio Lite.app](<dist/P6-Fix/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 22`, `HakuPlay Local Dev` 持久签名通过 `codesign --verify --deep --strict`）
+- **限制与说明**：尚未在物理 Intel Mac (`macOS 26.7.4`) 上用新版 `Playfolio Lite 0.9.1 (22)` 实测《Dead Plate》与《Elevator Hitch》（特别需关注《Elevator Hitch》的 `MV3D` + 动态阴影 + 恐怖滤镜在 Intel Iris Plus 上的 WebGL 渲染帧率，以及两款 MV 游戏若为 `.ogg`-only 音频在 macOS WebKit 下是否有声）。
+- **待办**：
+  1. 将 `dist/P6-Fix/Playfolio Lite.app` 拷至 Intel Mac 覆盖测试《Dead Plate》《Elevator Hitch》（并在正常退出本机 PID `14928` 后更新 `dist/Playfolio.app`）；
+  2. 若确认《Dead Plate》/《Elevator Hitch》等 MV 游戏在 macOS WebKit 下确实无声（仅 `.ogg`），评估是否按需引入 WASM Vorbis 解码或给出更醒目的一键切 NW.js 提示；
+  3. 经用户批准后再推送 GitHub / 发布新版本。
+
+### 2026-12-21 08:14 PST · Intel Mac (`Playfolio Lite`) 实机报错与卡顿分析（仅讨论，未实施）
+
+- **需求与现象**：用户在另一台 Intel Mac 运行 `Playfolio Lite`，从 Discover 下载 Windows 版 `Dead Plate [Free]` 与 `Elevator Hitch [Free]` 均无法正常运行：
+  1. **`Elevator Hitch`（`WKWebView`）**：黑屏报 `Game has encountered a bug. Please report it.`，调用栈为 `@haku-game://game/www/js/rpg_managers.js:1877:39` → `plugins/Community_Basic.js:128:37` → `rpg_managers.js:1815:18` → `rpg_managers.js:1802:24` → `plugins/YEP_CoreEngine.js:1371:36` → `main.js:8:21`，且在 Playfolio 中无任何日志。
+  2. **`Dead Plate`（`NW.js v0.121.0 x64`）**：游戏窗口报 `Loading Error: Failed to load: img/menu/SumRndmDde.png`；日志含 `Cannot open '.../nwjs.app/Contents/Resources/app.nw'`（NW.js 传目录参数时常见探测日志）、`SetApplicationIsDaemon: Error Domain=NSOSStatusErrorDomain Code=-50`、`Unable to get gpu adapter`。
+  3. **后续严重卡顿**：运行后整个 `Playfolio Lite` 明显卡顿，需重启 App 恢复。
+- **代码侧核实结论（未改任何源码/构建/游戏文件）**：
+  - [NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)（L116–149）：垫片将 `process.platform` 设为 `"darwin"` 并提供 `process.versions.nw`、`window.nw`，导致 RPG Maker MV 误判为 macOS 原生 NW.js 并执行 `SceneManager.initNwjs`（调用 `new gui.Menu({ type: 'menubar' })`）以及 `Community_Basic.js`（调用 `win.resizeBy` / `win.moveBy` 等方法），而 `window.nw` / `nwWin` 中均未实现；同时 `WebGameWindowController` 未将 `window.onerror` / `console.error` 转发至 `RunningSession.logs`，故用户侧无日志。
+  - [EngineFingerprinter.swift](Sources/HakuCore/Detection/EngineFingerprinter.swift)（L566–587）：MV/MZ 插件检测采用纯文本子串匹配（`require('child_process')` 等），会误命中注释或未启用插件，将本可跑在 `WKWebView` 的游戏路由至 NW.js。
+  - [SessionControlChannel.swift](Sources/HakuCore/Runtime/SessionControlChannel.swift)（L351–357）：`supportsCompanionInjection` 对 `.nwjs` 返回 `true`，会向 Chromium/NW.js 多进程沙盒注入 `DYLD_INSERT_LIBRARIES=libHakuCompanion.dylib`。
+  - [AppState.swift](Sources/HakuPlay/AppState.swift)（L945–965）：外置进程 `onExit` 回调只触发 `onSessionsChanged?()`，未调用 `syncTelemetrySessions()`，导致进程退出后 `GameTelemetryMonitor` 的 1Hz 轮询不会停止。
+  - [GameTelemetryMonitor.swift](Sources/HakuCore/Telemetry/GameTelemetryMonitor.swift)（L179、L365–404）：每秒对每个活跃会话（含 `WKWebView`）执行一次 `findPIDsMatchingSessionEnv`，遍历全系统 PID 并调用 `proc_pidinfo` + `sysctl(KERN_PROCARGS2, 16KB)`，在 Intel Mac 上叠加残留会话与多进程时开销显著。
+- **状态与限制**：**仅讨论，未实施**。`Dead Plate` 报 `img/menu/SumRndmDde.png` 加载失败的确切原因（大小写差异、`.rpgmvp` 加密、文件缺失、或 NW.js 0.121 `package.json`/路径/GPU 问题）以及 Intel 卡顿主因（`GameTelemetryMonitor` vs `libHakuCompanion` vs UI 重绘）待用户在 Intel 端执行只读排查后确认。
+- **待办**：等待用户回传 Intel Mac 只读诊断脚本或 AI 排查报告，确认后再统一实施修复。
 
 ### 2026-12-20 10:10 PST · 首轮 `v0.9.1` Gemini Computer Use QA 整改（2 P1 + 4 P2，`0.9.1 build 21`）
 

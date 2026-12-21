@@ -350,9 +350,9 @@ public final class SessionControlChannel: @unchecked Sendable {
 
     public static func supportsCompanionInjection(backend: RuntimeBackend) -> Bool {
         switch backend {
-        case .microWine, .mkxpZ, .kirikiriSDL2, .onscripterYuri, .ruffle, .nwjs:
+        case .microWine, .mkxpZ, .kirikiriSDL2, .onscripterYuri, .ruffle:
             return true
-        case .wkWebView, .easyRPG, .renpySDK:
+        case .wkWebView, .easyRPG, .renpySDK, .nwjs:
             return false
         }
     }

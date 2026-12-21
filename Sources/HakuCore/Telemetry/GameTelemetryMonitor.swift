@@ -43,6 +43,8 @@ public final class GameTelemetryMonitor {
     private var liveFPSBySession: [UUID: LiveFPSReading] = [:]
     private var previousCPUNsBySession: [UUID: [pid_t: UInt64]] = [:]
     private var previousSampleDateBySession: [UUID: Date] = [:]
+    private var lastEnvScanDateBySession: [UUID: Date] = [:]
+    private var cachedSeedPIDsBySession: [UUID: Set<pid_t>] = [:]
     private var pollingTask: Task<Void, Never>?
 
     public init() {}
@@ -59,6 +61,8 @@ public final class GameTelemetryMonitor {
         liveFPSBySession = liveFPSBySession.filter { activeIDs.contains($0.key) }
         previousCPUNsBySession = previousCPUNsBySession.filter { activeIDs.contains($0.key) }
         previousSampleDateBySession = previousSampleDateBySession.filter { activeIDs.contains($0.key) }
+        lastEnvScanDateBySession = lastEnvScanDateBySession.filter { activeIDs.contains($0.key) }
+        cachedSeedPIDsBySession = cachedSeedPIDsBySession.filter { activeIDs.contains($0.key) }
 
         if sessions.isEmpty {
             pollingTask?.cancel()
@@ -115,6 +119,8 @@ public final class GameTelemetryMonitor {
     private struct RawSessionSample: Sendable {
         let session: TrackedSession
         let shmSnap: CompanionTelemetrySnapshot?
+        let seedPIDs: Set<pid_t>
+        let didScanEnv: Bool
         let procStats: (memoryBytes: UInt64, cpuPercent: Double, processCount: Int, nextCPUNs: [pid_t: UInt64])
     }
 
@@ -133,6 +139,8 @@ public final class GameTelemetryMonitor {
         let sessionsSnapshot = trackedSessions
         let prevCPUSnapshot = previousCPUNsBySession
         let prevDateSnapshot = previousSampleDateBySession
+        let lastEnvScanSnapshot = lastEnvScanDateBySession
+        let cachedSeedsSnapshot = cachedSeedPIDsBySession
         let now = Date()
 
         let batch = await Task.detached(priority: .utility) {
@@ -140,6 +148,8 @@ public final class GameTelemetryMonitor {
                 sessions: sessionsSnapshot,
                 previousCPUNsBySession: prevCPUSnapshot,
                 previousSampleDateBySession: prevDateSnapshot,
+                lastEnvScanDateBySession: lastEnvScanSnapshot,
+                cachedSeedPIDsBySession: cachedSeedsSnapshot,
                 now: now
             )
         }.value
@@ -155,6 +165,8 @@ public final class GameTelemetryMonitor {
             sessions: trackedSessions,
             previousCPUNsBySession: previousCPUNsBySession,
             previousSampleDateBySession: previousSampleDateBySession,
+            lastEnvScanDateBySession: lastEnvScanDateBySession,
+            cachedSeedPIDsBySession: cachedSeedPIDsBySession,
             now: now
         )
         applyRawSampleBatch(batch.samples, gpu: batch.gpu, now: now)
@@ -164,6 +176,8 @@ public final class GameTelemetryMonitor {
         sessions: [TrackedSession],
         previousCPUNsBySession: [UUID: [pid_t: UInt64]],
         previousSampleDateBySession: [UUID: Date],
+        lastEnvScanDateBySession: [UUID: Date],
+        cachedSeedPIDsBySession: [UUID: Set<pid_t>],
         now: Date
     ) -> (samples: [RawSessionSample], gpu: (utilizationPercent: Double?, memoryBytes: UInt64?)) {
         let gpu = sampleSystemGPU()
@@ -176,9 +190,31 @@ public final class GameTelemetryMonitor {
             let elapsed = prevDate.map { max(0.2, now.timeIntervalSince($0)) } ?? 1.0
 
             let shmSnap = session.controlChannel?.readTelemetry()
-            var seedPIDs = findPIDsMatchingSessionEnv(sessionID: session.id)
+            var seedPIDs = cachedSeedPIDsBySession[session.id] ?? []
             if let companionPID = shmSnap?.gamePID, companionPID > 0 {
                 seedPIDs.insert(companionPID)
+            }
+            seedPIDs = seedPIDs.filter { kill($0, 0) == 0 || errno == EPERM }
+
+            let rootAlive: Bool = {
+                guard let rootPID = session.pid, rootPID > 0 else { return false }
+                return kill(rootPID, 0) == 0 || errno == EPERM
+            }()
+
+            let needsEnvScan: Bool
+            if session.backend == .wkWebView || session.backend == .nwjs {
+                needsEnvScan = false
+            } else {
+                let lastScan = lastEnvScanDateBySession[session.id]
+                let stale = lastScan.map { now.timeIntervalSince($0) >= 5.0 } ?? true
+                let noAlivePID = !rootAlive && seedPIDs.isEmpty
+                needsEnvScan = noAlivePID || (session.backend == .microWine && stale) || lastScan == nil
+            }
+
+            var didScanEnv = false
+            if needsEnvScan {
+                seedPIDs.formUnion(findPIDsMatchingSessionEnv(sessionID: session.id))
+                didScanEnv = true
             }
 
             let procStats = sampleProcessTree(
@@ -188,7 +224,13 @@ public final class GameTelemetryMonitor {
                 previousCPUNs: prevCPU,
                 elapsedSeconds: elapsed
             )
-            samples.append(RawSessionSample(session: session, shmSnap: shmSnap, procStats: procStats))
+            samples.append(RawSessionSample(
+                session: session,
+                shmSnap: shmSnap,
+                seedPIDs: seedPIDs,
+                didScanEnv: didScanEnv,
+                procStats: procStats
+            ))
         }
         return (samples, gpu)
     }
@@ -208,6 +250,10 @@ public final class GameTelemetryMonitor {
 
             previousCPUNsBySession[session.id] = procStats.nextCPUNs
             previousSampleDateBySession[session.id] = now
+            cachedSeedPIDsBySession[session.id] = item.seedPIDs
+            if item.didScanEnv {
+                lastEnvScanDateBySession[session.id] = now
+            }
 
             let activeFPSReading: LiveFPSReading? = {
                 if let shmSnap, shmSnap.hookAttached, shmSnap.isFrameFresh, shmSnap.measuredFPS > 0 {

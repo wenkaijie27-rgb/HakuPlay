@@ -30,8 +30,8 @@ struct EngineFingerprinterTests {
         #expect(res1.suggestedTitle == "MZ Quest")
         #expect(res1.warnings.isEmpty)
 
-        // Add native Node plugin
-        try "const cp = require('child_process');".write(
+        // Add hard native Node addon plugin
+        try "const gw = require('greenworks');".write(
             to: dir.appendingPathComponent("js/plugins/NativeExt.js"),
             atomically: true,
             encoding: .utf8

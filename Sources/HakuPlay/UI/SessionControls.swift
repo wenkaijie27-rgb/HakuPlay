@@ -279,12 +279,35 @@ struct GameSpeedPicker: View {
     let appState: AppState
     let session: RunningSession
     var body: some View {
-        Picker(appState.t("游戏速度", "Game speed"), selection: Binding(
-            get: { session.speedMultiplier }, set: { appState.updateSessionControl(session, speed: $0) }
-        )) {
-            ForEach(Array(Set([0.5, 1, 1.2, 1.5, 2, 3, session.speedMultiplier])).sorted(), id: \.self) { speed in
-                Text("\(speed.formatted(.number.precision(.fractionLength(0...2))))×").tag(speed)
+        let speeds = Array(Set([0.5, 1.0, 1.2, 1.5, 2.0, 3.0, session.speedMultiplier])).sorted()
+        Menu {
+            ForEach(speeds, id: \.self) { speed in
+                let selected = abs(session.speedMultiplier - speed) < 0.01
+                Button {
+                    appState.updateSessionControl(session, speed: speed)
+                } label: {
+                    if selected {
+                        Label("\(speed.formatted(.number.precision(.fractionLength(0...2))))×", systemImage: "checkmark")
+                    } else {
+                        Text("\(speed.formatted(.number.precision(.fractionLength(0...2))))×")
+                    }
+                }
             }
-        }.labelsHidden().controlSize(.small).fixedSize()
+        } label: {
+            HStack(spacing: 3) {
+                Text("\(session.speedMultiplier.formatted(.number.precision(.fractionLength(0...2))))×")
+                    .monospacedDigit()
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8))
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 7)
+            .frame(height: 23)
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel(appState.t("游戏速度", "Game speed"))
+        .accessibilityValue("\(session.speedMultiplier.formatted(.number.precision(.fractionLength(0...2))))×")
     }
 }

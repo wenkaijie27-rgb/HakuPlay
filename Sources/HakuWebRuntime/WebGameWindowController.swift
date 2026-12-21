@@ -57,6 +57,20 @@ private final class TelemetryScriptHandler: NSObject, WKScriptMessageHandler {
 }
 
 @MainActor
+private final class LogScriptHandler: NSObject, WKScriptMessageHandler {
+    var onLog: ((String) -> Void)?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any],
+              let text = body["message"] as? String else {
+            return
+        }
+        let level = (body["level"] as? String)?.uppercased() ?? "LOG"
+        onLog?("[JS \(level)] \(text)\n")
+    }
+}
+
+@MainActor
 public final class WebGameWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     public let game: GameEntry
     private let saveDirectoryURL: URL
@@ -96,6 +110,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         onOpenOCROverlay: @escaping (NSWindow?) -> Void,
         onAudioSpeedChanged: ((Double, Double, Bool) -> Void)? = nil,
         onFPSMeasured: ((Double) -> Void)? = nil,
+        onDiagnosticLog: (@Sendable (String) -> Void)? = nil,
         onWindowClosed: @escaping (TimeInterval) -> Void
     ) {
         self.processingLimit = initialLimit
@@ -119,7 +134,9 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             gameRootURL: game.rootURL,
             entryRelativePath: game.entryRelativePath,
             saveDirectoryURL: saveDirectoryURL,
-            mtoolDictionary: mtoolDictionary
+            mtoolDictionary: mtoolDictionary,
+            enableMissingImageGuard: true,
+            onDiagnosticLog: onDiagnosticLog
         )
 
         let config = WKWebViewConfiguration()
@@ -132,6 +149,27 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         telemetryHandler.onFPS = onFPSMeasured
         telemetryHandler.onReport = onPresentation
         userContent.add(telemetryHandler, name: "hakuTelemetry")
+        let logHandler = LogScriptHandler()
+        logHandler.onLog = { line in
+            onDiagnosticLog?(line)
+        }
+        userContent.add(logHandler, name: "hakuLog")
+
+        let hostArch = HardwareProfile.current().isAppleSilicon ? "arm64" : "x86_64"
+        let manifestJSON: String = {
+            let candidates = [
+                game.rootURL.appendingPathComponent("www/package.json"),
+                game.rootURL.appendingPathComponent("package.json")
+            ]
+            for url in candidates {
+                if let raw = try? String(contentsOf: url, encoding: .utf8),
+                   !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return raw
+                }
+            }
+            return "{}"
+        }()
+        let entryPath = "./" + (game.entryRelativePath ?? "index.html")
         let shimScript = WKUserScript(
             source: NodeShimScript.buildDocumentStartScript(
                 initialTranslationEnabled: false,
@@ -142,13 +180,17 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
                 initialUpscaleFilter: UpscalePlanner.webFilterToken(
                     factor: self.hudState.upscaleFactor,
                     style: self.hudState.upscaleStyle
-                )
+                ),
+                hostArch: hostArch,
+                manifestJSON: manifestJSON,
+                entryFilename: entryPath
             ),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         )
         userContent.addUserScript(shimScript)
         config.userContentController = userContent
+        onDiagnosticLog?("[WebRuntime] Loaded \(game.displayTitle) (entry: \(game.entryRelativePath ?? "index.html"), arch: \(hostArch), missing-image guard: on)\n")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isInspectable = true
@@ -319,6 +361,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     public func windowWillClose(_ notification: Notification) {
         let elapsed = Date().timeIntervalSince(startedAt)
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "hakuTelemetry")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "hakuLog")
         webView.stopLoading()
         onWindowClosed(elapsed)
     }
