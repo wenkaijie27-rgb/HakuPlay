@@ -88,8 +88,15 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
     private let saveDirectoryURL: URL
     private let mtoolDictionary: MToolDictionary?
     private let enableMissingImageGuard: Bool
+    private let shimScriptSource: String?
     private let onDiagnosticLog: (@Sendable (String) -> Void)?
     private let pathCache = CaseInsensitivePathCache()
+
+    private nonisolated static let headOpenRegex = try? NSRegularExpression(pattern: #"<head(?:\s[^>]*)?>"#, options: [.caseInsensitive])
+    private nonisolated static let blockedHostSystemPrefixes: [String] = [
+        "/etc", "/users", "/system", "/library", "/var", "/private",
+        "/tmp", "/bin", "/sbin", "/usr", "/opt", "/volumes", "/applications", "/dev"
+    ]
 
     private let lock = NSLock()
     private let ioQueue = DispatchQueue(label: "com.hakuplay.scheme.io", qos: .userInitiated, attributes: .concurrent)
@@ -103,6 +110,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         saveDirectoryURL: URL,
         mtoolDictionary: MToolDictionary?,
         enableMissingImageGuard: Bool = true,
+        shimScriptSource: String? = nil,
         onDiagnosticLog: (@Sendable (String) -> Void)? = nil
     ) {
         self.gameRootURL = gameRootURL.standardizedFileURL
@@ -115,6 +123,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         self.saveDirectoryURL = saveDirectoryURL.standardizedFileURL
         self.mtoolDictionary = mtoolDictionary
         self.enableMissingImageGuard = enableMissingImageGuard
+        self.shimScriptSource = shimScriptSource
         self.onDiagnosticLog = onDiagnosticLog
         super.init()
     }
@@ -137,11 +146,18 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         let host = url.host?.lowercased() ?? ""
-        if host == "__haku_fs__" {
+        let path = url.path
+
+        if path == "/__haku_shim__.js", let shimScriptSource {
+            let data = Data(shimScriptSource.utf8)
+            respond(task: urlSchemeTask, id: taskID, statusCode: 200, mimeType: "application/javascript; charset=utf-8", data: data, url: url)
+            return
+        }
+        if host == "__haku_fs__" || path.hasPrefix("/__haku_fs__/") {
             handleFileSystemRPC(url: url, task: urlSchemeTask, id: taskID)
             return
         }
-        if host == "__haku_translate__" {
+        if host == "__haku_translate__" || path.hasPrefix("/__haku_translate__/") {
             handleTranslateRPC(task: urlSchemeTask, id: taskID)
             return
         }
@@ -187,6 +203,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         let webBase = webBaseURL
         let cache = pathCache
         let guardEnabled = enableMissingImageGuard
+        let injectShim = (shimScriptSource != nil)
         let logCallback = onDiagnosticLog
 
         ioQueue.async { [weak self] in
@@ -206,6 +223,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                 webBase: webBase,
                 pathCache: cache,
                 enableMissingImageGuard: guardEnabled,
+                injectSameOriginShim: injectShim,
                 onDiagnosticLog: logCallback
             )
 
@@ -230,6 +248,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         webBase: URL,
         pathCache: CaseInsensitivePathCache,
         enableMissingImageGuard: Bool,
+        injectSameOriginShim: Bool,
         onDiagnosticLog: (@Sendable (String) -> Void)?
     ) -> StaticAssetPayload {
         let normalizedRel = relPath.replacingOccurrences(of: "\\", with: "/")
@@ -323,8 +342,30 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
             }
         }
 
-        guard let data = try? Data(contentsOf: fileURL, options: [.mappedIfSafe]) else {
+        guard let rawData = try? Data(contentsOf: fileURL, options: [.mappedIfSafe]) else {
             return notFound
+        }
+
+        let ext = fileURL.pathExtension.lowercased()
+        let data: Data
+        if injectSameOriginShim && (ext == "html" || ext == "htm") {
+            let tag = "<script src=\"haku-game://game/__haku_shim__.js\"></script>"
+            let html = String(decoding: rawData, as: UTF8.self)
+            let injected: String
+            if html.contains("/__haku_shim__.js") {
+                injected = html
+            } else if let regex = headOpenRegex,
+                      let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+                      let range = Range(match.range, in: html) {
+                var copy = html
+                copy.insert(contentsOf: "\n" + tag, at: range.upperBound)
+                injected = copy
+            } else {
+                injected = tag + "\n" + html
+            }
+            data = Data(injected.utf8)
+        } else {
+            data = rawData
         }
 
         let headers: [String: String] = [
@@ -479,6 +520,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                 resultPayload = ["ok": false, "error": "Unsupported fs operation: \(op)"]
             }
         } else {
+            onDiagnosticLog?("[HakuFS Blocked] \(op) '\(rawPath)'\n")
             resultPayload = ["ok": false, "error": "Blocked unsafe path: \(rawPath)"]
         }
 
@@ -522,58 +564,105 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // MARK: - Path Sandboxing
 
-    private func resolveVirtualPath(_ rawPath: String) -> URL? {
-        var normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
+    internal func resolveVirtualPath(_ rawPath: String) -> URL? {
+        var normalized = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.lowercased().hasPrefix("file://") {
+            normalized.removeFirst("file://".count)
+        }
+        if let decoded = normalized.removingPercentEncoding {
+            normalized = decoded
+        }
+        normalized = normalized.replacingOccurrences(of: "\\", with: "/")
+        while normalized.contains("//") {
+            normalized = normalized.replacingOccurrences(of: "//", with: "/")
+        }
+        if normalized.count > 1 && normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+
+        // Check host-absolute paths inside our allowed sandbox roots first.
+        if normalized.hasPrefix("/") {
+            let hostCandidate = URL(fileURLWithPath: normalized).standardizedFileURL
+            let savePath = saveDirectoryURL.path
+            let webPath = webBaseURL.path
+            let rootPath = gameRootURL.path
+
+            if hostCandidate.path == savePath || hostCandidate.path.hasPrefix(savePath + "/") {
+                return hostCandidate
+            }
+            for basePath in [webPath, rootPath] {
+                if hostCandidate.path == basePath {
+                    return URL(fileURLWithPath: basePath, isDirectory: true)
+                }
+                if hostCandidate.path.hasPrefix(basePath + "/") {
+                    let rel = String(hostCandidate.path.dropFirst(basePath.count + 1))
+                    if rel == "save" || rel.hasPrefix("save/") || rel == "www/save" || rel.hasPrefix("www/save/") {
+                        let trimmedSave = rel.hasPrefix("www/") ? String(rel.dropFirst(4)) : rel
+                        let saveRel = trimmedSave == "save" ? "" : String(trimmedSave.dropFirst("save/".count))
+                        return Self.safeJoin(base: saveDirectoryURL, relative: saveRel)
+                    }
+                    return Self.safeJoin(base: URL(fileURLWithPath: basePath, isDirectory: true), relative: rel)
+                }
+            }
+
+            // Strictly block real host OS directories outside the game sandbox.
+            let lower = hostCandidate.path.lowercased()
+            if Self.blockedHostSystemPrefixes.contains(where: { lower == $0 || lower.hasPrefix($0 + "/") }) {
+                return nil
+            }
+
+            // Otherwise treat as a URL-root-relative virtual path (e.g. MV 1.5.x "/save/", "/www/data/System.json").
+            normalized.removeFirst()
+        }
+
         if normalized.hasPrefix("./") {
             normalized.removeFirst(2)
         }
-        // Strip gameRoot or webBase prefixes if Node scripts pass path.join(process.cwd(), 'save/...')
-        for prefix in [webBaseURL.path + "/", gameRootURL.path + "/"] {
-            if normalized.hasPrefix(prefix) {
-                normalized = String(normalized.dropFirst(prefix.count))
-                break
-            }
-        }
-        if normalized == webBaseURL.path || normalized == gameRootURL.path || normalized == "." || normalized.isEmpty {
+        if normalized == "." || normalized.isEmpty {
             return webBaseURL
         }
 
-        // Route `save/` or `save` directly into HakuPlay's isolated per-game save directory
+        // Reject any parent traversal (`..`) that escapes the sandbox root.
+        let parts = normalized.split(separator: "/").map(String.init)
+        var depth = 0
+        for part in parts {
+            if part == ".." {
+                depth -= 1
+                if depth < 0 { return nil }
+            } else if part != "." && !part.isEmpty {
+                depth += 1
+            }
+        }
+
+        // Route `save/` or `www/save/` strictly into the isolated per-game save directory.
         if normalized == "save" || normalized.hasPrefix("save/") || normalized == "www/save" || normalized.hasPrefix("www/save/") {
             let trimmedSave = normalized.hasPrefix("www/") ? String(normalized.dropFirst(4)) : normalized
             let rel = trimmedSave == "save" ? "" : String(trimmedSave.dropFirst("save/".count))
             return Self.safeJoin(base: saveDirectoryURL, relative: rel)
         }
 
-        if normalized.hasPrefix("/") {
-            // Only permit absolute paths that remain inside saveDirectoryURL, webBaseURL, or gameRootURL
-            let candidate = URL(fileURLWithPath: normalized).standardizedFileURL
-            for allowed in [saveDirectoryURL.path, webBaseURL.path, gameRootURL.path] {
-                if candidate.path == allowed || candidate.path.hasPrefix(allowed + "/") {
-                    return candidate
-                }
-            }
-            return nil
+        // Relative paths inside the game folder: handle explicit `www/` prefix when webBaseURL already ends in `www`.
+        let fm = FileManager.default
+        let webRelative: String
+        if webBaseURL.lastPathComponent == "www" && normalized.hasPrefix("www/") {
+            webRelative = String(normalized.dropFirst("www/".count))
+        } else {
+            webRelative = normalized
         }
 
-        // Relative paths inside the game folder: prefer webBaseURL if it exists or if gameRoot has www/
-        let fm = FileManager.default
-        if let candidate = Self.safeJoin(base: webBaseURL, relative: normalized) {
-            if fm.fileExists(atPath: candidate.path) {
-                return candidate
-            }
+        if let candidate = Self.safeJoin(base: webBaseURL, relative: webRelative), fm.fileExists(atPath: candidate.path) {
+            return candidate
         }
-        if let fuzzyWeb = pathCache.resolve(base: webBaseURL, relative: normalized, fm: fm) {
+        if let fuzzyWeb = pathCache.resolve(base: webBaseURL, relative: webRelative, fm: fm) {
             return fuzzyWeb
         }
-        if let rootCandidate = Self.safeJoin(base: gameRootURL, relative: normalized),
-           fm.fileExists(atPath: rootCandidate.path) {
+        if let rootCandidate = Self.safeJoin(base: gameRootURL, relative: normalized), fm.fileExists(atPath: rootCandidate.path) {
             return rootCandidate
         }
         if let fuzzyRoot = pathCache.resolve(base: gameRootURL, relative: normalized, fm: fm) {
             return fuzzyRoot
         }
-        if webBaseURL != gameRootURL, let candidate = Self.safeJoin(base: webBaseURL, relative: normalized) {
+        if webBaseURL != gameRootURL, let candidate = Self.safeJoin(base: webBaseURL, relative: webRelative) {
             return candidate
         }
         return Self.safeJoin(base: gameRootURL, relative: normalized)

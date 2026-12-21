@@ -130,12 +130,45 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         self.hudState.upscaleStyle = initialUpscaleStyle
         self.hudState.language = language
 
+        let hostArch = HardwareProfile.current().isAppleSilicon ? "arm64" : "x86_64"
+        let manifestJSON: String = {
+            let candidates = [
+                game.rootURL.appendingPathComponent("www/package.json"),
+                game.rootURL.appendingPathComponent("package.json")
+            ]
+            for url in candidates {
+                if let raw = try? String(contentsOf: url, encoding: .utf8),
+                   !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return raw
+                }
+            }
+            return "{}"
+        }()
+        let entryRel = game.entryRelativePath ?? "index.html"
+        let entryAbsPath = game.rootURL.appendingPathComponent(entryRel).path
+        let shimSource = NodeShimScript.buildDocumentStartScript(
+            initialTranslationEnabled: false,
+            initialSpeed: self.hudState.speedMultiplier,
+            initialVolume: self.hudState.volume,
+            initialMuted: self.hudState.isMuted,
+            initialUpscaleFactor: self.hudState.upscaleFactor.rawValue,
+            initialUpscaleFilter: UpscalePlanner.webFilterToken(
+                factor: self.hudState.upscaleFactor,
+                style: self.hudState.upscaleStyle
+            ),
+            hostArch: hostArch,
+            manifestJSON: manifestJSON,
+            entryFilename: entryAbsPath,
+            gameRootPath: game.rootURL.path
+        )
+
         self.schemeHandler = GameSchemeHandler(
             gameRootURL: game.rootURL,
             entryRelativePath: game.entryRelativePath,
             saveDirectoryURL: saveDirectoryURL,
             mtoolDictionary: mtoolDictionary,
             enableMissingImageGuard: true,
+            shimScriptSource: shimSource,
             onDiagnosticLog: onDiagnosticLog
         )
 
@@ -154,43 +187,8 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             onDiagnosticLog?(line)
         }
         userContent.add(logHandler, name: "hakuLog")
-
-        let hostArch = HardwareProfile.current().isAppleSilicon ? "arm64" : "x86_64"
-        let manifestJSON: String = {
-            let candidates = [
-                game.rootURL.appendingPathComponent("www/package.json"),
-                game.rootURL.appendingPathComponent("package.json")
-            ]
-            for url in candidates {
-                if let raw = try? String(contentsOf: url, encoding: .utf8),
-                   !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return raw
-                }
-            }
-            return "{}"
-        }()
-        let entryPath = "./" + (game.entryRelativePath ?? "index.html")
-        let shimScript = WKUserScript(
-            source: NodeShimScript.buildDocumentStartScript(
-                initialTranslationEnabled: false,
-                initialSpeed: self.hudState.speedMultiplier,
-                initialVolume: self.hudState.volume,
-                initialMuted: self.hudState.isMuted,
-                initialUpscaleFactor: self.hudState.upscaleFactor.rawValue,
-                initialUpscaleFilter: UpscalePlanner.webFilterToken(
-                    factor: self.hudState.upscaleFactor,
-                    style: self.hudState.upscaleStyle
-                ),
-                hostArch: hostArch,
-                manifestJSON: manifestJSON,
-                entryFilename: entryPath
-            ),
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false
-        )
-        userContent.addUserScript(shimScript)
         config.userContentController = userContent
-        onDiagnosticLog?("[WebRuntime] Loaded \(game.displayTitle) (entry: \(game.entryRelativePath ?? "index.html"), arch: \(hostArch), missing-image guard: on)\n")
+        onDiagnosticLog?("[WebRuntime] Loaded \(game.displayTitle) (entry: \(entryRel), arch: \(hostArch), missing-image guard: on, same-origin shim: on)\n")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isInspectable = true

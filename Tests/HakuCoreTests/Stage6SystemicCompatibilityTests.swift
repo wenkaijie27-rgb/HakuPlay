@@ -148,8 +148,52 @@ struct Stage6SystemicCompatibilityTests {
         #expect(script.contains("window.Buffer = HakuBuffer"))
         #expect(script.contains("fsShim.promises") || script.contains("promises: {"))
         #expect(script.contains("hakuLog"))
+        #expect(script.contains("haku-game://game/__haku_fs__/"))
+        #expect(script.contains("node-webkit"))
+        #expect(script.contains("window.gc"))
+        #expect(script.contains("isDevToolsOpen"))
         #expect(script.contains("arch: \"x86_64\""))
         #expect(script.contains("Dead Plate"))
         #expect(script.contains("./www/index.html"))
+    }
+
+    @MainActor
+    @Test("GameSchemeHandler.resolveVirtualPath handles MV 1.5.x /save/, percent-encoded paths, and blocks host escapes")
+    func testResolveVirtualPathSandbox() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("PlayfolioVPath-\(UUID().uuidString)", isDirectory: true)
+        let gameDir = root.appendingPathComponent("Dead Plate", isDirectory: true)
+        let wwwData = gameDir.appendingPathComponent("www/data", isDirectory: true)
+        let saveDir = root.appendingPathComponent("isolated_saves", isDirectory: true)
+        try fm.createDirectory(at: wwwData, withIntermediateDirectories: true)
+        try fm.createDirectory(at: saveDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let systemJSON = wwwData.appendingPathComponent("System.json")
+        try "{}".write(to: systemJSON, atomically: true, encoding: .utf8)
+
+        let handler = GameSchemeHandler(
+            gameRootURL: gameDir,
+            entryRelativePath: "www/index.html",
+            saveDirectoryURL: saveDir,
+            mtoolDictionary: nil
+        )
+
+        #expect(handler.resolveVirtualPath("/save/")?.standardizedFileURL == saveDir.standardizedFileURL)
+        #expect(handler.resolveVirtualPath("/save/config.rpgsave")?.standardizedFileURL == saveDir.appendingPathComponent("config.rpgsave").standardizedFileURL)
+        #expect(handler.resolveVirtualPath("/www/save/file1.rpgsave")?.standardizedFileURL == saveDir.appendingPathComponent("file1.rpgsave").standardizedFileURL)
+
+        let hostSaveWithSpaces = gameDir.appendingPathComponent("www/save/file1.rpgsave").path
+        #expect(handler.resolveVirtualPath(hostSaveWithSpaces)?.standardizedFileURL == saveDir.appendingPathComponent("file1.rpgsave").standardizedFileURL)
+        let encodedHostSave = hostSaveWithSpaces.replacingOccurrences(of: " ", with: "%20")
+        #expect(handler.resolveVirtualPath(encodedHostSave)?.standardizedFileURL == saveDir.appendingPathComponent("file1.rpgsave").standardizedFileURL)
+
+        #expect(handler.resolveVirtualPath("/www/data/System.json")?.standardizedFileURL == systemJSON.standardizedFileURL)
+        #expect(handler.resolveVirtualPath("file:///www/data/System.json")?.standardizedFileURL == systemJSON.standardizedFileURL)
+
+        #expect(handler.resolveVirtualPath("/etc/passwd") == nil)
+        #expect(handler.resolveVirtualPath("/Users/other/secret") == nil)
+        #expect(handler.resolveVirtualPath("../../etc/passwd") == nil)
+        #expect(handler.resolveVirtualPath("/save/../../etc/passwd") == nil)
     }
 }

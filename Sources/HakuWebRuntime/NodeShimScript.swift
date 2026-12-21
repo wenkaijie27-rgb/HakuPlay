@@ -11,7 +11,8 @@ public enum NodeShimScript {
         initialUpscaleFilter: String = "off",
         hostArch: String = HardwareProfile.current().isAppleSilicon ? "arm64" : "x86_64",
         manifestJSON: String = "{}",
-        entryFilename: String = "./index.html"
+        entryFilename: String = "./index.html",
+        gameRootPath: String = "."
     ) -> String {
         let escapedInit = initialTranslationEnabled ? "true" : "false"
         let clampedSpeed = min(5.0, max(0.5, initialSpeed))
@@ -21,6 +22,9 @@ public enum NodeShimScript {
         let escapedFilter = initialUpscaleFilter.replacingOccurrences(of: "\"", with: "")
         let escapedArch = hostArch.replacingOccurrences(of: "\"", with: "")
         let escapedEntry = entryFilename
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedGameRootPath = gameRootPath
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let safeManifestLiteral: String = {
@@ -59,7 +63,8 @@ public enum NodeShimScript {
 
           window.addEventListener("error", (ev) => {
             const loc = ev.filename ? ` (${ev.filename}:${ev.lineno || 0}:${ev.colno || 0})` : "";
-            const detail = (ev.error && ev.error.stack) ? ev.error.stack : `${ev.message || "Error"}${loc}`;
+            const errText = ev.error ? (ev.error.stack || ev.error.message || String(ev.error)) : "";
+            const detail = errText ? `${ev.message || "Error"}: ${errText}${loc}` : `${ev.message || "Error"}${loc}`;
             postHakuLog("error", detail);
           });
           window.addEventListener("unhandledrejection", (ev) => {
@@ -84,15 +89,21 @@ public enum NodeShimScript {
             }
           }
 
+          if (typeof window.gc !== "function") {
+            window.gc = () => {};
+          }
+
           const callSyncFS = (op, payload) => {
             const xhr = new XMLHttpRequest();
-            xhr.open("POST", "haku-game://__haku_fs__/" + op, false);
+            xhr.open("POST", "haku-game://game/__haku_fs__/" + op, false);
             xhr.setRequestHeader("Content-Type", "application/json");
             xhr.send(JSON.stringify(payload || {}));
             if (xhr.status >= 200 && xhr.status < 300) {
               return JSON.parse(xhr.responseText || "{}");
             }
-            throw new Error("HakuFS RPC HTTP " + xhr.status);
+            const errMsg = "HakuFS RPC HTTP " + xhr.status + " (" + op + ")";
+            postHakuLog("error", errMsg);
+            throw new Error(errMsg);
           };
 
           const base64ToUint8 = (b64) => {
@@ -396,10 +407,10 @@ public enum NodeShimScript {
           const processShim = {
             platform: "darwin",
             arch: "\(escapedArch)",
-            cwd: () => ".",
+            cwd: () => "\(escapedGameRootPath)",
             argv: ["nw", "\(escapedEntry)"],
             mainModule: { filename: "\(escapedEntry)" },
-            versions: { node: "18.0.0", nw: "0.70.0" },
+            versions: { node: "18.0.0", nw: "0.70.0", "node-webkit": "0.70.0" },
             env: {},
             nextTick: (fn, ...args) => Promise.resolve().then(() => fn(...args)),
             hrtime: (prev) => {
@@ -443,16 +454,33 @@ public enum NodeShimScript {
           let parsedManifest = {};
           try { parsedManifest = \(safeManifestLiteral); } catch (_) { parsedManifest = {}; }
 
-          const nwWin = Object.assign(new HakuEventEmitter(), {
-            menu: null,
-            x: 0,
-            y: 0,
-            isFullscreen: false,
-            zoomLevel: 0,
-            get title() { return document.title || ""; },
-            set title(v) { document.title = String(v || ""); },
-            get width() { return window.innerWidth || 816; },
-            get height() { return window.innerHeight || 624; },
+          const nwWin = new HakuEventEmitter();
+          nwWin.menu = null;
+          nwWin.x = 0;
+          nwWin.y = 0;
+          nwWin.isFullscreen = false;
+          nwWin.zoomLevel = 0;
+          nwWin.window = window;
+          nwWin.isDevToolsOpen = () => false;
+          Object.defineProperties(nwWin, {
+            title: {
+              configurable: true,
+              enumerable: true,
+              get() { return document.title || ""; },
+              set(v) { document.title = String(v || ""); }
+            },
+            width: {
+              configurable: true,
+              enumerable: true,
+              get() { return window.innerWidth || 816; }
+            },
+            height: {
+              configurable: true,
+              enumerable: true,
+              get() { return window.innerHeight || 624; }
+            }
+          });
+          Object.assign(nwWin, {
             showDevTools: () => {},
             enterFullscreen: () => { nwWin.isFullscreen = true; document.documentElement.requestFullscreen?.(); },
             leaveFullscreen: () => { nwWin.isFullscreen = false; document.exitFullscreen?.(); },
@@ -519,7 +547,13 @@ public enum NodeShimScript {
               unregisterGlobalHotKey: () => {},
               on: () => {}
             },
-            Window: { get: () => nwWin, open: () => nwWin },
+            Window: {
+              get: () => nwWin,
+              open: (url, opts, cb) => {
+                if (typeof cb === "function") cb(nwWin);
+                return nwWin;
+              }
+            },
             Menu: HakuMenu,
             MenuItem: HakuMenuItem,
             Shortcut: HakuShortcut,
@@ -779,7 +813,7 @@ public enum NodeShimScript {
             if (!translateEnabled || typeof raw !== "string" || !raw.trim()) return raw;
             try {
               const xhr = new XMLHttpRequest();
-              xhr.open("POST", "haku-game://__haku_translate__/lookup", false);
+              xhr.open("POST", "haku-game://game/__haku_translate__/lookup", false);
               xhr.setRequestHeader("Content-Type", "application/json");
               xhr.send(JSON.stringify({ text: raw }));
               if (xhr.status >= 200 && xhr.status < 300) {
