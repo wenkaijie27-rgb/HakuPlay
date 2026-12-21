@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-21 09:35 PST · 根治宿主 `getTrainerState` 启动期 `$gameParty === null` 崩溃并完成 `HakuWebRuntime` 系统性兼容加固（`0.9.1 build 24`，本地提交，未推送 GitHub）。** `build 23` 的同源垫片精准抓出两款 Intel 实测游戏的共同死因：`WebGameWindowController.syncRuntimeStateToWebView()` 在 `didFinish` 时立刻调用 `getTrainerState(1, 1)`，而真实 RPG Maker MV/MZ 在 `Scene_Boot` 创建游戏对象前声明 `var $gameParty = null;`，旧版仅判断 `typeof $gameParty !== "undefined"` 导致未捕获 `TypeError: null is not an object (evaluating '$gameParty.members')` 命中 `SceneManager.onError` 强制中断游戏。本轮除彻底修复空值与全链路 `safeShimCall` / `safeEvaluate` 宿主异常隔离外，同步排查修复 10 余项通用 WebRuntime 隐患（大文件分块 Base64/Hex/Latin1/UTF-8、`withFileTypes` Dirent、真实 POSIX `path` 归一化、`nwWin` 严格模式 setter、`node:` 与 JSON `require`、`child_process`/`crypto.createHash` 兜底、WebAudio `disconnect` 重定向、按 vsync 去重 FPS 与可取消慢放 `rAF`、写操作失效 `CaseInsensitivePathCache`、`.ogg`↔`.m4a` 双向音频回退、双百分号编码路径与完整 MIME 表、无 `runModal()` `WKUIDelegate` 与 WebContent 崩溃自动重载，并移除误导性 MV `.ogg` 静音警告）。**121/121 单测全过（含 3 项新增真实离屏 `WKWebView` 端到端测试，`0.782s`）**；持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 24`）已就地更新；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`18M`, `0.9.1 / 24`）。`DEAD PLATE` 自带 `volume setting.js:1:0` 的 `#` 语法错误仍属游戏原文件缺陷（但不会阻断Playfolio）。
+
 **2026-12-21 09:19 PST · 根治 `WKWebView` 匿名脚本 `"Script error."` 脱敏与 RPG Maker MV 1.5.x `/save/` 虚拟路径拦截，并清理 `dist/`（`0.9.1 build 23`，本地提交，未推送 GitHub）。** 针对用户在 Intel Mac 测试 `build 22` 回传的 `[JS ERROR] Script error.` × 2 + `[JS ERROR]  0`，实机探针证实：① WebKit 会把匿名 `WKUserScript` 内抛出的任何异常脱敏为 `"Script error."`（`filename=""`, `lineno=0`, `error=null`）；② RPG Maker MV 1.5.x `StorageManager.localFileDirectoryPath()` 产出 `"/save/"`（插件亦产出 `"/www/data/..."`、`file://`、`%20` 空格路径），被旧版 `resolveVirtualPath` 直接拒绝导致启动崩溃。已改为由 [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift) 注入并托管同源 `haku-game://game/__haku_shim__.js`（彻底消除脱敏并保留真实堆栈），同时受理同源 `/__haku_fs__/` 与 `/__haku_translate__/` RPC，重写 `resolveVirtualPath` 兼容全系列虚拟路径并严格拦截系统目录与 `..` 穿越；补全 `process.cwd()`、`node-webkit`、`window.gc`、`nwWin.isDevToolsOpen` 与动态属性 getter。**118/118 单测全过**，**MV 1.5.x 离屏 `WKWebView` 探针全过**（`MV15_PROBE_EXIT=0`）。已清理 `dist/` 下所有历史旧包（`F1*`/`G*`/`P1`–`P4`/`P6-Fix`/`QA-*`/`HakuPlay*.app`/`release`/0.9.0 zip），生成 `0.9.1 build 23` 持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`）；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`18M`），退出旧进程后替换即可。另注意 `DEAD PLATE` 日志提示 `volume setting.js:1:0` 存在 `#` 语法错误，属游戏自身插件文件缺陷。
 
 **2026-12-21 08:57 PST · Intel Mac 实机诊断后完成 4 支柱系统性兼容与性能大修（`0.9.1 build 22`，候选包位于 `dist/P6-Fix/` + 本地提交，未推送 GitHub）。** 根据用户回传的 Intel Mac (`macOS 26.7.4`, i7-1068NG7, Iris Plus) 只读报告与 `Playfolio_2026-12-21_082411_ogCk.sample.txt` 修正此前初判（《Dead Plate》缺失 `img/menu/SumRndmDde.png` 实为 `Aetherflow_PreloadEverything` 三段路径截断 bug；主线程卡顿实为 `SessionStrip` `ViewThatFits`/计时器与 `GameSpeedPicker` `NSPopUpButton` 触发 `NSWindow layoutIfNeeded` ↔ `AttributeGraph` 布局风暴；同时实测 `Elevator Hitch` 插件 `YEP_CoreEngine.updateResolution` 存在无防护 `moveBy`/`resizeBy`）。已实施：① 彻底移除 `SessionStrip` 的 `ViewThatFits` 与 `Text(..., style: .timer)` 并用纯 SwiftUI `Menu` 替代 `GameSpeedPicker`、补齐退出时 `syncTelemetrySessions()` 并禁用/节流 `GameTelemetryMonitor` 全系统 PID 扫描；② 全面补齐 [NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)（`nw.gui`/`Menu`/`createMacBuiltin`/`Buffer`/`fs.promises`/`EventEmitter`/`hakuLog` 错误转发/真实 `hostArch`）与 [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift)（大小写+NFC/NFD 路径回退与 `img/` 缺失图片 1×1 透明 PNG 守卫）；③ 升级 [EngineFingerprinter.swift](Sources/HakuCore/Detection/EngineFingerprinter.swift)（解析 `plugins.js` 仅扫启用插件、剥离注释、排除 `child_process` 误判、老库自动自愈、MV `.ogg`-only 音频提醒）；④ 禁止向 NW.js 注入伴生 dylib 并默认加 `--ignore-gpu-blocklist`。**117/117 单测全过**，**离屏 `WKWebView` 综合探针全过**（`PROBE_EXIT=0`）。因本机 `dist/Playfolio.app`（PID `14928`）正在运行，双架构候选包输出至 [dist/P6-Fix/Playfolio.app](dist/P6-Fix/Playfolio.app) 与 [dist/P6-Fix/Playfolio Lite.app](<dist/P6-Fix/Playfolio Lite.app>)，未覆盖运行中实例。
@@ -46,6 +48,47 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-21 09:35 PST · 根治 `getTrainerState` 启动期崩溃 + `HakuWebRuntime` 全面系统性加固（`0.9.1 build 24`）
+
+- **需求与接手基线**：用户在 Intel Mac 复测 `build 23` 后，`DEAD PLATE` 与 `Elevator Hitch` 均通过同源垫片暴露出完全相同的致命报错：`TypeError: null is not an object (evaluating '$gameParty.members'): getTrainerState@haku-game://game/__haku_shim__.js:1080:40`。接手基线为 `main` 分支 `d4bb2a8`（未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **根因定位**：
+  1. `WebGameWindowController.syncRuntimeStateToWebView()` 在页面 `didFinish` 时立刻调用 `refreshTrainer()` → `window.__HAKU__.getTrainerState(1, 1)`。
+  2. 所有真实 RPG Maker MV/MZ 均在 `rpg_managers.js` 顶层声明 `var $gameParty = null; var $gameVariables = null; var $gameSwitches = null; var $gamePlayer = null;`，直到 `Scene_Boot` 异步执行 `DataManager.createGameObjects()` 才赋值。
+  3. 旧版 `NodeShimScript` 使用 `typeof $gameParty !== "undefined"`（对 `null` 为 `true`），直接访问 `$gameParty.members` 抛出未捕获 `TypeError`，经全局 `evaluateJavaScript` 触发 RPG Maker `SceneManager.onError` 强制终止游戏循环（这也是 `build 22` 脱敏后看到 `"Script error."` + `" 0"` 的真凶）。
+  4. 借此对 `HakuWebRuntime` 全量审计，一并清除 10 余项同类系统性兼容陷阱（见下）。
+- **实际变更（文件与符号）**：
+  1. [NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)：
+     - 新增 `safeShimCall(label, fallback, fn)` 并包裹全部 `window.__HAKU__` 方法、`DOMContentLoaded`、`installRPGMakerHooks`、`applyAudioState`、`applyUpscaleFilter`、`renderWebUpscalerFrame`、`stopWebUpscaler`，杜绝宿主工具向游戏抛出任何未捕获异常。
+     - 全部 6 个修改器方法（`getTrainerState`/`setGold`/`setVariable`/`setSwitch`/`healParty`/`setNoClip`）改为严格的 `typeof $gameX !== "undefined" && $gameX !== null && typeof $gameX === "object"` 及成员/函数类型防护。
+     - `uint8ToLatin1`/`uint8ToBase64` 改为 8192B 分块避免大文件栈溢出；`Buffer` 与 `fs` 完整支持 `utf8`/`base64`/`hex`/`latin1`/`binary`/`ascii` 及 `normalizePathArg`（含 `URL`/`Uint8Array`）；新增 `withFileTypes` Dirent、`constants`/`realpathSync`/`chmodSync`/`utimesSync`/`watch*`。
+     - 重写 `pathShim.normalize`/`dirname`/`join`/`resolve`/`relative` 实现真实 POSIX `..`/`.` 折叠与根路径处理。
+     - `nwWin.width`/`height` 补齐无操作 setter（防止严格模式赋值报错），补全 `isKioskMode`/`cookies`/`eval`/任务栏方法与 `nw.App` 白名单；`processShim` 补全 `execPath`/`version`/`stdout`/`stderr`/`memoryUsage`/`uptime`。
+     - `window.require` 剥离 `"node:"` 前缀、支持相对 `.json` 读取，并在 `moduleMap` 新增 `child_process` 安全兜底与确定性纯 JS `crypto.createHash`。
+     - 包装 `AudioNode.prototype.disconnect` 重定向至 `__hakuMasterGain`（防止 `InvalidAccessError`），避免 `WebAudio._masterVolume` 与主增益双重衰减，并监听 `pointerdown`/`keydown` 恢复 `suspended` 上下文；`requestAnimationFrame`/`cancelAnimationFrame` 增加 `rafMap` 跟踪支持慢放取消，并按 `ts` 去重 FPS 遥测；`DOMContentLoaded` 补充 `2000ms` 延迟画布重试。
+  2. [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift)：
+     - `CaseInsensitivePathCache` 新增 `invalidate(directory:)` 并在 `mkdirSync`/`writeFileSync`/`appendFileSync`/`renameSync`/`copyFileSync`/`unlinkSync`/`rmdirSync`/`rmSync` 后精准失效缓存。
+     - `readdirSync` 返回 `dirents` 供 `withFileTypes: true` 使用。
+     - 抽出 `resolveStaticFile` 支持双百分号编码路径回退，并新增 `.ogg`↔`.m4a`↔`.mp3`↔`.wav`↔`.opus` 双向音频兄弟文件回退（经本机 `WKWebView` 实测返回 `canPlayType("audio/ogg; codecs=\"vorbis\"") == "probably"`）。
+     - 补全 `cjs`/`xml`/`ico`/`bmp`/`avif`/`flac`/`opus`/`m4v`/`ogv`/`glb`/`gltf`/`fnt`/`atlas`/`glsl`/`vert`/`frag` MIME。
+  3. [WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift)：
+     - 新增 `safeEvaluate(_:completion:)` 包裹全部宿主 `evaluateJavaScript` 调用（`(function(){ try { ... } catch(e) { return null; } })();`）。
+     - 遵循 `WKUIDelegate` 并启用 `isElementFullscreenEnabled`：用 `NSAlert.beginSheetModal(for:)`（零 `runModal()`）接管 `alert`/`confirm`/`prompt`，拦截弹窗请求记日志，实现 `didFail*` 错误日志与 `webViewWebContentProcessDidTerminate` 自动重载。
+  4. [EngineFingerprinter.swift](Sources/HakuCore/Detection/EngineFingerprinter.swift)：移除过时的 MV `.ogg`-only 静音误导警告（macOS 26/27 `WKWebView` 原生支持 Ogg Vorbis 且已具备双向回退）。
+  5. [Stage6SystemicCompatibilityTests.swift](Tests/HakuCoreTests/Stage6SystemicCompatibilityTests.swift)：更新 `testMVOGGOnlyAudioWarning`，并新增 3 项基于 `@MainActor` `async` + `withCheckedContinuation` 的**真实 `WKWebView` 端到端测试**：`testRealMVBootLifecycleWithNullGameObjectsZeroErrors`、`testStrictModeNWJSNodeFSShimAndWebAudio`、`testAudioSiblingFallbackXMLMimeAndCacheInvalidation`（期间首次用 `RunLoop.main.run` 阻塞 MainActor 失败，改为 `withCheckedContinuation` 后 0.68s 全绿）。
+  6. [Info.plist](Resources/Info.plist) / [Info-Lite.plist](Resources/Info-Lite.plist) & [PROGRESS.md](PROGRESS.md)：`CFBundleVersion` `23 → 24`；记录 `Phase 13.4`。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**19 个套件共 121 项测试全部通过**（`0.782s`，含全部 3 项真实 `WKWebView` 端到端测试）。
+  - 双架构签名发布包（均通过 `codesign --verify --deep --strict`、`CFBundleVersion == 24`、`libHakuCompanion.dylib: x86_64 arm64`）：
+    - [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 24`）已就地更新；
+    - 因本机 `dist/Playfolio.app`（`0.9.1 / 21`, PID `14928`）仍在运行未强杀覆盖，新版 `arm64` 包安全输出至 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`18M`, `0.9.1 / 24`）。
+- **限制与说明**：尚未在物理 Intel Mac 实测 `build 24`；`DEAD PLATE` 自带 `www/js/plugins/volume setting.js:1:0` 的 `#` 语法错误属于游戏原文件问题（仅日志告警，不应阻断游戏启动）。
+- **回退方法**：如需回退到 `build 23`，执行 `git revert HEAD` 后重新运行 `./scripts/build-app.sh --lite-intel`（及 `--output-dir dist/latest`）。
+- **待办**：
+  1. 用户将新版 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>) 拷至 Intel Mac 复测 `DEAD PLATE` 与 `Elevator Hitch`；
+  2. 本机退出 PID `14928` 后将 `dist/latest/Playfolio.app` 覆盖至 `dist/Playfolio.app` 并删除 `dist/latest/`；
+  3. 确认实机稳定后由用户决定是否推送 GitHub / 发布新版本。
 
 ### 2026-12-21 09:19 PST · 根治 `WKWebView` `"Script error."` 脱敏与 MV 1.5.x `/save/` 路径拦截 + `dist/` 清理（`0.9.1 build 23`）
 

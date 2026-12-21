@@ -53,6 +53,13 @@ private final class CaseInsensitivePathCache: @unchecked Sendable {
         return (std.path == basePath || std.path.hasPrefix(basePath + "/")) ? std : nil
     }
 
+    func invalidate(directory: URL) {
+        let key = directory.standardizedFileURL.path
+        lock.withLock {
+            _ = entriesByDir.removeValue(forKey: key)
+        }
+    }
+
     private func lookupEntry(in dir: URL, matching name: String, fm: FileManager) -> String? {
         let key = dir.standardizedFileURL.path
         let target = name.precomposedStringWithCanonicalMapping.lowercased()
@@ -82,6 +89,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
     /// references (e.g. `img/menu/SumRndmDde.png`) never crash RPG Maker MV/MZ games on boot.
     private nonisolated static let transparentPNG1x1 = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
     private nonisolated static let guardImageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "gif"]
+    private nonisolated static let audioFallbackExtensions: [String] = ["ogg", "m4a", "mp3", "wav", "opus"]
 
     private let gameRootURL: URL
     private let webBaseURL: URL
@@ -241,6 +249,29 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         respondHTTP(task: task, id: id, url: url, statusCode: payload.statusCode, headers: payload.headers, data: payload.data)
     }
 
+    nonisolated private static func resolveStaticFile(
+        relPath: String,
+        gameRoot: URL,
+        webBase: URL,
+        pathCache: CaseInsensitivePathCache,
+        fm: FileManager
+    ) -> URL? {
+        if let c = safeJoin(base: gameRoot, relative: relPath), fm.fileExists(atPath: c.path), !isDirectory(c, fm: fm) {
+            return c
+        }
+        if let w = safeJoin(base: webBase, relative: relPath), fm.fileExists(atPath: w.path), !isDirectory(w, fm: fm) {
+            return w
+        }
+        if let c = pathCache.resolve(base: gameRoot, relative: relPath, fm: fm), !isDirectory(c, fm: fm) {
+            return c
+        }
+        if webBase != gameRoot,
+           let w = pathCache.resolve(base: webBase, relative: relPath, fm: fm), !isDirectory(w, fm: fm) {
+            return w
+        }
+        return nil
+    }
+
     nonisolated private static func loadStaticAssetPayload(
         relPath: String,
         rangeHeader: String?,
@@ -252,57 +283,79 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         onDiagnosticLog: (@Sendable (String) -> Void)?
     ) -> StaticAssetPayload {
         let normalizedRel = relPath.replacingOccurrences(of: "\\", with: "/")
-        let rootCandidate = safeJoin(base: gameRoot, relative: normalizedRel)
-        let webCandidate = safeJoin(base: webBase, relative: normalizedRel)
         let fm = FileManager.default
 
-        let fileURL: URL? = {
-            if let c = rootCandidate, fm.fileExists(atPath: c.path), !isDirectory(c, fm: fm) {
-                return c
-            }
-            if let w = webCandidate, fm.fileExists(atPath: w.path), !isDirectory(w, fm: fm) {
-                return w
-            }
-            if let c = pathCache.resolve(base: gameRoot, relative: normalizedRel, fm: fm), !isDirectory(c, fm: fm) {
-                return c
-            }
-            if webBase != gameRoot,
-               let w = pathCache.resolve(base: webBase, relative: normalizedRel, fm: fm), !isDirectory(w, fm: fm) {
-                return w
-            }
-            return nil
-        }()
+        var fileURL: URL? = resolveStaticFile(
+            relPath: normalizedRel,
+            gameRoot: gameRoot,
+            webBase: webBase,
+            pathCache: pathCache,
+            fm: fm
+        )
+        if fileURL == nil, normalizedRel.contains("%"),
+           let decoded = normalizedRel.removingPercentEncoding,
+           decoded != normalizedRel {
+            fileURL = resolveStaticFile(
+                relPath: decoded,
+                gameRoot: gameRoot,
+                webBase: webBase,
+                pathCache: pathCache,
+                fm: fm
+            )
+        }
 
         if fileURL == nil {
             let lowerRel = normalizedRel.lowercased()
             let ext = (normalizedRel as NSString).pathExtension.lowercased()
-            let isImageUnderImgDir = (lowerRel.hasPrefix("img/") || lowerRel.hasPrefix("www/img/"))
-                && guardImageExtensions.contains(ext)
-            if enableMissingImageGuard && isImageUnderImgDir {
-                onDiagnosticLog?("[Asset Guard] Missing image '\(normalizedRel)' — substituted 1×1 transparent PNG so the game can continue.\n")
-                return StaticAssetPayload(
-                    statusCode: 200,
-                    headers: [
-                        "Content-Type": "image/png",
-                        "Content-Length": "\(transparentPNG1x1.count)",
-                        "Access-Control-Allow-Origin": "*",
-                        "X-Playfolio-Fallback": "missing-image"
-                    ],
-                    data: transparentPNG1x1
-                )
-            }
-
-            var note = ""
-            if ext == "m4a" {
-                let oggRel = ((normalizedRel as NSString).deletingPathExtension) + ".ogg"
-                let oggExists = (safeJoin(base: gameRoot, relative: oggRel).map { fm.fileExists(atPath: $0.path) } ?? false)
-                    || (safeJoin(base: webBase, relative: oggRel).map { fm.fileExists(atPath: $0.path) } ?? false)
-                    || (pathCache.resolve(base: webBase, relative: oggRel, fm: fm) != nil)
-                if oggExists {
-                    note = " (note: .ogg exists on disk; WebKit on macOS requires .m4a or WASM Vorbis decoder)"
+            if audioFallbackExtensions.contains(ext) {
+                let stem = (normalizedRel as NSString).deletingPathExtension
+                for altExt in audioFallbackExtensions where altExt != ext {
+                    let altRel = "\(stem).\(altExt)"
+                    var sibling = resolveStaticFile(
+                        relPath: altRel,
+                        gameRoot: gameRoot,
+                        webBase: webBase,
+                        pathCache: pathCache,
+                        fm: fm
+                    )
+                    if sibling == nil, altRel.contains("%"),
+                       let decodedAlt = altRel.removingPercentEncoding,
+                       decodedAlt != altRel {
+                        sibling = resolveStaticFile(
+                            relPath: decodedAlt,
+                            gameRoot: gameRoot,
+                            webBase: webBase,
+                            pathCache: pathCache,
+                            fm: fm
+                        )
+                    }
+                    if let sibling {
+                        fileURL = sibling
+                        onDiagnosticLog?("[Asset Fallback] '\(normalizedRel)' → served sibling '\(sibling.lastPathComponent)'\n")
+                        break
+                    }
                 }
             }
-            onDiagnosticLog?("[Asset 404] '\(normalizedRel)'\(note)\n")
+
+            if fileURL == nil {
+                let isImageUnderImgDir = (lowerRel.hasPrefix("img/") || lowerRel.hasPrefix("www/img/"))
+                    && guardImageExtensions.contains(ext)
+                if enableMissingImageGuard && isImageUnderImgDir {
+                    onDiagnosticLog?("[Asset Guard] Missing image '\(normalizedRel)' — substituted 1×1 transparent PNG so the game can continue.\n")
+                    return StaticAssetPayload(
+                        statusCode: 200,
+                        headers: [
+                            "Content-Type": "image/png",
+                            "Content-Length": "\(transparentPNG1x1.count)",
+                            "Access-Control-Allow-Origin": "*",
+                            "X-Playfolio-Fallback": "missing-image"
+                        ],
+                        data: transparentPNG1x1
+                    )
+                }
+
+                onDiagnosticLog?("[Asset 404] '\(normalizedRel)'\n")
+            }
         }
 
         let notFound = StaticAssetPayload(
@@ -408,6 +461,8 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
             case "mkdirSync":
                 do {
                     try fm.createDirectory(at: targetURL, withIntermediateDirectories: true)
+                    pathCache.invalidate(directory: targetURL.deletingLastPathComponent())
+                    pathCache.invalidate(directory: targetURL)
                     resultPayload = ["ok": true]
                 } catch {
                     resultPayload = ["ok": false, "error": error.localizedDescription]
@@ -416,7 +471,13 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
             case "readdirSync":
                 do {
                     let items = try fm.contentsOfDirectory(atPath: targetURL.path)
-                    resultPayload = ["ok": true, "entries": items]
+                    let dirents: [[String: Any]] = items.map { item in
+                        var isDir: ObjCBool = false
+                        let child = targetURL.appendingPathComponent(item)
+                        let exists = fm.fileExists(atPath: child.path, isDirectory: &isDir)
+                        return ["name": item, "isDirectory": exists && isDir.boolValue]
+                    }
+                    resultPayload = ["ok": true, "entries": items, "dirents": dirents]
                 } catch {
                     resultPayload = ["ok": false, "error": error.localizedDescription]
                 }
@@ -446,6 +507,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                         dataToWrite = Data()
                     }
                     try dataToWrite.write(to: targetURL, options: .atomic)
+                    pathCache.invalidate(directory: targetURL.deletingLastPathComponent())
                     resultPayload = ["ok": true]
                 } catch {
                     resultPayload = ["ok": false, "error": error.localizedDescription]
@@ -469,6 +531,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                     } else {
                         try dataToAppend.write(to: targetURL, options: .atomic)
                     }
+                    pathCache.invalidate(directory: targetURL.deletingLastPathComponent())
                     resultPayload = ["ok": true]
                 } catch {
                     resultPayload = ["ok": false, "error": error.localizedDescription]
@@ -482,6 +545,8 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                             try fm.removeItem(at: destURL)
                         }
                         try fm.moveItem(at: targetURL, to: destURL)
+                        pathCache.invalidate(directory: targetURL.deletingLastPathComponent())
+                        pathCache.invalidate(directory: destURL.deletingLastPathComponent())
                         resultPayload = ["ok": true]
                     } catch {
                         resultPayload = ["ok": false, "error": error.localizedDescription]
@@ -498,6 +563,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                             try fm.removeItem(at: destURL)
                         }
                         try fm.copyItem(at: targetURL, to: destURL)
+                        pathCache.invalidate(directory: destURL.deletingLastPathComponent())
                         resultPayload = ["ok": true]
                     } catch {
                         resultPayload = ["ok": false, "error": error.localizedDescription]
@@ -511,6 +577,8 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                     if fm.fileExists(atPath: targetURL.path) {
                         try fm.removeItem(at: targetURL)
                     }
+                    pathCache.invalidate(directory: targetURL.deletingLastPathComponent())
+                    pathCache.invalidate(directory: targetURL)
                     resultPayload = ["ok": true]
                 } catch {
                     resultPayload = ["ok": false, "error": error.localizedDescription]
@@ -729,25 +797,33 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
     nonisolated private static func mimeType(for ext: String) -> String {
         switch ext {
         case "html", "htm": return "text/html; charset=utf-8"
-        case "js", "mjs": return "application/javascript; charset=utf-8"
+        case "js", "mjs", "cjs": return "application/javascript; charset=utf-8"
         case "json": return "application/json; charset=utf-8"
+        case "xml": return "application/xml; charset=utf-8"
         case "css": return "text/css; charset=utf-8"
         case "png": return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
         case "webp": return "image/webp"
         case "gif": return "image/gif"
         case "svg": return "image/svg+xml"
-        case "ogg": return "audio/ogg"
+        case "ico": return "image/x-icon"
+        case "bmp": return "image/bmp"
+        case "avif": return "image/avif"
+        case "ogg", "opus": return "audio/ogg"
         case "m4a": return "audio/mp4"
         case "mp3": return "audio/mpeg"
         case "wav": return "audio/wav"
-        case "mp4": return "video/mp4"
+        case "flac": return "audio/flac"
+        case "mp4", "m4v": return "video/mp4"
         case "webm": return "video/webm"
+        case "ogv": return "video/ogg"
         case "woff": return "font/woff"
         case "woff2": return "font/woff2"
         case "ttf", "otf": return "font/ttf"
         case "wasm": return "application/wasm"
-        case "ks", "tjs", "txt", "csv": return "text/plain; charset=utf-8"
+        case "glb": return "model/gltf-binary"
+        case "gltf": return "model/gltf+json"
+        case "ks", "tjs", "txt", "csv", "fnt", "atlas", "glsl", "vert", "frag": return "text/plain; charset=utf-8"
         default: return "application/octet-stream"
         }
     }

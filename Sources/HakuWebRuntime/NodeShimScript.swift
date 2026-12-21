@@ -53,6 +53,16 @@ public enum NodeShimScript {
             } catch (_) {}
           };
 
+          // Crash-isolation helper so Playfolio's own tooling can never trigger a game's window.onerror
+          const safeShimCall = (label, fallback, fn) => {
+            try {
+              return fn();
+            } catch (e) {
+              postHakuLog("warn", "[Playfolio Shim] " + label + ": " + ((e && e.message) ? e.message : String(e)));
+              return fallback;
+            }
+          };
+
           const formatLogArgs = (args) => args.map((a) => {
             if (a instanceof Error) return a.stack || a.message || String(a);
             if (typeof a === "object" && a !== null) {
@@ -113,10 +123,28 @@ public enum NodeShimScript {
             return arr;
           };
 
-          const uint8ToBase64 = (bytes) => {
-            let bin = "";
-            for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-            return btoa(bin);
+          const uint8ToLatin1 = (bytes) => {
+            const chunkSize = 8192;
+            const chunks = [];
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+              const sub = bytes.subarray ? bytes.subarray(i, Math.min(i + chunkSize, bytes.length)) : bytes.slice(i, i + chunkSize);
+              chunks.push(String.fromCharCode.apply(null, sub));
+            }
+            return chunks.join("");
+          };
+
+          const uint8ToBase64 = (bytes) => btoa(uint8ToLatin1(bytes));
+
+          const normalizePathArg = (p) => {
+            if (typeof p === "string") return p;
+            if (p && typeof URL !== "undefined" && p instanceof URL) {
+              try { return decodeURIComponent(p.pathname || ""); } catch (_) { return p.pathname || ""; }
+            }
+            if (p instanceof Uint8Array || ArrayBuffer.isView(p)) {
+              const u8 = new Uint8Array(p.buffer, p.byteOffset, p.byteLength);
+              return textDecoder ? textDecoder.decode(u8) : uint8ToLatin1(u8);
+            }
+            return String(p ?? "");
           };
 
           // Minimal Node.js Buffer polyfill backed by Uint8Array
@@ -127,8 +155,13 @@ public enum NodeShimScript {
             u8.toString = function(enc) {
               const e = String(enc || "utf8").toLowerCase();
               if (e === "base64") return uint8ToBase64(this);
-              if (e === "hex") return Array.from(this, (b) => b.toString(16).padStart(2, "0")).join("");
-              return textDecoder ? textDecoder.decode(this) : String.fromCharCode.apply(null, Array.from(this));
+              if (e === "hex") {
+                const parts = new Array(this.length);
+                for (let i = 0; i < this.length; i++) parts[i] = this[i].toString(16).padStart(2, "0");
+                return parts.join("");
+              }
+              if (e === "latin1" || e === "binary" || e === "ascii") return uint8ToLatin1(this);
+              return textDecoder ? textDecoder.decode(this) : uint8ToLatin1(this);
             };
             u8.equals = function(other) {
               if (!other || this.length !== other.length) return false;
@@ -146,6 +179,11 @@ public enum NodeShimScript {
                   const len = Math.floor(input.length / 2);
                   const out = new Uint8Array(len);
                   for (let i = 0; i < len; i++) out[i] = parseInt(input.slice(i * 2, i * 2 + 2), 16) || 0;
+                  return wrapBuffer(out);
+                }
+                if (e === "latin1" || e === "binary" || e === "ascii") {
+                  const out = new Uint8Array(input.length);
+                  for (let i = 0; i < input.length; i++) out[i] = input.charCodeAt(i) & 0xff;
                   return wrapBuffer(out);
                 }
                 return wrapBuffer(textEncoder ? textEncoder.encode(input) : new Uint8Array(Array.from(input, (c) => c.charCodeAt(0) & 0xff)));
@@ -184,13 +222,45 @@ public enum NodeShimScript {
           const pathShim = {
             sep: "/",
             delimiter: ":",
+            normalize: (p) => {
+              const raw = String(p || "").replace(/\\\\/g, "/");
+              if (!raw) return ".";
+              const isAbs = raw.startsWith("/");
+              const trailingSlash = raw.length > 1 && raw.endsWith("/");
+              const segments = raw.split("/");
+              const out = [];
+              for (let i = 0; i < segments.length; i++) {
+                const seg = segments[i];
+                if (!seg || seg === ".") continue;
+                if (seg === "..") {
+                  if (out.length > 0 && out[out.length - 1] !== "..") {
+                    out.pop();
+                  } else if (!isAbs) {
+                    out.push("..");
+                  }
+                } else {
+                  out.push(seg);
+                }
+              }
+              let result = out.join("/");
+              if (isAbs) result = "/" + result;
+              if (!result) result = isAbs ? "/" : ".";
+              else if (trailingSlash && result !== "/") result += "/";
+              return result;
+            },
             dirname: (p) => {
-              const s = String(p || "").replace(/\\\\/g, "/");
+              let s = String(p || "").replace(/\\\\/g, "/");
+              if (!s) return ".";
+              while (s.length > 1 && s.endsWith("/")) s = s.slice(0, -1);
+              if (s === "/") return "/";
               const idx = s.lastIndexOf("/");
-              return idx <= 0 ? "." : s.slice(0, idx);
+              if (idx < 0) return ".";
+              if (idx === 0) return "/";
+              return s.slice(0, idx);
             },
             basename: (p, ext) => {
-              const s = String(p || "").replace(/\\\\/g, "/");
+              let s = String(p || "").replace(/\\\\/g, "/");
+              while (s.length > 1 && s.endsWith("/")) s = s.slice(0, -1);
               const base = s.slice(s.lastIndexOf("/") + 1);
               if (ext && base.endsWith(ext)) return base.slice(0, -ext.length);
               return base;
@@ -200,13 +270,32 @@ public enum NodeShimScript {
               const idx = base.lastIndexOf(".");
               return idx > 0 ? base.slice(idx) : "";
             },
-            join: (...parts) => parts.filter(Boolean).join("/").replace(/\\\\/g, "/").replace(/\\/+/g, "/"),
-            resolve: (...parts) => pathShim.join(...parts),
-            normalize: (p) => String(p || "").replace(/\\\\/g, "/").replace(/\\/+/g, "/"),
-            isAbsolute: (p) => /^(\\/|[A-Za-z]:[\\/])/.test(String(p || "")),
+            isAbsolute: (p) => {
+              const s = String(p || "");
+              return s.startsWith("/") || /^[A-Za-z]:[\\\\\\/]/.test(s);
+            },
+            join: (...parts) => {
+              const filtered = parts.filter((x) => typeof x === "string" && x.length > 0);
+              if (!filtered.length) return ".";
+              return pathShim.normalize(filtered.join("/"));
+            },
+            resolve: (...parts) => {
+              let resolved = "";
+              for (let i = parts.length - 1; i >= 0; i--) {
+                const seg = parts[i];
+                if (typeof seg !== "string" || !seg) continue;
+                resolved = resolved ? (seg + "/" + resolved) : seg;
+                if (pathShim.isAbsolute(seg)) break;
+              }
+              if (!pathShim.isAbsolute(resolved)) {
+                const base = "\(escapedGameRootPath)";
+                resolved = resolved ? (base + "/" + resolved) : base;
+              }
+              return pathShim.normalize(resolved);
+            },
             relative: (from, to) => {
-              const f = pathShim.normalize(from).replace(/\\/$/, "");
-              const t = pathShim.normalize(to);
+              const f = pathShim.resolve(from).replace(/\\/$/, "");
+              const t = pathShim.resolve(to);
               return (f && t.startsWith(f + "/")) ? t.slice(f.length + 1) : t;
             },
             parse: (p) => {
@@ -235,26 +324,68 @@ public enum NodeShimScript {
             isSymbolicLink: () => false
           });
 
+          const makeDirentObj = (d) => ({
+            name: String((d && d.name) || ""),
+            isDirectory: () => !!(d && d.isDirectory),
+            isFile: () => !(d && d.isDirectory),
+            isSymbolicLink: () => false,
+            isBlockDevice: () => false,
+            isCharacterDevice: () => false,
+            isFIFO: () => false,
+            isSocket: () => false
+          });
+
+          const encodeWritePayload = (p, data, opts) => {
+            const payload = { path: normalizePathArg(p) };
+            const enc = typeof opts === "string" ? opts.toLowerCase() : (opts && typeof opts.encoding === "string" ? opts.encoding.toLowerCase() : null);
+            if (typeof data === "string") {
+              if (enc === "base64") {
+                payload.base64 = data;
+              } else if (enc === "hex" || enc === "latin1" || enc === "binary" || enc === "ascii") {
+                payload.base64 = uint8ToBase64(HakuBuffer.from(data, enc));
+              } else {
+                payload.text = data;
+              }
+            } else if (data instanceof Uint8Array || ArrayBuffer.isView(data)) {
+              payload.base64 = uint8ToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+            } else {
+              payload.text = String(data ?? "");
+            }
+            return payload;
+          };
+
           const fsShim = {
-            existsSync: (p) => !!callSyncFS("existsSync", { path: String(p) }).exists,
+            constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
+            existsSync: (p) => !!callSyncFS("existsSync", { path: normalizePathArg(p) }).exists,
             accessSync: (p) => {
-              if (!callSyncFS("existsSync", { path: String(p) }).exists) {
-                const err = new Error("ENOENT: no such file or directory, access '" + String(p) + "'");
+              const pathStr = normalizePathArg(p);
+              if (!callSyncFS("existsSync", { path: pathStr }).exists) {
+                const err = new Error("ENOENT: no such file or directory, access '" + pathStr + "'");
                 err.code = "ENOENT";
                 throw err;
               }
             },
+            realpathSync: (p) => pathShim.resolve(normalizePathArg(p)),
+            chmodSync: () => {},
+            utimesSync: () => {},
+            watch: () => ({ close: () => {}, on: () => {} }),
+            watchFile: () => {},
+            unwatchFile: () => {},
             mkdirSync: (p) => {
-              const res = callSyncFS("mkdirSync", { path: String(p) });
+              const res = callSyncFS("mkdirSync", { path: normalizePathArg(p) });
               if (!res.ok) throw new Error(res.error || "mkdirSync failed");
             },
-            readdirSync: (p) => {
-              const res = callSyncFS("readdirSync", { path: String(p) });
+            readdirSync: (p, opts) => {
+              const res = callSyncFS("readdirSync", { path: normalizePathArg(p) });
               if (!res.ok) throw new Error(res.error || "readdirSync failed");
+              if (opts && typeof opts === "object" && opts.withFileTypes) {
+                const list = Array.isArray(res.dirents) ? res.dirents : (res.entries || []).map((name) => ({ name, isDirectory: false }));
+                return list.map(makeDirentObj);
+              }
               return res.entries || [];
             },
             statSync: (p) => {
-              const res = callSyncFS("statSync", { path: String(p) });
+              const res = callSyncFS("statSync", { path: normalizePathArg(p) });
               if (!res.ok) {
                 const err = new Error(res.error || "statSync failed");
                 err.code = "ENOENT";
@@ -264,58 +395,46 @@ public enum NodeShimScript {
             },
             lstatSync: (p) => fsShim.statSync(p),
             readFileSync: (p, opts) => {
-              const enc = typeof opts === "string" ? opts : (opts && opts.encoding) || null;
-              const res = callSyncFS("readFileSync", { path: String(p), encoding: enc });
+              const encRaw = typeof opts === "string" ? opts : (opts && opts.encoding) || null;
+              const enc = encRaw ? String(encRaw).toLowerCase() : null;
+              const res = callSyncFS("readFileSync", { path: normalizePathArg(p), encoding: enc });
               if (!res.ok) {
                 const err = new Error(res.error || "readFileSync failed");
                 err.code = "ENOENT";
                 throw err;
               }
-              if (enc) return res.text || "";
-              return wrapBuffer(base64ToUint8(res.base64 || ""));
+              if (enc === "utf8" || enc === "utf-8") return res.text ?? "";
+              if (enc === "base64") return res.base64 ?? "";
+              const buf = wrapBuffer(base64ToUint8(res.base64 || ""));
+              if (enc) return buf.toString(enc);
+              return buf;
             },
-            writeFileSync: (p, data) => {
-              const payload = { path: String(p) };
-              if (typeof data === "string") {
-                payload.text = data;
-              } else if (data instanceof Uint8Array || ArrayBuffer.isView(data)) {
-                payload.base64 = uint8ToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-              } else {
-                payload.text = String(data ?? "");
-              }
-              const res = callSyncFS("writeFileSync", payload);
+            writeFileSync: (p, data, opts) => {
+              const res = callSyncFS("writeFileSync", encodeWritePayload(p, data, opts));
               if (!res.ok) throw new Error(res.error || "writeFileSync failed");
             },
-            appendFileSync: (p, data) => {
-              const payload = { path: String(p) };
-              if (typeof data === "string") {
-                payload.text = data;
-              } else if (data instanceof Uint8Array || ArrayBuffer.isView(data)) {
-                payload.base64 = uint8ToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-              } else {
-                payload.text = String(data ?? "");
-              }
-              const res = callSyncFS("appendFileSync", payload);
+            appendFileSync: (p, data, opts) => {
+              const res = callSyncFS("appendFileSync", encodeWritePayload(p, data, opts));
               if (!res.ok) throw new Error(res.error || "appendFileSync failed");
             },
             renameSync: (oldP, newP) => {
-              const res = callSyncFS("renameSync", { path: String(oldP), dest: String(newP) });
+              const res = callSyncFS("renameSync", { path: normalizePathArg(oldP), dest: normalizePathArg(newP) });
               if (!res.ok) throw new Error(res.error || "renameSync failed");
             },
             copyFileSync: (src, dst) => {
-              const res = callSyncFS("copyFileSync", { path: String(src), dest: String(dst) });
+              const res = callSyncFS("copyFileSync", { path: normalizePathArg(src), dest: normalizePathArg(dst) });
               if (!res.ok) throw new Error(res.error || "copyFileSync failed");
             },
             unlinkSync: (p) => {
-              const res = callSyncFS("unlinkSync", { path: String(p) });
+              const res = callSyncFS("unlinkSync", { path: normalizePathArg(p) });
               if (!res.ok) throw new Error(res.error || "unlinkSync failed");
             },
             rmdirSync: (p) => {
-              const res = callSyncFS("rmdirSync", { path: String(p) });
+              const res = callSyncFS("rmdirSync", { path: normalizePathArg(p) });
               if (!res.ok) throw new Error(res.error || "rmdirSync failed");
             },
             rmSync: (p) => {
-              const res = callSyncFS("rmSync", { path: String(p) });
+              const res = callSyncFS("rmSync", { path: normalizePathArg(p) });
               if (!res.ok) throw new Error(res.error || "rmSync failed");
             },
             exists: (p, cb) => { Promise.resolve().then(() => cb && cb(fsShim.existsSync(p))); },
@@ -334,8 +453,9 @@ public enum NodeShimScript {
             },
             writeFile: (p, data, opts, cb) => {
               const fn = typeof opts === "function" ? opts : cb;
+              const o = typeof opts === "function" ? undefined : opts;
               Promise.resolve().then(() => {
-                try { fsShim.writeFileSync(p, data); fn && fn(null); } catch (e) { fn && fn(e); }
+                try { fsShim.writeFileSync(p, data, o); fn && fn(null); } catch (e) { fn && fn(e); }
               });
             },
             stat: (p, cb) => {
@@ -346,8 +466,9 @@ public enum NodeShimScript {
             lstat: (p, cb) => fsShim.stat(p, cb),
             readdir: (p, opts, cb) => {
               const fn = typeof opts === "function" ? opts : cb;
+              const o = typeof opts === "function" ? undefined : opts;
               Promise.resolve().then(() => {
-                try { fn && fn(null, fsShim.readdirSync(p)); } catch (e) { fn && fn(e); }
+                try { fn && fn(null, fsShim.readdirSync(p, o)); } catch (e) { fn && fn(e); }
               });
             },
             mkdir: (p, opts, cb) => {
@@ -368,9 +489,9 @@ public enum NodeShimScript {
             },
             promises: {
               readFile: (p, o) => new Promise((res, rej) => { try { res(fsShim.readFileSync(p, o)); } catch (e) { rej(e); } }),
-              writeFile: (p, d) => new Promise((res, rej) => { try { fsShim.writeFileSync(p, d); res(); } catch (e) { rej(e); } }),
+              writeFile: (p, d, o) => new Promise((res, rej) => { try { fsShim.writeFileSync(p, d, o); res(); } catch (e) { rej(e); } }),
               stat: (p) => new Promise((res, rej) => { try { res(fsShim.statSync(p)); } catch (e) { rej(e); } }),
-              readdir: (p) => new Promise((res, rej) => { try { res(fsShim.readdirSync(p)); } catch (e) { rej(e); } }),
+              readdir: (p, o) => new Promise((res, rej) => { try { res(fsShim.readdirSync(p, o)); } catch (e) { rej(e); } }),
               mkdir: (p) => new Promise((res, rej) => { try { fsShim.mkdirSync(p); res(); } catch (e) { rej(e); } }),
               unlink: (p) => new Promise((res, rej) => { try { fsShim.unlinkSync(p); res(); } catch (e) { rej(e); } }),
               access: (p) => new Promise((res, rej) => { try { fsShim.accessSync(p); res(); } catch (e) { rej(e); } })
@@ -408,10 +529,16 @@ public enum NodeShimScript {
             platform: "darwin",
             arch: "\(escapedArch)",
             cwd: () => "\(escapedGameRootPath)",
+            execPath: "\(escapedEntry)",
+            version: "v18.0.0",
             argv: ["nw", "\(escapedEntry)"],
             mainModule: { filename: "\(escapedEntry)" },
             versions: { node: "18.0.0", nw: "0.70.0", "node-webkit": "0.70.0" },
             env: {},
+            stdout: { write: () => {} },
+            stderr: { write: () => {} },
+            memoryUsage: () => ({ rss: 0, heapTotal: 0, heapUsed: 0, external: 0 }),
+            uptime: () => origPerfNow() / 1000,
             nextTick: (fn, ...args) => Promise.resolve().then(() => fn(...args)),
             hrtime: (prev) => {
               const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -426,6 +553,9 @@ public enum NodeShimScript {
             exit: () => window.close(),
             on: () => processShim,
             once: () => processShim,
+            addListener: () => processShim,
+            off: () => processShim,
+            emit: () => false,
             removeListener: () => processShim
           };
 
@@ -459,6 +589,9 @@ public enum NodeShimScript {
           nwWin.x = 0;
           nwWin.y = 0;
           nwWin.isFullscreen = false;
+          nwWin.isKioskMode = false;
+          nwWin.isAlwaysOnTop = false;
+          nwWin.isTransparent = false;
           nwWin.zoomLevel = 0;
           nwWin.window = window;
           nwWin.isDevToolsOpen = () => false;
@@ -472,28 +605,44 @@ public enum NodeShimScript {
             width: {
               configurable: true,
               enumerable: true,
-              get() { return window.innerWidth || 816; }
+              get() { return window.innerWidth || 816; },
+              set() {}
             },
             height: {
               configurable: true,
               enumerable: true,
-              get() { return window.innerHeight || 624; }
+              get() { return window.innerHeight || 624; },
+              set() {}
             }
           });
           Object.assign(nwWin, {
             showDevTools: () => {},
+            closeDevTools: () => {},
             enterFullscreen: () => { nwWin.isFullscreen = true; document.documentElement.requestFullscreen?.(); },
             leaveFullscreen: () => { nwWin.isFullscreen = false; document.exitFullscreen?.(); },
             toggleFullscreen: () => { nwWin.isFullscreen ? nwWin.leaveFullscreen() : nwWin.enterFullscreen(); },
-            enterKioskMode: () => nwWin.enterFullscreen(),
-            leaveKioskMode: () => nwWin.leaveFullscreen(),
+            enterKioskMode: () => { nwWin.isKioskMode = true; nwWin.enterFullscreen(); },
+            leaveKioskMode: () => { nwWin.isKioskMode = false; nwWin.leaveFullscreen(); },
             close: () => window.close(),
             reload: () => window.location.reload(),
             reloadIgnoringCache: () => window.location.reload(),
             setMinimumSize: () => {},
             setMaximumSize: () => {},
             setResizable: () => {},
-            setAlwaysOnTop: () => {},
+            setAlwaysOnTop: (v) => { nwWin.isAlwaysOnTop = !!v; },
+            setShowInTaskbar: () => {},
+            setVisibleOnAllWorkspaces: () => {},
+            setBadgeLabel: () => {},
+            requestAttention: () => {},
+            setProgressBar: () => {},
+            setShadow: () => {},
+            eval: () => {},
+            cookies: {
+              get: (d, cb) => { if (typeof cb === "function") cb(null); },
+              getAll: (d, cb) => { if (typeof cb === "function") cb([]); },
+              set: (d, cb) => { if (typeof cb === "function") cb(null); },
+              remove: (d, cb) => { if (typeof cb === "function") cb(null); }
+            },
             setPosition: () => {},
             resizeTo: () => {},
             resizeBy: () => {},
@@ -545,6 +694,9 @@ public enum NodeShimScript {
               clearCache: () => {},
               registerGlobalHotKey: () => {},
               unregisterGlobalHotKey: () => {},
+              addOriginAccessWhitelistEntry: () => {},
+              removeOriginAccessWhitelistEntry: () => {},
+              getProxyForURL: () => "DIRECT",
               on: () => {}
             },
             Window: {
@@ -560,6 +712,66 @@ public enum NodeShimScript {
             Screen: nwScreen,
             Clipboard: nwClipboard,
             Shell: { openExternal: () => {}, openItem: () => {}, showItemInFolder: () => {} }
+          };
+
+          const makeDeterministicHash = () => {
+            const state = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f, 0x165667b1, 0xd3a2646c];
+            const mixByte = (b, idx) => {
+              for (let i = 0; i < state.length; i++) {
+                let h = (state[i] ^ (b + idx + i * 31)) >>> 0;
+                h = Math.imul(h, 0x01000193) >>> 0;
+                state[i] = ((h << (i + 3)) | (h >>> (32 - (i + 3)))) >>> 0;
+              }
+            };
+            let count = 0;
+            const hasher = {
+              update(data, enc) {
+                const buf = HakuBuffer.from(data ?? "", enc);
+                for (let i = 0; i < buf.length; i++) mixByte(buf[i], count++);
+                return hasher;
+              },
+              digest(outEnc) {
+                const out = new Uint8Array(32);
+                for (let i = 0; i < 8; i++) {
+                  const v = state[i] >>> 0;
+                  out[i * 4] = (v >>> 24) & 0xff;
+                  out[i * 4 + 1] = (v >>> 16) & 0xff;
+                  out[i * 4 + 2] = (v >>> 8) & 0xff;
+                  out[i * 4 + 3] = v & 0xff;
+                }
+                const wrapped = wrapBuffer(out);
+                return outEnc ? wrapped.toString(outEnc) : wrapped;
+              }
+            };
+            return hasher;
+          };
+
+          const childProcessStub = {
+            exec: (cmd, opts, cb) => {
+              const fn = typeof opts === "function" ? opts : cb;
+              if (typeof fn === "function") Promise.resolve().then(() => fn(null, "", ""));
+              return new HakuEventEmitter();
+            },
+            execSync: () => HakuBuffer.alloc(0),
+            execFile: (file, args, opts, cb) => {
+              const fn = [args, opts, cb].find((x) => typeof x === "function");
+              if (typeof fn === "function") Promise.resolve().then(() => fn(null, "", ""));
+              return new HakuEventEmitter();
+            },
+            spawn: () => {
+              const proc = new HakuEventEmitter();
+              proc.stdout = new HakuEventEmitter();
+              proc.stderr = new HakuEventEmitter();
+              proc.stdin = { write: () => {}, end: () => {} };
+              proc.kill = () => {};
+              return proc;
+            },
+            fork: () => {
+              const proc = new HakuEventEmitter();
+              proc.send = () => {};
+              proc.kill = () => {};
+              return proc;
+            }
           };
 
           const moduleMap = {
@@ -601,8 +813,10 @@ public enum NodeShimScript {
                 const buf = HakuBuffer.alloc(n);
                 if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
                 return buf;
-              }
+              },
+              createHash: () => makeDeterministicHash()
             },
+            child_process: childProcessStub,
             buffer: { Buffer: HakuBuffer },
             process: processShim,
             "nw.gui": window.nw
@@ -610,8 +824,19 @@ public enum NodeShimScript {
 
           if (typeof window.require !== "function") {
             window.require = function(name) {
-              if (moduleMap[name]) return moduleMap[name];
-              postHakuLog("warn", "[WebRuntime] Stubbed unsupported require: " + String(name));
+              const raw = String(name || "");
+              const stripped = raw.startsWith("node:") ? raw.slice(5) : raw;
+              if (moduleMap[raw]) return moduleMap[raw];
+              if (moduleMap[stripped]) return moduleMap[stripped];
+              if ((raw.startsWith("./") || raw.startsWith("../") || raw.startsWith("/")) && raw.toLowerCase().endsWith(".json")) {
+                try {
+                  return JSON.parse(fsShim.readFileSync(raw, "utf8"));
+                } catch (e) {
+                  postHakuLog("warn", "[WebRuntime] Failed JSON require '" + raw + "': " + ((e && e.message) ? e.message : String(e)));
+                  return {};
+                }
+              }
+              postHakuLog("warn", "[WebRuntime] Stubbed unsupported require: " + raw);
               return {};
             };
           }
@@ -675,7 +900,10 @@ public enum NodeShimScript {
           let suppressNestedRAF = false;
           let fpsWindowStart = origPerfNow();
           let fpsFrameCount = 0;
-          const recordFrameTelemetry = () => {
+          let lastFpsTs = -1;
+          const recordFrameTelemetry = (ts) => {
+            if (ts !== undefined && ts === lastFpsTs) return;
+            if (ts !== undefined) lastFpsTs = ts;
             fpsFrameCount += 1;
             const now = origPerfNow();
             const elapsed = now - fpsWindowStart;
@@ -689,48 +917,69 @@ public enum NodeShimScript {
             }
           };
 
+          let nextRafId = 1;
+          const rafMap = new Map();
+          window.cancelAnimationFrame = function(id) {
+            if (rafMap.has(id)) {
+              const realId = rafMap.get(id);
+              rafMap.delete(id);
+              return origCAF(realId);
+            }
+            return origCAF(id);
+          };
+
           window.requestAnimationFrame = function(cb) {
             if (suppressNestedRAF) return 0;
-            return origRAF(function hakuTick(ts) {
-              recordFrameTelemetry();
-              const virtTs = getVirtualPerfNow();
-              if (speedMult === 1.0) {
-                cb(virtTs);
-                return;
-              }
-              if (speedMult < 1.0) {
+            const extId = nextRafId++;
+            const scheduleNext = () => {
+              const realId = origRAF(function hakuTick(ts) {
+                if (!rafMap.has(extId)) return;
+                recordFrameTelemetry(ts);
+                const virtTs = getVirtualPerfNow();
+                if (speedMult === 1.0) {
+                  rafMap.delete(extId);
+                  cb(virtTs);
+                  return;
+                }
+                if (speedMult < 1.0) {
+                  if (ts !== lastStepTs) {
+                    lastStepTs = ts;
+                    rafAccum += speedMult;
+                  }
+                  if (rafAccum < 1.0) {
+                    scheduleNext();
+                    return;
+                  }
+                  if (rafAccum >= 1.0) rafAccum -= 1.0;
+                  rafMap.delete(extId);
+                  cb(virtTs);
+                  return;
+                }
+
+                // Fast-forward (> 1.0x up to 5.0x)
                 if (ts !== lastStepTs) {
                   lastStepTs = ts;
                   rafAccum += speedMult;
+                  stepsForTs = Math.max(1, Math.min(5, Math.floor(rafAccum)));
+                  rafAccum = Math.max(0, rafAccum - stepsForTs);
                 }
-                if (rafAccum < 1.0) {
-                  origRAF(hakuTick);
-                  return;
-                }
-                if (rafAccum >= 1.0) rafAccum -= 1.0;
+                rafMap.delete(extId);
                 cb(virtTs);
-                return;
-              }
-
-              // Fast-forward (> 1.0x up to 5.0x)
-              if (ts !== lastStepTs) {
-                lastStepTs = ts;
-                rafAccum += speedMult;
-                stepsForTs = Math.max(1, Math.min(5, Math.floor(rafAccum)));
-                rafAccum = Math.max(0, rafAccum - stepsForTs);
-              }
-              cb(virtTs);
-              if (stepsForTs > 1) {
-                suppressNestedRAF = true;
-                try {
-                  for (let i = 1; i < stepsForTs; i++) {
-                    cb(virtTs + i * 3);
+                if (stepsForTs > 1) {
+                  suppressNestedRAF = true;
+                  try {
+                    for (let i = 1; i < stepsForTs; i++) {
+                      cb(virtTs + i * 3);
+                    }
+                  } finally {
+                    suppressNestedRAF = false;
                   }
-                } finally {
-                  suppressNestedRAF = false;
                 }
-              }
-            });
+              });
+              rafMap.set(extId, realId);
+            };
+            scheduleNext();
+            return extId;
           };
 
           // Audio Volume & Mute Controller (Web Audio API + HTMLAudio/Video + RPG Maker WebAudio)
@@ -738,7 +987,7 @@ public enum NodeShimScript {
           let hakuMuted = \(escapedMuted);
           const trackedContexts = [];
 
-          const applyAudioState = () => {
+          const applyAudioState = () => safeShimCall("applyAudioState", undefined, () => {
             const gainVal = hakuMuted ? 0 : hakuVolume;
             for (const ctx of trackedContexts) {
               try {
@@ -753,12 +1002,26 @@ public enum NodeShimScript {
                 el.volume = hakuVolume;
               });
             } catch (_) {}
-            try {
-              if (typeof WebAudio !== "undefined" && typeof WebAudio._masterVolume !== "undefined") {
-                WebAudio._masterVolume = gainVal;
-              }
-            } catch (_) {}
+            if (trackedContexts.length === 0) {
+              try {
+                if (typeof WebAudio !== "undefined" && WebAudio !== null && typeof WebAudio._masterVolume !== "undefined") {
+                  WebAudio._masterVolume = gainVal;
+                }
+              } catch (_) {}
+            }
+          });
+
+          const resumeSuspendedAudioContexts = () => {
+            for (const ctx of trackedContexts) {
+              try {
+                if (ctx && ctx.state === "suspended" && typeof ctx.resume === "function") {
+                  ctx.resume().catch(() => {});
+                }
+              } catch (_) {}
+            }
           };
+          window.addEventListener("pointerdown", resumeSuspendedAudioContexts, { passive: true });
+          window.addEventListener("keydown", resumeSuspendedAudioContexts, { passive: true });
 
           const wrapAudioContext = (OrigCtx) => {
             if (!OrigCtx || OrigCtx.__hakuWrapped) return OrigCtx;
@@ -793,6 +1056,20 @@ public enum NodeShimScript {
               }
               return origConnect.call(this, dest, ...rest);
             };
+            const origDisconnect = AudioNode.prototype.disconnect;
+            if (typeof origDisconnect === "function") {
+              AudioNode.prototype.disconnect = function(dest, ...rest) {
+                if (dest && dest.context && dest === dest.context.destination &&
+                    this !== dest.context.__hakuMasterGain && dest.context.__hakuMasterGain) {
+                  try {
+                    return origDisconnect.call(this, dest.context.__hakuMasterGain, ...rest);
+                  } catch (_) {
+                    return undefined;
+                  }
+                }
+                return origDisconnect.call(this, dest, ...rest);
+              };
+            }
             AudioNode.prototype.__hakuConnectWrapped = true;
           }
           if (typeof HTMLMediaElement !== "undefined" && HTMLMediaElement.prototype && !HTMLMediaElement.prototype.__hakuPlayWrapped) {
@@ -824,24 +1101,26 @@ public enum NodeShimScript {
             return raw;
           };
 
-          const installRPGMakerHooks = () => {
-            if (typeof Game_Message !== "undefined" && Game_Message.prototype && !Game_Message.prototype.__hakuHooked) {
+          const installRPGMakerHooks = () => safeShimCall("installRPGMakerHooks", undefined, () => {
+            if (typeof Game_Message !== "undefined" && Game_Message !== null && Game_Message.prototype && !Game_Message.prototype.__hakuHooked) {
               const origAdd = Game_Message.prototype.add;
-              Game_Message.prototype.add = function(text) {
-                return origAdd.call(this, translateString(text));
-              };
+              if (typeof origAdd === "function") {
+                Game_Message.prototype.add = function(text) {
+                  return origAdd.call(this, translateString(text));
+                };
+              }
               Game_Message.prototype.__hakuHooked = true;
             }
-            if (typeof Window_Base !== "undefined" && Window_Base.prototype && !Window_Base.prototype.__hakuHooked) {
+            if (typeof Window_Base !== "undefined" && Window_Base !== null && Window_Base.prototype && !Window_Base.prototype.__hakuHooked) {
               const origDraw = Window_Base.prototype.drawText;
-              if (origDraw) {
+              if (typeof origDraw === "function") {
                 Window_Base.prototype.drawText = function(text, x, y, maxWidth, align) {
                   return origDraw.call(this, translateString(text), x, y, maxWidth, align);
                 };
               }
               Window_Base.prototype.__hakuHooked = true;
             }
-          };
+          });
 
           // Native WebGL2 In-Canvas Upscaler (AMD FSR 1.0 EASU+RCAS & Sharp-Bilinear, Default OFF 1x)
           let upscaleFactor = \(clampedFactor);
@@ -867,7 +1146,7 @@ public enum NodeShimScript {
             return candidates.sort((a, b) => (b.width * b.height) - (a.width * a.height))[0] || null;
           };
 
-          const stopWebUpscaler = () => {
+          const stopWebUpscaler = () => safeShimCall("stopWebUpscaler", undefined, () => {
             lastReport = "";
             if (upscaleRAF) {
               origCAF(upscaleRAF);
@@ -883,7 +1162,7 @@ public enum NodeShimScript {
               const dh = Math.round(bounds.height * devicePixelRatio);
               reportDisplay(5, target, 0, 0, dw, dh);
             }
-          };
+          });
 
           const ensureWebGL2Upscaler = (targetCanvas) => {
             if (!targetCanvas || targetCanvas.width < 160 || targetCanvas.height < 120) return false;
@@ -996,7 +1275,7 @@ public enum NodeShimScript {
             return true;
           };
 
-          const renderWebUpscalerFrame = () => {
+          const renderWebUpscalerFrame = () => safeShimCall("renderWebUpscalerFrame", undefined, () => {
             upscaleRAF = 0;
             if (!upscaleMode || upscaleMode === "off" || upscaleFactor === 1) {
               stopWebUpscaler();
@@ -1053,9 +1332,9 @@ public enum NodeShimScript {
               reportDisplay(4, target);
             }
             upscaleRAF = origRAF(renderWebUpscalerFrame);
-          };
+          });
 
-          const applyUpscaleFilter = (mode, factor) => {
+          const applyUpscaleFilter = (mode, factor) => safeShimCall("applyUpscaleFilter", undefined, () => {
             if (factor !== undefined) upscaleFactor = factor === 0 ? 0 : Math.max(1, Math.min(6, Number(factor) || 1));
             upscaleMode = (upscaleFactor === 1) ? "off" : (mode || "crisp");
             if (!upscaleMode || upscaleMode === "off" || upscaleFactor === 1) {
@@ -1065,37 +1344,43 @@ public enum NodeShimScript {
             if (!upscaleRAF) {
               upscaleRAF = origRAF(renderWebUpscalerFrame);
             }
-          };
+          });
 
-          document.addEventListener("DOMContentLoaded", () => {
+          document.addEventListener("DOMContentLoaded", () => safeShimCall("DOMContentLoaded", undefined, () => {
             installRPGMakerHooks();
             applyAudioState();
             applyUpscaleFilter(upscaleMode, upscaleFactor);
-            setTimeout(() => {
+            origSetTimeout(() => {
               installRPGMakerHooks();
               applyAudioState();
               applyUpscaleFilter(upscaleMode, upscaleFactor);
             }, 600);
-          });
+            origSetTimeout(() => {
+              if (lastReport === "") {
+                installRPGMakerHooks();
+                applyUpscaleFilter(upscaleMode, upscaleFactor);
+              }
+            }, 2000);
+          }));
 
           window.__HAKU__ = {
-            setUpscale: (factor, styleToken, limit = 0) => {
+            setUpscale: (factor, styleToken, limit = 0) => safeShimCall("setUpscale", undefined, () => {
               widthLimit = limit;
               applyUpscaleFilter(styleToken, factor);
-            },
-            setSpeed: (m) => {
+            }),
+            setSpeed: (m) => safeShimCall("setSpeed", undefined, () => {
               const clamped = Math.max(0.5, Math.min(5.0, Number(m) || 1.0));
               rebaseVirtualClocks(clamped);
               rafAccum = 0;
               window.dispatchEvent(new CustomEvent("haku-speed-changed", { detail: { speed: speedMult } }));
-            },
-            setAudio: (volume, muted) => {
+            }),
+            setAudio: (volume, muted) => safeShimCall("setAudio", undefined, () => {
               hakuVolume = Math.max(0.0, Math.min(1.0, Number(volume ?? hakuVolume)));
               hakuMuted = !!muted;
               applyAudioState();
               window.dispatchEvent(new CustomEvent("haku-audio-changed", { detail: { volume: hakuVolume, muted: hakuMuted } }));
-            },
-            setTranslationEnabled: (b) => {
+            }),
+            setTranslationEnabled: (b) => safeShimCall("setTranslationEnabled", undefined, () => {
               translateEnabled = !!b;
               document.querySelectorAll("[data-haku-orig]").forEach((el) => {
                 const orig = el.getAttribute("data-haku-orig");
@@ -1104,20 +1389,29 @@ public enum NodeShimScript {
                 }
               });
               window.dispatchEvent(new CustomEvent("haku-translation-toggled", { detail: { enabled: translateEnabled } }));
-            },
-            translateText: translateString,
-            getTrainerState: (varId, switchId) => {
-              const hasParty = typeof $gameParty !== "undefined";
-              const hasVars = typeof $gameVariables !== "undefined";
-              const hasSwitches = typeof $gameSwitches !== "undefined";
-              const hasPlayer = typeof $gamePlayer !== "undefined";
+            }),
+            translateText: (raw) => safeShimCall("translateText", raw, () => translateString(raw)),
+            getTrainerState: (varId, switchId) => safeShimCall("getTrainerState", {
+              supported: false,
+              gold: 0,
+              varId: Number(varId) || 1,
+              varValue: 0,
+              switchId: Number(switchId) || 1,
+              switchValue: false,
+              noClip: false,
+              partyHP: "—"
+            }, () => {
+              const hasParty = typeof $gameParty !== "undefined" && $gameParty !== null && typeof $gameParty === "object";
+              const hasVars = typeof $gameVariables !== "undefined" && $gameVariables !== null && typeof $gameVariables === "object";
+              const hasSwitches = typeof $gameSwitches !== "undefined" && $gameSwitches !== null && typeof $gameSwitches === "object";
+              const hasPlayer = typeof $gamePlayer !== "undefined" && $gamePlayer !== null && typeof $gamePlayer === "object";
               const vid = Number(varId) || 1;
               const sid = Number(switchId) || 1;
               let hpSummary = "—";
               if (hasParty && typeof $gameParty.members === "function") {
                 const members = $gameParty.members() || [];
-                if (members.length > 0) {
-                  const first = members[0];
+                const first = members[0];
+                if (first && typeof first === "object") {
                   const hp = first.hp !== undefined ? first.hp : (first._hp ?? 0);
                   const mhp = first.mhp !== undefined ? first.mhp : (first._mhp ?? 100);
                   hpSummary = `${hp}/${mhp}`;
@@ -1125,42 +1419,43 @@ public enum NodeShimScript {
               }
               return {
                 supported: hasParty || hasVars || hasSwitches || hasPlayer,
-                gold: hasParty ? ($gameParty.gold ? $gameParty.gold() : ($gameParty._gold ?? 0)) : 0,
+                gold: hasParty ? (typeof $gameParty.gold === "function" ? $gameParty.gold() : ($gameParty._gold ?? 0)) : 0,
                 varId: vid,
-                varValue: hasVars && $gameVariables.value ? $gameVariables.value(vid) : 0,
+                varValue: hasVars && typeof $gameVariables.value === "function" ? $gameVariables.value(vid) : 0,
                 switchId: sid,
-                switchValue: hasSwitches && $gameSwitches.value ? !!$gameSwitches.value(sid) : false,
+                switchValue: hasSwitches && typeof $gameSwitches.value === "function" ? !!$gameSwitches.value(sid) : false,
                 noClip: hasPlayer ? !!$gamePlayer._through : false,
                 partyHP: hpSummary
               };
-            },
-            setGold: (amount) => {
-              if (typeof $gameParty !== "undefined") {
+            }),
+            setGold: (amount) => safeShimCall("setGold", false, () => {
+              if (typeof $gameParty !== "undefined" && $gameParty !== null && typeof $gameParty === "object") {
                 $gameParty._gold = Math.max(0, Number(amount) || 0);
                 window.dispatchEvent(new CustomEvent("haku-trainer-updated"));
                 return true;
               }
               return false;
-            },
-            setVariable: (id, value) => {
-              if (typeof $gameVariables !== "undefined" && $gameVariables.setValue) {
+            }),
+            setVariable: (id, value) => safeShimCall("setVariable", false, () => {
+              if (typeof $gameVariables !== "undefined" && $gameVariables !== null && typeof $gameVariables === "object" && typeof $gameVariables.setValue === "function") {
                 $gameVariables.setValue(Number(id), Number(value));
                 window.dispatchEvent(new CustomEvent("haku-trainer-updated"));
                 return true;
               }
               return false;
-            },
-            setSwitch: (id, value) => {
-              if (typeof $gameSwitches !== "undefined" && $gameSwitches.setValue) {
+            }),
+            setSwitch: (id, value) => safeShimCall("setSwitch", false, () => {
+              if (typeof $gameSwitches !== "undefined" && $gameSwitches !== null && typeof $gameSwitches === "object" && typeof $gameSwitches.setValue === "function") {
                 $gameSwitches.setValue(Number(id), !!value);
                 window.dispatchEvent(new CustomEvent("haku-trainer-updated"));
                 return true;
               }
               return false;
-            },
-            healParty: () => {
-              if (typeof $gameParty !== "undefined" && typeof $gameParty.members === "function") {
+            }),
+            healParty: () => safeShimCall("healParty", false, () => {
+              if (typeof $gameParty !== "undefined" && $gameParty !== null && typeof $gameParty === "object" && typeof $gameParty.members === "function") {
                 ($gameParty.members() || []).forEach((actor) => {
+                  if (!actor || typeof actor !== "object") return;
                   if (typeof actor.recoverAll === "function") {
                     actor.recoverAll();
                   } else {
@@ -1172,15 +1467,15 @@ public enum NodeShimScript {
                 return true;
               }
               return false;
-            },
-            setNoClip: (enabled) => {
-              if (typeof $gamePlayer !== "undefined") {
+            }),
+            setNoClip: (enabled) => safeShimCall("setNoClip", false, () => {
+              if (typeof $gamePlayer !== "undefined" && $gamePlayer !== null && typeof $gamePlayer === "object") {
                 $gamePlayer._through = !!enabled;
                 window.dispatchEvent(new CustomEvent("haku-trainer-updated"));
                 return true;
               }
               return false;
-            }
+            })
           };
         })();
         """

@@ -71,7 +71,7 @@ private final class LogScriptHandler: NSObject, WKScriptMessageHandler {
 }
 
 @MainActor
-public final class WebGameWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
+public final class WebGameWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     public let game: GameEntry
     private let saveDirectoryURL: URL
     private let snapshotManager = SaveSnapshotManager()
@@ -84,6 +84,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     private let onOpenOCROverlay: (NSWindow?) -> Void
     private let onAudioSpeedChanged: ((Double, Double, Bool) -> Void)?
     private let onFPSMeasured: ((Double) -> Void)?
+    private let onDiagnosticLog: (@Sendable (String) -> Void)?
     private let onWindowClosed: (TimeInterval) -> Void
     private let startedAt = Date()
 
@@ -121,6 +122,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         self.onOpenOCROverlay = onOpenOCROverlay
         self.onAudioSpeedChanged = onAudioSpeedChanged
         self.onFPSMeasured = onFPSMeasured
+        self.onDiagnosticLog = onDiagnosticLog
         self.onWindowClosed = onWindowClosed
 
         self.hudState.speedMultiplier = min(5.0, max(0.5, initialSpeed))
@@ -176,6 +178,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         config.setURLSchemeHandler(schemeHandler, forURLScheme: GameSchemeHandler.scheme)
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
+        config.preferences.isElementFullscreenEnabled = true
 
         let userContent = WKUserContentController()
         let telemetryHandler = TelemetryScriptHandler()
@@ -207,6 +210,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         super.init(window: window)
         window.delegate = self
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         reloadSnapshots()
 
         let rootView = WebRuntimeContainerView(
@@ -285,10 +289,23 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         }
     }
 
+    private func safeEvaluate(_ body: String, completion: (@MainActor (Any?, Error?) -> Void)? = nil) {
+        let wrapped = "(function(){ try { \(body) } catch(e) { return null; } })();"
+        if let completion {
+            webView.evaluateJavaScript(wrapped) { result, error in
+                Task { @MainActor in
+                    completion(result, error)
+                }
+            }
+        } else {
+            webView.evaluateJavaScript(wrapped, completionHandler: nil)
+        }
+    }
+
     public func applySpeed(_ multiplier: Double) {
         let clamped = (min(5.0, max(0.5, multiplier)) * 10.0).rounded() / 10.0
         hudState.speedMultiplier = clamped
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setSpeed(\(clamped));")
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setSpeed(\(clamped));")
         onAudioSpeedChanged?(hudState.speedMultiplier, hudState.volume, hudState.isMuted)
     }
 
@@ -296,7 +313,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         let clampedVol = min(1.0, max(0.0, volume))
         hudState.volume = clampedVol
         hudState.isMuted = muted
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setAudio(\(clampedVol), \(muted ? "true" : "false"));")
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setAudio(\(clampedVol), \(muted ? "true" : "false"));")
         onAudioSpeedChanged?(hudState.speedMultiplier, hudState.volume, hudState.isMuted)
     }
 
@@ -305,11 +322,105 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         hudState.upscaleFactor = factor
         hudState.upscaleStyle = style
         let token = UpscalePlanner.webFilterToken(factor: factor, style: style)
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setUpscale(\(factor.rawValue), '\(token)', \(processingLimit.rawValue));")
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setUpscale(\(factor.rawValue), '\(token)', \(processingLimit.rawValue));")
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         syncRuntimeStateToWebView()
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let nsErr = error as NSError
+        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled { return }
+        onDiagnosticLog?("[WebRuntime] Navigation failed (provisional): \(error.localizedDescription)\n")
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        let nsErr = error as NSError
+        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled { return }
+        onDiagnosticLog?("[WebRuntime] Navigation failed: \(error.localizedDescription)\n")
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        onDiagnosticLog?("[WebRuntime] WebContent process terminated unexpectedly — reloading...\n")
+        loadEntry()
+    }
+
+    // MARK: - WKUIDelegate (Non-Modal Sheets)
+
+    public func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url?.absoluteString {
+            onDiagnosticLog?("[WebRuntime] Blocked popup window request: \(url)\n")
+        }
+        return nil
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor () -> Void
+    ) {
+        guard let window, window.isVisible else {
+            completionHandler()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = game.displayTitle
+        alert.informativeText = message
+        alert.addButton(withTitle: L10n.t("确定", "OK", hudState.language))
+        alert.beginSheetModal(for: window) { _ in
+            completionHandler()
+        }
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (Bool) -> Void
+    ) {
+        guard let window, window.isVisible else {
+            completionHandler(false)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = game.displayTitle
+        alert.informativeText = message
+        alert.addButton(withTitle: L10n.t("确定", "OK", hudState.language))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel", hudState.language))
+        alert.beginSheetModal(for: window) { response in
+            completionHandler(response == .alertFirstButtonReturn)
+        }
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (String?) -> Void
+    ) {
+        guard let window, window.isVisible else {
+            completionHandler(defaultText)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = game.displayTitle
+        alert.informativeText = prompt
+        alert.addButton(withTitle: L10n.t("确定", "OK", hudState.language))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel", hudState.language))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = defaultText ?? ""
+        alert.accessoryView = field
+        alert.beginSheetModal(for: window) { response in
+            completionHandler(response == .alertFirstButtonReturn ? field.stringValue : nil)
+        }
     }
 
     private func syncRuntimeStateToWebView() {
@@ -322,7 +433,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             factor: hudState.upscaleFactor,
             style: hudState.upscaleStyle
         )
-        webView.evaluateJavaScript("""
+        safeEvaluate("""
         if (window.__HAKU__) {
             window.__HAKU__.setSpeed(\(speed));
             window.__HAKU__.setAudio(\(vol), \(muted ? "true" : "false"));
@@ -330,9 +441,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             window.__HAKU__.setUpscale(\(factor), "\(filter)", \(processingLimit.rawValue));
         }
         """) { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refreshTrainer()
-            }
+            self?.refreshTrainer()
         }
     }
 
@@ -394,7 +503,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
 
     private func setTranslationEnabled(_ enabled: Bool) {
         hudState.translationEnabled = enabled
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setTranslationEnabled(\(enabled ? "true" : "false"));")
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setTranslationEnabled(\(enabled ? "true" : "false"));")
         Task {
             hudState.mtoolPendingCount = await mtoolDictionary.untranslatedCount
         }
@@ -443,7 +552,7 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
     private func refreshTrainer() {
         let varId = Int(hudState.variableIDText) ?? 1
         let switchId = Int(hudState.switchIDText) ?? 1
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.getTrainerState(\(varId), \(switchId));") { [weak self] result, _ in
+        safeEvaluate("return (window.__HAKU__ && window.__HAKU__.getTrainerState(\(varId), \(switchId))) || null;") { [weak self] result, _ in
             guard let self, let dict = result as? [String: Any] else { return }
             let supported = (dict["supported"] as? Bool) ?? false
             let gold = (dict["gold"] as? NSNumber)?.intValue ?? 0
@@ -451,59 +560,47 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             let switchVal = (dict["switchValue"] as? Bool) ?? false
             let noClip = (dict["noClip"] as? Bool) ?? false
             let hpText = (dict["partyHP"] as? String) ?? "—"
-            Task { @MainActor in
-                self.hudState.trainerSupported = supported
-                self.hudState.goldDisplay = supported ? "\(gold) G" : "N/A"
-                self.hudState.variableValueText = varVal.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(varVal))" : "\(varVal)"
-                self.hudState.switchState = switchVal
-                self.hudState.noClipEnabled = noClip
-                self.hudState.partyHPDisplay = hpText
-            }
+            self.hudState.trainerSupported = supported
+            self.hudState.goldDisplay = supported ? "\(gold) G" : "N/A"
+            self.hudState.variableValueText = varVal.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(varVal))" : "\(varVal)"
+            self.hudState.switchState = switchVal
+            self.hudState.noClipEnabled = noClip
+            self.hudState.partyHPDisplay = hpText
         }
     }
 
     private func setGold(_ amount: Int) {
         createPreTrainerBackupIfNeeded()
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setGold(\(amount));") { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refreshTrainer()
-            }
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setGold(\(amount));") { [weak self] _, _ in
+            self?.refreshTrainer()
         }
     }
 
     private func setVariable(id: Int, value: Double) {
         createPreTrainerBackupIfNeeded()
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setVariable(\(id), \(value));") { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refreshTrainer()
-            }
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setVariable(\(id), \(value));") { [weak self] _, _ in
+            self?.refreshTrainer()
         }
     }
 
     private func setSwitch(id: Int, value: Bool) {
         createPreTrainerBackupIfNeeded()
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setSwitch(\(id), \(value ? "true" : "false"));") { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refreshTrainer()
-            }
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setSwitch(\(id), \(value ? "true" : "false"));") { [weak self] _, _ in
+            self?.refreshTrainer()
         }
     }
 
     private func healParty() {
         createPreTrainerBackupIfNeeded()
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.healParty();") { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refreshTrainer()
-            }
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.healParty();") { [weak self] _, _ in
+            self?.refreshTrainer()
         }
     }
 
     private func setNoClip(_ enabled: Bool) {
         createPreTrainerBackupIfNeeded()
-        webView.evaluateJavaScript("window.__HAKU__ && window.__HAKU__.setNoClip(\(enabled ? "true" : "false"));") { [weak self] _, _ in
-            Task { @MainActor in
-                self?.refreshTrainer()
-            }
+        safeEvaluate("window.__HAKU__ && window.__HAKU__.setNoClip(\(enabled ? "true" : "false"));") { [weak self] _, _ in
+            self?.refreshTrainer()
         }
     }
 

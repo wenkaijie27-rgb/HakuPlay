@@ -230,9 +230,6 @@ public struct EngineFingerprinter: Sendable {
             if meta.usesNativeNode {
                 warnings.append("Detected native Node.js plugin reference (\(meta.matchedModules.joined(separator: ", "))). Recommended backend: NW.js.")
             }
-            if meta.hasOggOnlyAudio {
-                warnings.append("This RPG Maker MV game uses .ogg-only audio without .m4a tracks. macOS WKWebView may play silently; switch backend to NW.js if you need audio.")
-            }
             return FingerprintResult(
                 engine: .rpgMakerMV,
                 subEngineDetail: "RPG Maker MV",
