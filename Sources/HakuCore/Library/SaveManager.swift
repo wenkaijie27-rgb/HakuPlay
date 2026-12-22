@@ -37,6 +37,14 @@ public struct SaveManager: Sendable {
         runtimesRootURL.appendingPathComponent("dxmt", isDirectory: true)
     }
 
+    public var diagnosticsRootURL: URL {
+        baseDirectoryURL.appendingPathComponent("Diagnostics", isDirectory: true)
+    }
+
+    public var backupsRootURL: URL {
+        baseDirectoryURL.appendingPathComponent("Backups", isDirectory: true)
+    }
+
     public func saveDirectory(for gameID: UUID) throws -> URL {
         let dir = savesRootURL.appendingPathComponent(gameID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

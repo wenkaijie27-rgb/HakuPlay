@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-22 08:57 PST · 完成 Phase 14A & 14B：持久化黑匣子诊断、`.p12` 证书跨机迁移、更新抗限流、全局 Undo/Redo、可撤回恢复默认与全设置实时搜索（`0.9.1 build 25`，本地提交，未推送 GitHub）。** 依用户确认的 4 项决策落地：① Safari 式 `showAdvancedDeveloperTools` 总开关默认关闭；② 确认 Phase 14D 将加入默认关闭的可选本地 MCP Server；③ 增加加密 `.p12` 签名证书导出/导入与 `.persistentForeign` 外机签名识别；④ 新增中英文/关键词全设置实时搜索（[SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift) 支持原地直接修改且接入 Undo/Redo）及带确认缓冲、自动留存检查点、支持 `⌘Z` 撤回的「恢复本页默认 / 一键恢复全部默认设置」。同时完成 `build-app.sh` 注入 `PlayfolioGitCommit`/`PlayfolioGitRepoURL`、[SessionDiagnosticsStore.swift](Sources/HakuCore/Diagnostics/SessionDiagnosticsStore.swift)（最近 30 次脱敏 `manifest.json`/`runtime.log`/`errors.json`）、`AppUpdateManager` ETag `304` 缓存与 `403`/`429` 跳转回退、`AppSettings` 生产 `150ms` 合并写盘、`SettingsBackupCodec` v2 + 10 份滚动检查点，以及 `AppConfigurationUndoManager`（50 步 + `0.8s` 滑块合并 + `⌘Z`/`⇧⌘Z` 兼容文本框）。**128/128 单测全过（`1.460s`）**；持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `20M`, `0.9.1 / 25`）已就地更新；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`20M`, `0.9.1 / 25`）。下一步进入 **Phase 14C**（8 大运行时可视化高级设置、`mkxp-z`/`NW.js` 真并发隔离、三态游戏级覆盖与 `customEnv`）与 **Phase 14D**（AI 排障 Prompt Studio、`playfolio-fix.json`、`--cli` 与可选本地 MCP Server）。
+
 **2026-12-21 09:35 PST · 根治宿主 `getTrainerState` 启动期 `$gameParty === null` 崩溃并完成 `HakuWebRuntime` 系统性兼容加固（`0.9.1 build 24`，本地提交，未推送 GitHub）。** `build 23` 的同源垫片精准抓出两款 Intel 实测游戏的共同死因：`WebGameWindowController.syncRuntimeStateToWebView()` 在 `didFinish` 时立刻调用 `getTrainerState(1, 1)`，而真实 RPG Maker MV/MZ 在 `Scene_Boot` 创建游戏对象前声明 `var $gameParty = null;`，旧版仅判断 `typeof $gameParty !== "undefined"` 导致未捕获 `TypeError: null is not an object (evaluating '$gameParty.members')` 命中 `SceneManager.onError` 强制中断游戏。本轮除彻底修复空值与全链路 `safeShimCall` / `safeEvaluate` 宿主异常隔离外，同步排查修复 10 余项通用 WebRuntime 隐患（大文件分块 Base64/Hex/Latin1/UTF-8、`withFileTypes` Dirent、真实 POSIX `path` 归一化、`nwWin` 严格模式 setter、`node:` 与 JSON `require`、`child_process`/`crypto.createHash` 兜底、WebAudio `disconnect` 重定向、按 vsync 去重 FPS 与可取消慢放 `rAF`、写操作失效 `CaseInsensitivePathCache`、`.ogg`↔`.m4a` 双向音频回退、双百分号编码路径与完整 MIME 表、无 `runModal()` `WKUIDelegate` 与 WebContent 崩溃自动重载，并移除误导性 MV `.ogg` 静音警告）。**121/121 单测全过（含 3 项新增真实离屏 `WKWebView` 端到端测试，`0.782s`）**；持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 24`）已就地更新；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`18M`, `0.9.1 / 24`）。`DEAD PLATE` 自带 `volume setting.js:1:0` 的 `#` 语法错误仍属游戏原文件缺陷（但不会阻断Playfolio）。
 
 **2026-12-21 09:19 PST · 根治 `WKWebView` 匿名脚本 `"Script error."` 脱敏与 RPG Maker MV 1.5.x `/save/` 虚拟路径拦截，并清理 `dist/`（`0.9.1 build 23`，本地提交，未推送 GitHub）。** 针对用户在 Intel Mac 测试 `build 22` 回传的 `[JS ERROR] Script error.` × 2 + `[JS ERROR]  0`，实机探针证实：① WebKit 会把匿名 `WKUserScript` 内抛出的任何异常脱敏为 `"Script error."`（`filename=""`, `lineno=0`, `error=null`）；② RPG Maker MV 1.5.x `StorageManager.localFileDirectoryPath()` 产出 `"/save/"`（插件亦产出 `"/www/data/..."`、`file://`、`%20` 空格路径），被旧版 `resolveVirtualPath` 直接拒绝导致启动崩溃。已改为由 [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift) 注入并托管同源 `haku-game://game/__haku_shim__.js`（彻底消除脱敏并保留真实堆栈），同时受理同源 `/__haku_fs__/` 与 `/__haku_translate__/` RPC，重写 `resolveVirtualPath` 兼容全系列虚拟路径并严格拦截系统目录与 `..` 穿越；补全 `process.cwd()`、`node-webkit`、`window.gc`、`nwWin.isDevToolsOpen` 与动态属性 getter。**118/118 单测全过**，**MV 1.5.x 离屏 `WKWebView` 探针全过**（`MV15_PROBE_EXIT=0`）。已清理 `dist/` 下所有历史旧包（`F1*`/`G*`/`P1`–`P4`/`P6-Fix`/`QA-*`/`HakuPlay*.app`/`release`/0.9.0 zip），生成 `0.9.1 build 23` 持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`）；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`18M`），退出旧进程后替换即可。另注意 `DEAD PLATE` 日志提示 `volume setting.js:1:0` 存在 `#` 语法错误，属游戏自身插件文件缺陷。
@@ -48,6 +50,45 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-22 08:57 PST · Phase 14A & 14B 基础底座、持久化诊断、`.p12` 证书迁移、全局 Undo/Redo 与全设置实时搜索（`0.9.1 build 25`）
+
+- **需求与决策**：用户确认两款游戏（`DEAD PLATE`、`Elevator Hitch`）已能正常运行，并拍板 4 项产品决策：① 高级设置与开发者工具按 Safari 模式**默认隐藏**；② Phase 14D 纳入**可选开启的本地 MCP Server**（默认关闭）；③ 新增**加密 `.p12` 本机签名证书导出/导入**；④ 新增**全 App 设置实时搜索（原地可直接修改）**与带确认弹窗且**可 `⌘Z` 撤回**的「一键恢复默认设置」。接手基线为 `main` 分支 `1dca920`（未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **实际变更（文件与符号）**：
+  1. **构建元数据与持久化黑匣子诊断（Phase 14A）**：
+     - [build-app.sh](scripts/build-app.sh)：向打包后 `Info.plist` 自动写入 `PlayfolioGitCommit` 与 `PlayfolioGitRepoURL`。
+     - [PlayfolioBrand.swift](Sources/HakuCore/Models/PlayfolioBrand.swift)：新增 `buildNumber`、`gitCommit`、`gitRepoURL`。
+     - [SaveManager.swift](Sources/HakuCore/Library/SaveManager.swift)：新增 `diagnosticsRootURL`（`Diagnostics/`）与 `backupsRootURL`（`Backups/`）。
+     - [SessionDiagnosticsStore.swift](Sources/HakuCore/Diagnostics/SessionDiagnosticsStore.swift)：新建 `SensitiveDataRedactor`（脱敏 Bearer/`sk-`/密钥字段/环境变量，保留 `HAKU_SESSION_ID`/`HAKU_SESSION_SHM`）、`SessionDiagnosticManifest`、`StoredDiagnosticSession` 与 `SessionDiagnosticsStore`（`sessions/` 下写入 `manifest.json`/`runtime.log`/`errors.json`、维护 `latest_session.json`、保留最近 30 次）。
+     - [RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift)：`RunningSession` 新增 `onRawLogChunk` 流式写盘钩子。
+  2. **更新抗限流与持久签名 `.p12` 迁移（Phase 14A）**：
+     - [LocalSigningManager.swift](Sources/HakuCore/Update/LocalSigningManager.swift)：`makeSignAppBundleScript` 补充先签 `Contents/Frameworks/*.dylib`；新增 `.persistentForeign` 外机签名检测（`classifySignatureStatus` 对比签名叶证书 SHA-1 与本机钥匙串）；新增 `exportSigningIdentityP12` 与 `importSigningIdentityP12`。
+     - [AppUpdateManager.swift](Sources/HakuCore/Update/AppUpdateManager.swift)：新增 `ETag`/`If-None-Match` `304` 缓存，以及 `HTTP 403`/`429` 限流时自动回退网页跳转 `releases/latest` 解析（`parseTagFromRedirectURL` / `synthesizeFallbackRelease`）。
+  3. **合并写盘、Backup v2、滚动检查点与全局 Undo/Redo（Phase 14B）**：
+     - [AppSettings.swift](Sources/HakuCore/Settings/AppSettings.swift)：新增 `showAdvancedDeveloperTools`（默认 `false`）、`localSourceRepoPath`、`enableLocalMCPServer`（默认 `false`）；新增可选 `persistenceDebounceSeconds`（生产传 `0.15`，测试默认 `0` 同步写盘）、`flushPersistence()` 及按页/全量重置方法。
+     - [SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift)：升级 `currentSchemaVersion = 2`（向下兼容 v1），`restoredSettingCount` 由 `27` 增至 `30`；新增 `SettingsCheckpointInfo` 与 `SettingsCheckpointManager`（`Backups/` 下保留最近 10 份自动检查点）。
+     - [AppConfigurationUndoManager.swift](Sources/HakuCore/Settings/AppConfigurationUndoManager.swift)：新建 50 步事务型撤回/重做栈，支持 `0.8s` 连续滑块/拖动合并。
+  4. **全局设置搜索与 UI 接线（Phase 14B）**：
+     - [SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift) & [SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift)：覆盖常规、签名/p12、权限、备份/重置、外观、增强、倍速/音量、运行时默认值、翻译与高级项，支持中英文多词检索及原地直接修改（全部接入 Undo/Redo，无 `@State`）。
+     - [AppState.swift](Sources/HakuPlay/AppState.swift) & [HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift)：接入 `diagnosticsStore`（WKWebView 与外置进程双链路）、`configUndoManager`、`checkpointManager`、`.p12` 导入导出、退出/失焦落盘，以及 `CommandGroup(replacing: .undoRedo)`（文本框内 `⌘Z` 自动让位给 `NSTextView`）。
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：顶栏新增 `↶`/`↷` 撤回重做按钮、`恢复默认...` 菜单（带缓冲 `.alert` 与可撤回说明）与实时全局搜索栏；签名卡片接入 `.persistentForeign` 与 `.p12` 密码 `.sheet`；权限卡片未持久签名时置顶 2 步授权引导；备份卡片接入自动检查点菜单；底部新增 Safari 式高级开关卡片（展开显示 Commit SHA、Build 与诊断目录）。
+  5. **测试与文档**：
+     - 新建 [Stage7FoundationAndUndoTests.swift](Tests/HakuCoreTests/Stage7FoundationAndUndoTests.swift)（7 项测试）。
+     - 更新 [Phase8TelemetryTests.swift](Tests/HakuCoreTests/Phase8TelemetryTests.swift)（`restoredSettingCount == 30`）。
+     - `Info.plist` / `Info-Lite.plist`：`CFBundleVersion` `24 → 25`。
+     - 更新 [PROGRESS.md](PROGRESS.md)（`Phase 14A & 14B`）。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**20 个套件共 128 项测试全部通过**（`1.460s`）。
+  - 双架构持久签名包（均通过 `codesign --verify --deep --strict`、`CFBundleVersion == 25`、`PlayfolioGitCommit == 1dca9203551c` 与通用 `libHakuCompanion.dylib: x86_64 arm64`）：
+    - [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `20M`, `0.9.1 / 25`）已就地更新；
+    - 因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行未覆盖，新版 `arm64` 包输出至 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`20M`, `0.9.1 / 25`）。
+- **限制与说明**：尚未在物理 Intel Mac 实测 `.p12` 证书导出/导入与 `build 25` 的外机签名提示；`PlayfolioGitCommit` 在构建时记录的是构建前 HEAD (`1dca9203551c`)，下次构建时会记录本轮提交 SHA；Phase 14C（8 引擎高级调优 UI + `mkxp-z`/`NW.js` 并发隔离）与 Phase 14D（AI Prompt Studio、`playfolio-fix.json`、`--cli`、可选本地 MCP Server）待下一阶段实施。
+- **回退方法**：`git revert HEAD` 后重新执行 `./scripts/build-app.sh --lite-intel` 与 `--output-dir dist/latest`。
+- **待办**：
+  1. 推进 **Phase 14C**（8 大引擎高级参数可视化 + 三态游戏覆盖 + `customEnv` + `mkxp-z` 独立 `mkxp.json` 代理与 `NW.js` 独立 `--user-data-dir`）；
+  2. 推进 **Phase 14D**（「诊断与 AI 排障助手」专属页 + 3 套精调 Prompt 模板 + `playfolio-fix.json` 导入 Diff 预览 + `--cli` + 可选本地只读 MCP Server）；
+  3. 退出本机 PID `14928` 后用 `dist/latest/Playfolio.app` 覆盖 `dist/Playfolio.app` 并清理 `dist/latest/`。
 
 ### 2026-12-21 09:35 PST · 根治 `getTrainerState` 启动期崩溃 + `HakuWebRuntime` 全面系统性加固（`0.9.1 build 24`）
 

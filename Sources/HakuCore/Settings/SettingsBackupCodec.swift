@@ -39,6 +39,9 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var catalogSources: [GameCatalogSource]
     public var communityFeeds: [CommunityFeedSource]?
     public var runtimeDefaults: GlobalRuntimeDefaults?
+    public var showAdvancedDeveloperTools: Bool?
+    public var localSourceRepoPath: String?
+    public var enableLocalMCPServer: Bool?
 
     public init(
         appLanguage: AppLanguage,
@@ -74,7 +77,10 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         showTelemetryInMenuBarOnlyWhenGaming: Bool? = true,
         catalogSources: [GameCatalogSource],
         communityFeeds: [CommunityFeedSource]? = nil,
-        runtimeDefaults: GlobalRuntimeDefaults? = nil
+        runtimeDefaults: GlobalRuntimeDefaults? = nil,
+        showAdvancedDeveloperTools: Bool? = nil,
+        localSourceRepoPath: String? = nil,
+        enableLocalMCPServer: Bool? = nil
     ) {
         self.appLanguage = appLanguage
         self.appAppearanceMode = appAppearanceMode
@@ -113,6 +119,9 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         self.catalogSources = catalogSources
         self.communityFeeds = communityFeeds
         self.runtimeDefaults = runtimeDefaults
+        self.showAdvancedDeveloperTools = showAdvancedDeveloperTools
+        self.localSourceRepoPath = localSourceRepoPath
+        self.enableLocalMCPServer = enableLocalMCPServer
     }
 }
 
@@ -201,7 +210,7 @@ public struct GameRecipeBackup: Codable, Equatable, Sendable {
 }
 
 public struct HakuPlayBackupEnvelope: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var appEdition: String
@@ -329,7 +338,10 @@ extension AppSettings {
             showTelemetryInMenuBarOnlyWhenGaming: showTelemetryInMenuBarOnlyWhenGaming,
             catalogSources: catalogSources,
             communityFeeds: communityFeeds.isEmpty ? nil : communityFeeds,
-            runtimeDefaults: runtimeDefaults
+            runtimeDefaults: runtimeDefaults,
+            showAdvancedDeveloperTools: showAdvancedDeveloperTools,
+            localSourceRepoPath: localSourceRepoPath.isEmpty ? nil : localSourceRepoPath,
+            enableLocalMCPServer: enableLocalMCPServer
         )
     }
 
@@ -384,6 +396,15 @@ extension AppSettings {
         }
         if let incomingRuntimeDefaults = snapshot.runtimeDefaults {
             runtimeDefaults = incomingRuntimeDefaults
+        }
+        if let showAdv = snapshot.showAdvancedDeveloperTools {
+            showAdvancedDeveloperTools = showAdv
+        }
+        if let repoPath = snapshot.localSourceRepoPath {
+            localSourceRepoPath = repoPath
+        }
+        if let mcp = snapshot.enableLocalMCPServer {
+            enableLocalMCPServer = mcp
         }
         applyCatalogSources(snapshot.catalogSources)
     }
@@ -470,12 +491,132 @@ extension AppSettings {
         }
 
         let summary = SettingsBackupImportResult(
-            restoredSettingCount: 27,
+            restoredSettingCount: 30,
             restoredTranslationSettings: restoredTranslation,
             matchedGameRecipeCount: updatedGames.count,
             sourceEdition: envelope.appEdition,
             sourceVersion: envelope.appVersion
         )
         return (summary, updatedGames)
+    }
+}
+
+public struct SettingsCheckpointInfo: Identifiable, Codable, Sendable, Equatable {
+    public var id: String { fileName }
+    public let fileName: String
+    public let reason: String
+    public let createdAt: Date
+    public let sizeBytes: Int64
+
+    public var formattedSize: String {
+        if sizeBytes < 1024 { return "< 1 KB" }
+        return String(format: "%.1f KB", Double(sizeBytes) / 1024.0)
+    }
+
+    public func formattedCreatedAt(_ lang: AppLanguage) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: L10n.isEnglish(lang) ? "en_US_POSIX" : "zh_CN")
+        df.dateFormat = "MM-dd HH:mm:ss"
+        return df.string(from: createdAt)
+    }
+}
+
+private struct SettingsCheckpointFileEnvelope: Codable, Sendable {
+    let reason: String
+    let createdAt: Date
+    let backup: HakuPlayBackupEnvelope
+}
+
+/// Retains rolling automatic JSON checkpoints before risky operations (imports, resets, AI fixes).
+public final class SettingsCheckpointManager: Sendable {
+    public let directoryURL: URL
+    public let maxCheckpoints: Int
+
+    public init(directoryURL: URL = SaveManager().backupsRootURL, maxCheckpoints: Int = 10) {
+        self.directoryURL = directoryURL
+        self.maxCheckpoints = max(1, maxCheckpoints)
+    }
+
+    @discardableResult
+    public func saveCheckpoint(reason: String, envelope: HakuPlayBackupEnvelope) throws -> SettingsCheckpointInfo {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        let now = Date()
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        let shortID = String(UUID().uuidString.prefix(6))
+        let fileName = "checkpoint-\(df.string(from: now))-\(shortID).json"
+        let targetURL = directoryURL.appendingPathComponent(fileName)
+
+        let payload = SettingsCheckpointFileEnvelope(reason: reason, createdAt: now, backup: envelope)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(payload)
+        try data.write(to: targetURL, options: .atomic)
+
+        pruneOldCheckpoints()
+        return SettingsCheckpointInfo(
+            fileName: fileName,
+            reason: reason,
+            createdAt: now,
+            sizeBytes: Int64(data.count)
+        )
+    }
+
+    public func listCheckpoints() -> [SettingsCheckpointInfo] {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var items: [SettingsCheckpointInfo] = []
+        for url in files where url.lastPathComponent.hasPrefix("checkpoint-") && url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let decoded = try? decoder.decode(SettingsCheckpointFileEnvelope.self, from: data) else {
+                continue
+            }
+            let size = Int64(data.count)
+            items.append(SettingsCheckpointInfo(
+                fileName: url.lastPathComponent,
+                reason: decoded.reason,
+                createdAt: decoded.createdAt,
+                sizeBytes: size
+            ))
+        }
+        return items.sorted { $0.fileName > $1.fileName }
+    }
+
+    public func loadCheckpoint(_ info: SettingsCheckpointInfo) throws -> HakuPlayBackupEnvelope {
+        let safeName = (info.fileName as NSString).lastPathComponent
+        let url = directoryURL.appendingPathComponent(safeName)
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(SettingsCheckpointFileEnvelope.self, from: data).backup
+    }
+
+    private func pruneOldCheckpoints() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+        let sorted = files
+            .filter { $0.lastPathComponent.hasPrefix("checkpoint-") && $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        for obsolete in sorted.dropFirst(maxCheckpoints) {
+            try? fm.removeItem(at: obsolete)
+        }
     }
 }

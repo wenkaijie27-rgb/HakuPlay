@@ -2,11 +2,26 @@ import AppKit
 import HakuCore
 import SwiftUI
 
+private enum P12TransferMode: Identifiable {
+    case export
+    case importCert
+    var id: Self { self }
+}
+
+private enum SettingsResetTarget: Identifiable {
+    case currentTab
+    case allSettings
+    var id: Self { self }
+}
+
 @MainActor
 private final class SettingsStudioNoticeModel: ObservableObject {
     @Published var saveNotice: String?
     @Published var includeAPIKeyInBackup: Bool = false
     @Published var studioStageWidth: CGFloat = 560
+    @Published var pendingResetTarget: SettingsResetTarget?
+    @Published var p12SheetMode: P12TransferMode?
+    @Published var p12Passphrase: String = ""
 
     func flashNotice(_ text: String) {
         saveNotice = text
@@ -26,13 +41,18 @@ struct SettingsView: View {
     private var lang: AppLanguage { appState.settings.appLanguage }
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
 
+    private var isSearching: Bool {
+        !appState.settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // LocalOCR-style top pill sub-tab switcher
+        VStack(alignment: .leading, spacing: 10) {
+            // LocalOCR-style top pill sub-tab switcher + Undo/Redo/Reset chrome
             HStack(spacing: 8) {
                 ForEach(SettingsTab.allCases) { tab in
-                    let isSelected = appState.selectedSettingsTab == tab
+                    let isSelected = !isSearching && appState.selectedSettingsTab == tab
                     Button {
+                        appState.settingsSearchQuery = ""
                         appState.selectedSettingsTab = tab
                         if tab == .popoverStudio {
                             appState.syncPopoverStudioFromSettings(force: true)
@@ -54,7 +74,88 @@ struct SettingsView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 4) {
+                    Button {
+                        appState.undoConfigurationChange()
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!appState.configUndoManager.canUndo)
+                    .help(appState.configUndoManager.nextUndoTitle(lang).map { t("撤回：\($0) (⌘Z)", "Undo: \($0) (⌘Z)") } ?? t("暂无可撤回操作 (⌘Z)", "Nothing to undo (⌘Z)"))
+
+                    Button {
+                        appState.redoConfigurationChange()
+                    } label: {
+                        Image(systemName: "arrow.uturn.forward")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!appState.configUndoManager.canRedo)
+                    .help(appState.configUndoManager.nextRedoTitle(lang).map { t("重做：\($0) (⇧⌘Z)", "Redo: \($0) (⇧⌘Z)") } ?? t("暂无可重做操作 (⇧⌘Z)", "Nothing to redo (⇧⌘Z)"))
+
+                    Menu {
+                        Button(t("恢复本页默认设置...", "Reset Current Tab to Defaults...")) {
+                            noticeModel.pendingResetTarget = .currentTab
+                        }
+                        Divider()
+                        Button(t("一键恢复全部默认设置...", "Reset All Settings to Defaults..."), role: .destructive) {
+                            noticeModel.pendingResetTarget = .allSettings
+                        }
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help(t("恢复默认设置（可 ⌘Z 撤回）", "Reset to defaults (undoable with ⌘Z)"))
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+
+            // Global Settings Search bar + inline confirmation pill
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        t("搜索全部设置（如：语言、签名、p12、权限、备份、恢复默认、倍速、超清、Wine、高级）...", "Search all settings (language, signing, p12, backup, reset, speed, upscale, Wine, advanced)..."),
+                        text: Binding(
+                            get: { appState.settingsSearchQuery },
+                            set: { appState.settingsSearchQuery = $0 }
+                        )
+                    )
+                    .textFieldStyle(.plain)
+                    .font(.caption)
+                    if isSearching {
+                        Button {
+                            appState.settingsSearchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .frame(maxWidth: 460)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                )
 
                 Spacer(minLength: 8)
 
@@ -72,47 +173,135 @@ struct SettingsView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 16)
 
             Divider().opacity(0.35)
 
-            switch appState.selectedSettingsTab {
-            case .general:
+            if isSearching {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        generalSettingsContent
-                    }
+                    SettingsSearchResultsView(
+                        query: appState.settingsSearchQuery,
+                        onRequestResetAll: { noticeModel.pendingResetTarget = .allSettings },
+                        onRequestP12Export: {
+                            noticeModel.p12Passphrase = ""
+                            noticeModel.p12SheetMode = .export
+                        },
+                        onRequestP12Import: {
+                            noticeModel.p12Passphrase = ""
+                            noticeModel.p12SheetMode = .importCert
+                        }
+                    )
                     .frame(maxWidth: 860, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
-            case .popoverStudio:
-                ScrollView(.vertical) {
-                    popoverStudioContent
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-                .scrollIndicators(.visible)
-                .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 36)
-                .mask {
-                    VStack(spacing: 0) {
-                        Rectangle()
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 16)
+                .macOSScrollGutter(leading: 20, trailing: 22, top: 8, bottom: 28)
+            } else {
+                switch appState.selectedSettingsTab {
+                case .general:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            generalSettingsContent
+                        }
+                        .frame(maxWidth: 860, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
-            case .gameplayBoost:
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        gameplayBoostContent
+                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
+                case .popoverStudio:
+                    ScrollView(.vertical) {
+                        popoverStudioContent
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .frame(maxWidth: 860, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .scrollIndicators(.visible)
+                    .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 36)
+                    .mask {
+                        VStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 16)
+                        }
+                    }
+                case .gameplayBoost:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            gameplayBoostContent
+                        }
+                        .frame(maxWidth: 860, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
                 }
-                .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
             }
         }
         .onAppear {
             appState.syncPopoverStudioFromSettings()
+            appState.refreshCheckpoints()
+        }
+        .alert(item: $noticeModel.pendingResetTarget) { target in
+            let isAll = (target == .allSettings)
+            return Alert(
+                title: Text(isAll
+                    ? t("确定一键恢复全部默认设置？", "Reset All Settings to Defaults?")
+                    : t("确定恢复本页默认设置？", "Reset Current Tab to Defaults?")),
+                message: Text(isAll
+                    ? t("将重置全部外观、弹窗布局、默认倍速/音量、画面增强、运行组件默认值与高级开关。\n\n• 您的游戏库、隔离存档、存档快照与已下载运行时不会被删除。\n• 重置前会自动留存本地检查点，且完成后仍可随时按 ⌘Z 一键撤回。",
+                        "Resets appearance, popover layout, default speed/volume, enhancement, runtime defaults, and advanced flags.\n\n• Your game library, saves, snapshots, and downloaded runtimes are kept safe.\n• A local checkpoint is created automatically and you can undo anytime with ⌘Z.")
+                    : t("将重置当前标签页的所有配置项。操作前会自动保存检查点，完成后仍可按 ⌘Z 立即撤回。",
+                        "Resets all settings in the current tab. A local checkpoint is saved and you can undo immediately with ⌘Z.")),
+                primaryButton: .destructive(Text(isAll ? t("恢复全部默认", "Reset All") : t("恢复本页默认", "Reset Tab"))) {
+                    if isAll {
+                        appState.resetAllSettingsToDefaults()
+                    } else {
+                        appState.resetSettingsTabToDefaults(appState.selectedSettingsTab)
+                    }
+                },
+                secondaryButton: .cancel(Text(t("取消", "Cancel")))
+            )
+        }
+        .sheet(item: $noticeModel.p12SheetMode) { mode in
+            VStack(alignment: .leading, spacing: 14) {
+                Text(mode == .export
+                    ? t("导出加密签名证书 (.p12)", "Export Encrypted Signing Certificate (.p12)")
+                    : t("导入签名证书 (.p12)", "Import Signing Certificate (.p12)"))
+                    .font(.headline)
+
+                Text(mode == .export
+                    ? t("请为导出的 .p12 证书设置加密密码。在另一台 Mac 导入该证书后，两台设备即可共享同一持久签名身份（更新后无需重复授权权限）。",
+                        "Set a passphrase for the exported .p12 file. Importing it on another Mac lets both machines share the same persistent signing identity.")
+                    : t("请输入该 .p12 证书的加密密码。导入后将自动写入本机钥匙串并重签当前应用。",
+                        "Enter the passphrase for the .p12 certificate. It will be imported into your login keychain and used to re-sign the app."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                SecureField(t("输入证书加密密码", "Certificate passphrase"), text: $noticeModel.p12Passphrase)
+                    .textFieldStyle(.roundedBorder)
+
+                HStack {
+                    Spacer()
+                    Button(t("取消", "Cancel")) {
+                        noticeModel.p12Passphrase = ""
+                        noticeModel.p12SheetMode = nil
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(mode == .export ? t("选择保存位置...", "Choose Destination...") : t("选择 .p12 文件...", "Choose .p12 File...")) {
+                        let pass = noticeModel.p12Passphrase
+                        let activeMode = mode
+                        noticeModel.p12Passphrase = ""
+                        noticeModel.p12SheetMode = nil
+                        if activeMode == .export {
+                            appState.exportSigningCertificateP12(passphrase: pass)
+                        } else {
+                            appState.importSigningCertificateP12(passphrase: pass)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(noticeModel.p12Passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 420)
+            .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
         }
     }
 
@@ -132,7 +321,11 @@ struct SettingsView: View {
                     Spacer()
                     Picker("", selection: Binding(
                         get: { appState.settings.appLanguage },
-                        set: { appState.setAppLanguage($0) }
+                        set: { val in
+                            appState.recordSettingsChange(scope: .general, titleZh: "切换界面语言", titleEn: "Change Language") {
+                                appState.setAppLanguage(val)
+                            }
+                        }
                     )) {
                         ForEach(AppLanguage.allCases) { item in
                             Text(item.displayName).tag(item)
@@ -156,7 +349,11 @@ struct SettingsView: View {
                         Spacer()
                         HakuToggleSwitch(isOn: Binding(
                             get: { appState.settings.keepResidentInMenuBar },
-                            set: { appState.settings.keepResidentInMenuBar = $0 }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .general, titleZh: "切换菜单栏常驻", titleEn: "Toggle Menu Bar Resident") {
+                                    appState.settings.keepResidentInMenuBar = val
+                                }
+                            }
                         ))
                     }
 
@@ -205,28 +402,49 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        if case .adHoc = appState.localSigningManager.status {
-                            Button {
-                                appState.applyPersistentLocalSigning()
-                            } label: {
-                                if appState.localSigningManager.isSigning {
-                                    HStack(spacing: 5) {
-                                        ProgressView().controlSize(.mini)
-                                        Text(t("签名中...", "Signing..."))
-                                    }
-                                } else {
-                                    Text(t("启用本地持久签名", "Enable Persistent Signing"))
+                        HStack(spacing: 6) {
+                            Menu {
+                                Button(t("导出加密签名证书 (.p12)...", "Export Encrypted Certificate (.p12)...")) {
+                                    noticeModel.p12Passphrase = ""
+                                    noticeModel.p12SheetMode = .export
                                 }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .disabled(appState.localSigningManager.isSigning)
-                        } else if appState.localSigningManager.status.isPersistent {
-                            Button(t("重新校验签名", "Re-verify Signature")) {
-                                appState.localSigningManager.refreshSignatureStatus()
+                                Button(t("导入签名证书 (.p12)...", "Import Certificate (.p12)...")) {
+                                    noticeModel.p12Passphrase = ""
+                                    noticeModel.p12SheetMode = .importCert
+                                }
+                            } label: {
+                                Label(t("证书迁移", "Cert (.p12)"), systemImage: "key.horizontal")
+                                    .font(.caption.weight(.medium))
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+
+                            switch appState.localSigningManager.status {
+                            case .adHoc, .persistentForeign:
+                                Button {
+                                    appState.applyPersistentLocalSigning()
+                                } label: {
+                                    if appState.localSigningManager.isSigning {
+                                        HStack(spacing: 5) {
+                                            ProgressView().controlSize(.mini)
+                                            Text(t("签名中...", "Signing..."))
+                                        }
+                                    } else {
+                                        Text(t("转为本机持久签名", "Enable Local Signing"))
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .disabled(appState.localSigningManager.isSigning)
+                            case .persistentLocal:
+                                Button(t("重新校验签名", "Re-verify Signature")) {
+                                    appState.localSigningManager.refreshSignatureStatus()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            default:
+                                EmptyView()
+                            }
                         }
                     }
 
@@ -249,7 +467,11 @@ struct SettingsView: View {
                         Spacer()
                         HakuToggleSwitch(isOn: Binding(
                             get: { appState.settings.autoCheckAppUpdates },
-                            set: { appState.settings.autoCheckAppUpdates = $0 }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .general, titleZh: "切换自动检查更新", titleEn: "Toggle Auto-Check Updates") {
+                                    appState.settings.autoCheckAppUpdates = val
+                                }
+                            }
                         ))
                     }
 
@@ -265,7 +487,11 @@ struct SettingsView: View {
                         HakuToggleSwitch(
                             isOn: Binding(
                                 get: { appState.settings.autoDownloadAppUpdates },
-                                set: { appState.settings.autoDownloadAppUpdates = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .general, titleZh: "切换自动下载更新", titleEn: "Toggle Auto-Download Updates") {
+                                        appState.settings.autoDownloadAppUpdates = val
+                                    }
+                                }
                             ),
                             isDisabled: !appState.settings.autoCheckAppUpdates
                         )
@@ -299,6 +525,29 @@ struct SettingsView: View {
                     }
 
                     Divider().opacity(0.30)
+
+                    if !appState.localSigningManager.status.isPersistent,
+                       appState.localSigningManager.status != .developmentRun {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.shield.fill")
+                                .foregroundStyle(.orange)
+                            Text(t(
+                                "建议按 2 步完成授权：① 先点右侧将应用转为本机持久签名 → ② 再授予下方权限。此后自动更新永不重置权限。",
+                                "Recommended 2-step setup: ① Switch to Local Persistent Signing first → ② Grant permissions below once. Future updates keep permissions."
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            Spacer(minLength: 6)
+                            Button(t("第 1 步：持久签名", "Step 1: Sign")) {
+                                appState.applyPersistentLocalSigning()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(appState.localSigningManager.isSigning)
+                        }
+                        .padding(10)
+                        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
 
                     permissionRow(
                         title: t("单窗口自由缩放 / 画面增强 / 游戏变速 / 独立静音", "Aspect Resize / Enhancement / Speedhack / Per-Game Mute"),
@@ -377,6 +626,102 @@ struct SettingsView: View {
                             HakuToggleSwitch(isOn: $noticeModel.includeAPIKeyInBackup, isMini: true)
                         }
                     }
+
+                    Divider().opacity(0.28)
+
+                    HStack(spacing: 10) {
+                        Menu {
+                            if appState.recentCheckpoints.isEmpty {
+                                Text(t("暂无自动检查点（导入/重置前自动生成）", "No automatic checkpoints yet"))
+                            } else {
+                                ForEach(appState.recentCheckpoints) { cp in
+                                    Button("\(cp.formattedCreatedAt(lang)) · \(cp.reason) (\(cp.formattedSize))") {
+                                        appState.restoreCheckpoint(cp)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(
+                                t("自动检查点 (\(appState.recentCheckpoints.count)/10)", "Checkpoints (\(appState.recentCheckpoints.count)/10)"),
+                                systemImage: "clock.arrow.circlepath"
+                            )
+                            .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button(t("打开备份目录", "Open Backups")) {
+                            appState.revealBackupsFolderInFinder()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Spacer()
+
+                        Button(t("一键恢复全部默认设置...", "Reset All Settings..."), role: .destructive) {
+                            noticeModel.pendingResetTarget = .allSettings
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            settingsCard(title: t("高级设置与开发者工具 (Safari 模式)", "Advanced & Developer Tools"), symbol: "wrench.and.screwdriver.fill") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t("显示高级设置与开发者工具", "Show Advanced & Developer Tools"))
+                                .font(.callout.weight(.medium))
+                            Text(t("默认隐藏以保持界面简洁；开启后展开持久化黑匣子诊断目录、构建元数据，以及后续的高级引擎调优与 AI 排障接口。", "Hidden by default for a clean experience. Reveals persistent diagnostics black-box, build metadata, and upcoming engine/AI tooling."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        HakuToggleSwitch(isOn: Binding(
+                            get: { appState.settings.showAdvancedDeveloperTools },
+                            set: { val in
+                                appState.recordSettingsChange(scope: .general, titleZh: "显示高级设置与开发者工具", titleEn: "Show Advanced & Developer Tools") {
+                                    appState.settings.showAdvancedDeveloperTools = val
+                                }
+                            }
+                        ))
+                    }
+
+                    if appState.settings.showAdvancedDeveloperTools {
+                        Divider().opacity(0.30)
+                        let latest = appState.diagnosticsStore.latestSession()
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) {
+                                Text("\(t("构建提交", "Commit")): \(PlayfolioBrand.gitCommit)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                Text("Build \(PlayfolioBrand.buildNumber)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button {
+                                    appState.revealDiagnosticsFolderInFinder()
+                                } label: {
+                                    Label(t("打开诊断黑匣子目录", "Open Diagnostics Folder"), systemImage: "folder")
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            if let latest {
+                                Text("\(t("最近记录会话", "Latest Session")): \(latest.manifest.gameTitle) · \(latest.manifest.backend) · \(latest.manifest.exitCode.map { "exit \($0)" } ?? t("运行中", "running"))")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            } else {
+                                Text(t("启动任意游戏后将自动在 Diagnostics/sessions/ 记录脱敏后的 manifest.json、runtime.log 与 errors.json（保留最近 30 次）。", "Launching any game automatically records redacted manifest.json, runtime.log, and errors.json (retains last 30 sessions)."))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -395,8 +740,10 @@ struct SettingsView: View {
                         Picker("", selection: Binding(
                             get: { appState.settings.appAppearanceMode },
                             set: { newMode in
-                                appState.settings.appAppearanceMode = newMode
-                                appState.applyAppearanceAndHoverStyle()
+                                appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换外观模式", titleEn: "Change Appearance Mode") {
+                                    appState.settings.appAppearanceMode = newMode
+                                    appState.applyAppearanceAndHoverStyle()
+                                }
                             }
                         )) {
                             ForEach(AppAppearanceMode.allCases) { mode in
@@ -418,8 +765,10 @@ struct SettingsView: View {
                             Picker("", selection: Binding(
                                 get: { appState.settings.buttonHoverStyle },
                                 set: { newStyle in
-                                    appState.settings.buttonHoverStyle = newStyle
-                                    appState.applyAppearanceAndHoverStyle()
+                                    appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换按钮悬停动效", titleEn: "Change Hover Style") {
+                                        appState.settings.buttonHoverStyle = newStyle
+                                        appState.applyAppearanceAndHoverStyle()
+                                    }
                                 }
                             )) {
                                 ForEach(ButtonHoverStyle.allCases) { style in
@@ -962,7 +1311,11 @@ struct SettingsView: View {
                     Slider(
                         value: Binding(
                             get: { appState.settings.defaultGameSpeed },
-                            set: { appState.applyLiveWebBoost(speed: $0) }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .gameplayAndBoost, coalesceKey: "defaultSpeed", titleZh: "调整默认倍速", titleEn: "Adjust Default Speed") {
+                                    appState.applyLiveWebBoost(speed: val)
+                                }
+                            }
                         ),
                         in: 0.5...5.0,
                         step: 0.1
@@ -983,7 +1336,11 @@ struct SettingsView: View {
                         Slider(
                             value: Binding(
                                 get: { appState.settings.defaultGameVolume },
-                                set: { appState.applyLiveWebBoost(volume: $0) }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .gameplayAndBoost, coalesceKey: "defaultVolume", titleZh: "调整默认音量", titleEn: "Adjust Default Volume") {
+                                        appState.applyLiveWebBoost(volume: val)
+                                    }
+                                }
                             ),
                             in: 0.0...1.0,
                             step: 0.05
@@ -994,7 +1351,11 @@ struct SettingsView: View {
                         HakuToggleSwitch(
                             isOn: Binding(
                                 get: { appState.settings.defaultStartMuted },
-                                set: { appState.applyLiveWebBoost(muted: $0) }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认静音", titleEn: "Toggle Default Mute") {
+                                        appState.applyLiveWebBoost(muted: val)
+                                    }
+                                }
                             )
                         )
                     }
@@ -1041,12 +1402,18 @@ struct SettingsView: View {
                             settings.enhancementMode = nil
                         }
                     }
-                    EnhancementChoices(lang: lang, selection: legacy ? nil : (settings.enhancementMode ?? .original)) {
-                        settings.enhancementMode = $0
+                    EnhancementChoices(lang: lang, selection: legacy ? nil : (settings.enhancementMode ?? .original)) { mode in
+                        appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认画面增强", titleEn: "Change Enhancement Mode") {
+                            settings.enhancementMode = mode
+                        }
                     }
                     if settings.enhancementMode == .automatic {
                         EnhancementLimitPicker(lang: lang, limit: Binding(get: { settings.enhancementLimit },
-                                                                         set: { settings.enhancementLimit = $0 }))
+                                                                         set: { val in
+                                                                             appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "修改增强处理上限", titleEn: "Change Enhancement Limit") {
+                                                                                 settings.enhancementLimit = val
+                                                                             }
+                                                                         }))
                         Text(t("只限制处理开销，不限制窗口。FSR 兼容路径每边最多增强至两倍，其余等比缩放。",
                                "This limits processing, not the window. FSR-compatible scaling enhances up to twice each dimension."))
                             .font(.caption).foregroundStyle(.secondary)
@@ -1069,7 +1436,11 @@ struct SettingsView: View {
                         Spacer()
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.wineGraphicsBackend },
-                            set: { appState.settings.runtimeDefaults.wineGraphicsBackend = $0 }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 图形后端", titleEn: "Change Default Wine Graphics") {
+                                    appState.settings.runtimeDefaults.wineGraphicsBackend = val
+                                }
+                            }
                         )) {
                             ForEach(WineGraphicsBackend.allCases) { opt in
                                 Text(opt.localizedDisplayName(lang)).tag(opt)
@@ -1082,7 +1453,11 @@ struct SettingsView: View {
                         Spacer()
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.winePrefixMode },
-                            set: { appState.settings.runtimeDefaults.winePrefixMode = $0 }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 容器模式", titleEn: "Change Default Wine Prefix") {
+                                    appState.settings.runtimeDefaults.winePrefixMode = val
+                                }
+                            }
                         )) {
                             ForEach(WinePrefixMode.allCases) { opt in
                                 Text(opt.localizedDisplayName(lang)).tag(opt)
@@ -1095,7 +1470,11 @@ struct SettingsView: View {
                         Spacer()
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.wineWindowsVersion },
-                            set: { appState.settings.runtimeDefaults.wineWindowsVersion = $0 }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Windows 版本", titleEn: "Change Default Windows Version") {
+                                    appState.settings.runtimeDefaults.wineWindowsVersion = val
+                                }
+                            }
                         )) {
                             ForEach(WineWindowsVersion.allCases) { ver in
                                 Text(ver.localizedDisplayName(lang)).tag(ver)
@@ -1108,7 +1487,11 @@ struct SettingsView: View {
                         Spacer()
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.wineMouseWarpOverride },
-                            set: { appState.settings.runtimeDefaults.wineMouseWarpOverride = $0 }
+                            set: { val in
+                                appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认指针回中", titleEn: "Change Default Mouse Warp") {
+                                    appState.settings.runtimeDefaults.wineMouseWarpOverride = val
+                                }
+                            }
                         )) {
                             ForEach([WineMouseWarpOverride.disable, .force], id: \.self) { warp in
                                 Text(warp.localizedTitle(lang)).tag(warp)
@@ -1121,14 +1504,22 @@ struct SettingsView: View {
                             Text(t("默认 ESync", "Default ESync")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.wineEnableESync },
-                                set: { appState.settings.runtimeDefaults.wineEnableESync = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 ESync", titleEn: "Toggle Default ESync") {
+                                        appState.settings.runtimeDefaults.wineEnableESync = val
+                                    }
+                                }
                             ))
                         }
                         HStack(spacing: 8) {
                             Text(t("默认 Retina HiDPI", "Default Retina")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.wineEnableRetinaMode },
-                                set: { appState.settings.runtimeDefaults.wineEnableRetinaMode = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 Retina HiDPI", titleEn: "Toggle Default Retina") {
+                                        appState.settings.runtimeDefaults.wineEnableRetinaMode = val
+                                    }
+                                }
                             ))
                         }
                     }
@@ -1144,14 +1535,22 @@ struct SettingsView: View {
                             Text(t("EasyRPG 失焦暂停", "EasyRPG Pause Unfocused")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost },
-                                set: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 失焦暂停", titleEn: "Toggle EasyRPG Pause Unfocused") {
+                                        appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost = val
+                                    }
+                                }
                             ))
                         }
                         HStack(spacing: 8) {
                             Text(t("EasyRPG VSync", "EasyRPG VSync")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.easyRPGVSync },
-                                set: { appState.settings.runtimeDefaults.easyRPGVSync = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG VSync", titleEn: "Toggle EasyRPG VSync") {
+                                        appState.settings.runtimeDefaults.easyRPGVSync = val
+                                    }
+                                }
                             ))
                         }
                     }
@@ -1161,21 +1560,33 @@ struct SettingsView: View {
                             Text(t("mkxp-z 平滑采样", "mkxp-z Smooth")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.mkxpZSmoothScaling },
-                                set: { appState.settings.runtimeDefaults.mkxpZSmoothScaling = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 平滑采样", titleEn: "Toggle mkxp-z Smooth") {
+                                        appState.settings.runtimeDefaults.mkxpZSmoothScaling = val
+                                    }
+                                }
                             ))
                         }
                         HStack(spacing: 8) {
                             Text(t("mkxp-z VSync", "mkxp-z VSync")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.mkxpZVSync },
-                                set: { appState.settings.runtimeDefaults.mkxpZVSync = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z VSync", titleEn: "Toggle mkxp-z VSync") {
+                                        appState.settings.runtimeDefaults.mkxpZVSync = val
+                                    }
+                                }
                             ))
                         }
                         HStack(spacing: 8) {
                             Text(t("mkxp-z 锁比例", "mkxp-z Aspect")).font(.callout)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio },
-                                set: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio = $0 }
+                                set: { val in
+                                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 锁比例", titleEn: "Toggle mkxp-z Aspect Ratio") {
+                                        appState.settings.runtimeDefaults.mkxpZFixedAspectRatio = val
+                                    }
+                                }
                             ))
                         }
                     }
@@ -1198,7 +1609,11 @@ struct SettingsView: View {
                     Spacer()
                     HakuToggleSwitch(isOn: Binding(
                         get: { appState.settings.autoSnapshotBeforeTrainer },
-                        set: { appState.settings.autoSnapshotBeforeTrainer = $0 }
+                        set: { val in
+                            appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换修改器自动快照", titleEn: "Toggle Auto-Snapshot") {
+                                appState.settings.autoSnapshotBeforeTrainer = val
+                            }
+                        }
                     ))
                 }
             }
@@ -1292,7 +1707,7 @@ struct SettingsView: View {
         let status = appState.localSigningManager.status
         let tint: Color = switch status {
         case .persistentLocal: .green
-        case .adHoc, .readOnlyBundle: .orange
+        case .persistentForeign, .adHoc, .readOnlyBundle: .orange
         case .developmentRun, .unknown: .secondary
         }
         Text(status.localizedBadge(lang))

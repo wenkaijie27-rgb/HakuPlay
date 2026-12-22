@@ -57,6 +57,8 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager.unregisterAll()
+        appState.settings.flushPersistence()
+        appState.diagnosticsStore.flushSync()
         appState.terminateAllRunningProcesses()
     }
 }
@@ -90,6 +92,34 @@ struct PlayfolioApp: App {
                 Button("Create Built-in Playable Demo Game") {
                     Task { await appDelegate.appState.createAndImportDemoGame() }
                 }
+            }
+
+            CommandGroup(replacing: .undoRedo) {
+                Button(
+                    appDelegate.appState.configUndoManager.nextUndoTitle(appDelegate.appState.lang).map {
+                        appDelegate.appState.t("撤回：\($0)", "Undo: \($0)")
+                    } ?? appDelegate.appState.t("撤回", "Undo")
+                ) {
+                    if NSApp.keyWindow?.firstResponder is NSTextView {
+                        NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                    } else {
+                        appDelegate.appState.undoConfigurationChange()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.command])
+
+                Button(
+                    appDelegate.appState.configUndoManager.nextRedoTitle(appDelegate.appState.lang).map {
+                        appDelegate.appState.t("重做：\($0)", "Redo: \($0)")
+                    } ?? appDelegate.appState.t("重做", "Redo")
+                ) {
+                    if NSApp.keyWindow?.firstResponder is NSTextView {
+                        NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                    } else {
+                        appDelegate.appState.redoConfigurationChange()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
             }
 
             CommandGroup(replacing: .appSettings) {

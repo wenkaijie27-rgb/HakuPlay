@@ -91,7 +91,12 @@ public final class AppState {
         }
     }
 
-    public let settings = AppSettings()
+    public let settings = AppSettings(persistenceDebounceSeconds: 0.15)
+    public let diagnosticsStore = SessionDiagnosticsStore()
+    public let checkpointManager = SettingsCheckpointManager()
+    public let configUndoManager = AppConfigurationUndoManager()
+    public var recentCheckpoints: [SettingsCheckpointInfo] = []
+    public var settingsSearchQuery: String = ""
     public let popoverStudio = PopoverStudioState()
     public let saveSnapshotManager = SaveSnapshotManager()
     public let saveArchiveCodec = SaveArchiveCodec()
@@ -158,6 +163,16 @@ public final class AppState {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.permissionsManager.refresh()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.settings.flushPersistence()
+                self?.diagnosticsStore.flushSync()
             }
         }
     }
@@ -254,6 +269,7 @@ public final class AppState {
         await reloadLibrary()
         await refreshRuntimes(repairPermissions: true)
         localSigningManager.refreshSignatureStatus()
+        refreshCheckpoints()
         appUpdateManager.checkIfDue(settings: settings)
     }
 
@@ -872,6 +888,28 @@ public final class AppState {
                 session.enhancementLimit = initialLimit
                 session.supportsLiveSpeed = true
                 session.supportsLiveAudio = true
+                let webManifest = SessionDiagnosticManifest(
+                    sessionID: sessionID,
+                    appVersion: appUpdateManager.currentVersion.formatted,
+                    appEdition: hardwareProfile.editionLabel,
+                    hardware: hardwareProfile,
+                    gameID: game.id,
+                    gameTitle: game.displayTitle,
+                    gameEngine: game.engine.rawValue,
+                    gameRootPath: game.rootURL.path,
+                    saveDirectoryPath: saveDir.path,
+                    backend: RuntimeBackend.wkWebView.rawValue,
+                    executablePath: nil,
+                    arguments: [],
+                    workingDirectoryPath: game.rootURL.path,
+                    environment: [:],
+                    launchNotes: ["Embedded WKWebView runtime"]
+                )
+                diagnosticsStore.beginSession(manifest: webManifest)
+                let diagStore = diagnosticsStore
+                session.onRawLogChunk = { chunk in
+                    diagStore.appendLog(sessionID: sessionID, chunk: chunk)
+                }
                 activeSessions.append(session)
 
                 let controller = WebGameWindowController(
@@ -916,6 +954,14 @@ public final class AppState {
                     onWindowClosed: { [weak self] elapsed in
                         Task { @MainActor [weak self] in
                             guard let self else { return }
+                            let errors = LaunchDiagnosticsAnalyzer.filterLogNoise(session.logs)
+                                .filter { $0.lowercased().contains("error") || $0.lowercased().contains("failed") || $0.lowercased().contains("blocked") }
+                            self.diagnosticsStore.finishSession(
+                                sessionID: session.id,
+                                exitCode: 0,
+                                wasTerminatedByUser: true,
+                                filteredErrors: errors
+                            )
                             session.markEmbeddedClosed()
                             self.webControllers.removeValue(forKey: game.id)
                             self.activeSessions.removeAll { $0.id == session.id }
@@ -968,6 +1014,30 @@ public final class AppState {
                     }
                 }
             }
+            let extManifest = SessionDiagnosticManifest(
+                sessionID: sessionID,
+                appVersion: appUpdateManager.currentVersion.formatted,
+                appEdition: hardwareProfile.editionLabel,
+                hardware: hardwareProfile,
+                gameID: game.id,
+                gameTitle: game.displayTitle,
+                gameEngine: game.engine.rawValue,
+                gameRootPath: game.rootURL.path,
+                saveDirectoryPath: saveDir.path,
+                backend: plan.backend.rawValue,
+                executablePath: plan.executableURL?.path,
+                arguments: plan.arguments,
+                workingDirectoryPath: plan.workingDirectoryURL.path,
+                environment: plan.environment,
+                winePrefixPath: effectivePrefixURL?.path,
+                generatedConfigPath: plan.generatedConfigURL?.path,
+                launchNotes: plan.notes
+            )
+            diagnosticsStore.beginSession(manifest: extManifest)
+            let extDiagStore = diagnosticsStore
+            session.onRawLogChunk = { chunk in
+                extDiagStore.appendLog(sessionID: sessionID, chunk: chunk)
+            }
             activeSessions.append(session)
 
             do {
@@ -977,6 +1047,14 @@ public final class AppState {
                         self.syncTelemetrySessions()
                         self.onSessionsChanged?()
                         self.onMenuBarPinsChanged?()
+                        let filteredErrs = LaunchDiagnosticsAnalyzer.filterLogNoise(session.logs)
+                            .filter { $0.lowercased().contains("error") || $0.lowercased().contains("err:") || $0.lowercased().contains("failed") || $0.lowercased().contains("exception") || $0.lowercased().contains("dyld") }
+                        self.diagnosticsStore.finishSession(
+                            sessionID: session.id,
+                            exitCode: session.exitCode,
+                            wasTerminatedByUser: session.wasTerminatedByUser,
+                            filteredErrors: filteredErrs
+                        )
                         if !session.wasTerminatedByUser, let code = session.exitCode, code != 0 {
                             if let report = LaunchDiagnosticsAnalyzer.analyze(
                                 game: game,
@@ -1275,6 +1353,202 @@ public final class AppState {
         }
     }
 
+    public func exportSigningCertificateP12(passphrase: String) {
+        let panel = NSSavePanel()
+        panel.title = t("导出加密签名证书 (.p12)", "Export Encrypted Signing Certificate (.p12)")
+        panel.nameFieldStringValue = "Playfolio-Local-Signing.p12"
+        panel.allowedContentTypes = [UTType(filenameExtension: "p12") ?? .data]
+        FilePanelPresenter.presentSave(panel) { [weak self] response, url in
+            guard response == .OK, let url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.localSigningManager.exportSigningIdentityP12(to: url, passphrase: passphrase, language: self.lang) { success in
+                    if success {
+                        self.flashSettingsNotice(self.t("已导出 .p12 签名证书 ✓", "Exported .p12 signing cert ✓"))
+                    }
+                }
+            }
+        }
+    }
+
+    public func importSigningCertificateP12(passphrase: String) {
+        let panel = NSOpenPanel()
+        panel.title = t("导入签名证书 (.p12)", "Import Signing Certificate (.p12)")
+        panel.allowedContentTypes = [UTType(filenameExtension: "p12") ?? .data]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        FilePanelPresenter.presentOpen(panel) { [weak self] response, urls in
+            guard response == .OK, let url = urls.first else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.localSigningManager.importSigningIdentityP12(from: url, passphrase: passphrase, language: self.lang) { success in
+                    if success {
+                        self.flashSettingsNotice(self.t("已导入 .p12 并重签 ✓", "Imported .p12 & re-signed ✓"))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Transactional Configuration Undo/Redo, Checkpoints & Undoable Resets
+
+    public func currentConfigurationState() -> AppConfigurationState {
+        AppConfigurationState(settings: settings.makeSnapshot(), translation: translationSettings)
+    }
+
+    public func applyConfigurationState(_ state: AppConfigurationState) {
+        settings.applySnapshot(state.settings)
+        settings.flushPersistence()
+        translationSettings = state.translation
+        for controller in webControllers.values {
+            controller.updateLanguage(settings.appLanguage)
+        }
+        ocrController?.updateLanguage(settings.appLanguage)
+        applyAppearanceAndHoverStyle()
+        syncPopoverStudioFromSettings(force: true)
+        notifyPopoverLayoutChanged()
+        onLanguageChanged?()
+    }
+
+    public func recordSettingsChange(
+        scope: ConfigUndoScope,
+        coalesceKey: String? = nil,
+        titleZh: String,
+        titleEn: String,
+        mutate: () -> Void
+    ) {
+        let before = currentConfigurationState()
+        mutate()
+        let after = currentConfigurationState()
+        configUndoManager.record(
+            scope: scope,
+            coalesceKey: coalesceKey,
+            titleZh: titleZh,
+            titleEn: titleEn,
+            before: before,
+            after: after
+        )
+    }
+
+    public func undoConfigurationChange() {
+        guard let entry = configUndoManager.undo() else { return }
+        applyConfigurationState(entry.before)
+        let msg = t("已撤回：\(entry.titleZh)", "Undid: \(entry.titleEn)")
+        if selectedSidebar == .settings {
+            flashSettingsNotice(msg)
+        } else {
+            showToast(msg)
+        }
+    }
+
+    public func redoConfigurationChange() {
+        guard let entry = configUndoManager.redo() else { return }
+        applyConfigurationState(entry.after)
+        let msg = t("已重做：\(entry.titleZh)", "Redid: \(entry.titleEn)")
+        if selectedSidebar == .settings {
+            flashSettingsNotice(msg)
+        } else {
+            showToast(msg)
+        }
+    }
+
+    public func refreshCheckpoints() {
+        recentCheckpoints = checkpointManager.listCheckpoints()
+    }
+
+    private func createAutoCheckpoint(reason: String) {
+        let envelope = HakuPlayBackupEnvelope(
+            appEdition: hardwareProfile.editionLabel,
+            appVersion: appUpdateManager.currentVersion.formatted,
+            settings: settings.makeSnapshot(),
+            translation: TranslationBackupSnapshot(from: translationSettings, includeAPIKey: false),
+            gameRecipes: games.isEmpty ? nil : games.map(GameRecipeBackup.init(from:))
+        )
+        _ = try? checkpointManager.saveCheckpoint(reason: reason, envelope: envelope)
+        refreshCheckpoints()
+    }
+
+    public func restoreCheckpoint(_ info: SettingsCheckpointInfo) {
+        do {
+            createAutoCheckpoint(reason: t("恢复检查点前自动保存", "Auto-backup before checkpoint restore"))
+            let envelope = try checkpointManager.loadCheckpoint(info)
+            let before = currentConfigurationState()
+            settings.applySnapshot(envelope.settings)
+            settings.flushPersistence()
+            if let trans = envelope.translation {
+                translationSettings = trans.applying(to: translationSettings)
+            }
+            let after = currentConfigurationState()
+            configUndoManager.record(
+                scope: .allSettings,
+                titleZh: "恢复检查点「\(info.reason)」",
+                titleEn: "Restore checkpoint \"\(info.reason)\"",
+                before: before,
+                after: after
+            )
+            applyConfigurationState(after)
+            flashSettingsNotice(t("已恢复检查点（可 ⌘Z 撤回）", "Checkpoint restored (undo with ⌘Z)"))
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    public func resetSettingsTabToDefaults(_ tab: SettingsTab) {
+        let scope: ConfigUndoScope
+        let zhLabel: String
+        let enLabel: String
+        switch tab {
+        case .general:
+            scope = .general
+            zhLabel = "恢复「常规与生命周期」默认设置"
+            enLabel = "Reset General settings to defaults"
+        case .popoverStudio:
+            scope = .appearanceAndPopover
+            zhLabel = "恢复「外观与菜单栏弹窗」默认设置"
+            enLabel = "Reset Appearance & Popover to defaults"
+        case .gameplayBoost:
+            scope = .gameplayAndBoost
+            zhLabel = "恢复「游戏增强与快捷键」默认设置"
+            enLabel = "Reset Boost & Runtime defaults"
+        }
+        createAutoCheckpoint(reason: zhLabel)
+        recordSettingsChange(scope: scope, titleZh: zhLabel, titleEn: enLabel) {
+            switch tab {
+            case .general:
+                settings.resetGeneralToDefaults(preservingOnboarding: true)
+            case .popoverStudio:
+                settings.resetAppearanceAndPopoverToDefaults()
+            case .gameplayBoost:
+                settings.resetGameplayBoostToDefaults()
+            }
+        }
+        applyConfigurationState(currentConfigurationState())
+        flashSettingsNotice(t("已恢复本页默认设置 · 可按 ⌘Z 撤回", "Reset tab to defaults · Undo with ⌘Z"))
+    }
+
+    public func resetAllSettingsToDefaults() {
+        createAutoCheckpoint(reason: "一键恢复全部默认设置前")
+        recordSettingsChange(
+            scope: .allSettings,
+            titleZh: "一键恢复全部默认设置",
+            titleEn: "Reset all settings to defaults"
+        ) {
+            settings.resetAllToDefaults(preservingOnboarding: true)
+        }
+        applyConfigurationState(currentConfigurationState())
+        flashSettingsNotice(t("已恢复全部默认设置（游戏与存档已保留）· 可按 ⌘Z 撤回", "All settings reset (games & saves kept) · Undo with ⌘Z"))
+    }
+
+    public func revealDiagnosticsFolderInFinder() {
+        try? FileManager.default.createDirectory(at: diagnosticsStore.rootURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(diagnosticsStore.rootURL)
+    }
+
+    public func revealBackupsFolderInFinder() {
+        try? FileManager.default.createDirectory(at: checkpointManager.directoryURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(checkpointManager.directoryURL)
+    }
+
     public func flashSettingsNotice(_ message: String) {
         settingsInlineNotice = message
         Task {
@@ -1329,6 +1603,8 @@ public final class AppState {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
+                    self.createAutoCheckpoint(reason: self.t("导入外部备份前自动保存", "Auto-backup before importing settings backup"))
+                    let beforeState = self.currentConfigurationState()
                     let data = try Data(contentsOf: url)
                     var updatedTranslation = self.translationSettings
                     let importOut = try self.settings.importBackupData(
@@ -1337,6 +1613,14 @@ public final class AppState {
                         existingGames: self.games
                     )
                     self.translationSettings = updatedTranslation
+                    let afterState = self.currentConfigurationState()
+                    self.configUndoManager.record(
+                        scope: .allSettings,
+                        titleZh: "导入设置备份「\(url.lastPathComponent)」",
+                        titleEn: "Import backup \"\(url.lastPathComponent)\"",
+                        before: beforeState,
+                        after: afterState
+                    )
                     for game in importOut.updatedGames {
                         try? await self.libraryStore.addOrUpdate(game)
                     }

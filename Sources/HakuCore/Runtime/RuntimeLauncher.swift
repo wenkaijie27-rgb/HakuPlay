@@ -517,6 +517,7 @@ public final class RunningSession: Identifiable {
     private var onExit: (@MainActor (TimeInterval) -> Void)?
     public var onProcessStarted: (@MainActor (pid_t) -> Void)?
     public var onLogsAppended: (@MainActor (String) -> Void)?
+    public var onRawLogChunk: (@MainActor (String) -> Void)?
     private let pipeBuffer = PipeLogBuffer()
 
     public init(id: UUID = UUID(), game: GameEntry, backend: RuntimeBackend, startedAt: Date = Date()) {
@@ -608,6 +609,7 @@ public final class RunningSession: Identifiable {
     }
 
     public func appendLog(_ text: String) {
+        onRawLogChunk?(text)
         logs.append(text)
         if logs.utf8.count > 80_000 {
             logs = String(logs.suffix(60_000))

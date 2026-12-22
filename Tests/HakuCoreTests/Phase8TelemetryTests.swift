@@ -142,7 +142,7 @@ struct Phase8TelemetryTests {
         var trans = TranslationSettings()
         let (summary, _) = try dst.importBackupData(data, translationSettings: &trans)
 
-        #expect(summary.restoredSettingCount == 27)
+        #expect(summary.restoredSettingCount == 30)
         #expect(dst.pinnedMenuBarItems == [.localOCR, .fps, .memory])
         #expect(dst.showTelemetryInMenuBarOnlyWhenGaming == false)
     }

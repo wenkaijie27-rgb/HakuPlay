@@ -44,6 +44,9 @@ public final class AppSettings {
         var catalogSources: [GameCatalogSource] = GameSourceCatalog.defaultPresets()
         var communityFeeds: [CommunityFeedSource] = []
         var runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()
+        var showAdvancedDeveloperTools: Bool = false
+        var localSourceRepoPath: String = ""
+        var enableLocalMCPServer: Bool = false
 
         init() {}
 
@@ -85,12 +88,18 @@ public final class AppSettings {
             catalogSources = try c.decodeIfPresent([GameCatalogSource].self, forKey: .catalogSources) ?? GameSourceCatalog.defaultPresets()
             communityFeeds = try c.decodeIfPresent([CommunityFeedSource].self, forKey: .communityFeeds) ?? []
             runtimeDefaults = try c.decodeIfPresent(GlobalRuntimeDefaults.self, forKey: .runtimeDefaults) ?? GlobalRuntimeDefaults()
+            showAdvancedDeveloperTools = try c.decodeIfPresent(Bool.self, forKey: .showAdvancedDeveloperTools) ?? false
+            localSourceRepoPath = try c.decodeIfPresent(String.self, forKey: .localSourceRepoPath) ?? ""
+            enableLocalMCPServer = try c.decodeIfPresent(Bool.self, forKey: .enableLocalMCPServer) ?? false
         }
     }
 
     private let defaults: UserDefaults
+    private let persistenceDebounceSeconds: TimeInterval
     private var isLoading = false
     @ObservationIgnored private var storedPayload: StoragePayload
+    @ObservationIgnored private var pendingPersistTask: Task<Void, Never>?
+    @ObservationIgnored private var hasPendingPersist = false
 
     public var appLanguage: AppLanguage {
         didSet { storedPayload.appLanguage = appLanguage; persistPayload() }
@@ -249,8 +258,21 @@ public final class AppSettings {
         didSet { storedPayload.runtimeDefaults = runtimeDefaults; persistPayload() }
     }
 
-    public init(defaults: UserDefaults = .standard) {
+    public var showAdvancedDeveloperTools: Bool {
+        didSet { storedPayload.showAdvancedDeveloperTools = showAdvancedDeveloperTools; persistPayload() }
+    }
+
+    public var localSourceRepoPath: String {
+        didSet { storedPayload.localSourceRepoPath = localSourceRepoPath; persistPayload() }
+    }
+
+    public var enableLocalMCPServer: Bool {
+        didSet { storedPayload.enableLocalMCPServer = enableLocalMCPServer; persistPayload() }
+    }
+
+    public init(defaults: UserDefaults = .standard, persistenceDebounceSeconds: TimeInterval = 0) {
         self.defaults = defaults
+        self.persistenceDebounceSeconds = max(0, persistenceDebounceSeconds)
         let decodedPayload: StoragePayload
         if let data = defaults.data(forKey: Self.defaultsKey),
            let decoded = try? JSONDecoder().decode(StoragePayload.self, from: data) {
@@ -303,6 +325,9 @@ public final class AppSettings {
         self.catalogSources = normalizedPayload.catalogSources
         self.communityFeeds = normalizedPayload.communityFeeds
         self.runtimeDefaults = normalizedPayload.runtimeDefaults
+        self.showAdvancedDeveloperTools = normalizedPayload.showAdvancedDeveloperTools
+        self.localSourceRepoPath = normalizedPayload.localSourceRepoPath
+        self.enableLocalMCPServer = normalizedPayload.enableLocalMCPServer
         self.isLoading = false
     }
 
@@ -376,8 +401,92 @@ public final class AppSettings {
         catalogSources = Self.mergePresets(with: incoming)
     }
 
+    public func resetGeneralToDefaults(preservingOnboarding: Bool = true) {
+        let prevOnboarding = hasCompletedOnboarding
+        appLanguage = .system
+        keepResidentInMenuBar = true
+        confirmQuitWithRunningGames = true
+        autoCheckAppUpdates = true
+        autoDownloadAppUpdates = true
+        showAdvancedDeveloperTools = false
+        localSourceRepoPath = ""
+        enableLocalMCPServer = false
+        if preservingOnboarding {
+            hasCompletedOnboarding = prevOnboarding
+        }
+        flushPersistence()
+    }
+
+    public func resetAppearanceAndPopoverToDefaults() {
+        appAppearanceMode = .system
+        buttonHoverStyle = .appleTVParallax
+        resetPopoverLayout()
+        pinnedMenuBarItems = []
+        showTelemetryInMenuBarOnlyWhenGaming = true
+        flushPersistence()
+    }
+
+    public func resetGameplayBoostToDefaults() {
+        defaultGameSpeed = 1.0
+        defaultGameVolume = 1.0
+        defaultStartMuted = false
+        autoSnapshotBeforeTrainer = true
+        enhancementMode = .original
+        enhancementLimit = .window
+        defaultUpscaleFactor = .off1x
+        upscaleStyle = .artworkAndText
+        sessionBarLayout = nil
+        sessionPopupLayout = nil
+        showSessionBarFPS = true
+        showSessionBarMemory = true
+        showSessionBarCPU = false
+        showSessionBarSpeed = true
+        showSessionBarAudio = true
+        showSessionBarUpscale = true
+        showSessionBarLogs = true
+        runtimeDefaults = GlobalRuntimeDefaults()
+        flushPersistence()
+    }
+
+    public func resetAllToDefaults(preservingOnboarding: Bool = true) {
+        isLoading = true
+        let prevOnboarding = hasCompletedOnboarding
+        resetGeneralToDefaults(preservingOnboarding: preservingOnboarding)
+        resetAppearanceAndPopoverToDefaults()
+        resetGameplayBoostToDefaults()
+        if preservingOnboarding {
+            hasCompletedOnboarding = prevOnboarding
+        }
+        isLoading = false
+        persistPayloadNow()
+    }
+
+    public func flushPersistence() {
+        pendingPersistTask?.cancel()
+        pendingPersistTask = nil
+        guard hasPendingPersist else { return }
+        persistPayloadNow()
+    }
+
     private func persistPayload() {
         guard !isLoading else { return }
+        if persistenceDebounceSeconds <= 0 {
+            persistPayloadNow()
+            return
+        }
+        hasPendingPersist = true
+        pendingPersistTask?.cancel()
+        let delay = persistenceDebounceSeconds
+        pendingPersistTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.persistPayloadNow()
+        }
+    }
+
+    private func persistPayloadNow() {
+        hasPendingPersist = false
+        pendingPersistTask = nil
         if let data = try? JSONEncoder().encode(storedPayload) {
             defaults.set(data, forKey: Self.defaultsKey)
         }

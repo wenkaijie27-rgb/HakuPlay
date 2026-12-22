@@ -3,6 +3,7 @@ import Observation
 
 public enum AppSignatureStatus: Equatable, Sendable {
     case persistentLocal(identity: String)
+    case persistentForeign(identity: String)
     case adHoc
     case developmentRun
     case readOnlyBundle
@@ -17,6 +18,8 @@ public enum AppSignatureStatus: Equatable, Sendable {
         switch self {
         case .persistentLocal:
             return L10n.t("持久签名已启用 ✓", "Persistent Signing ✓", lang)
+        case .persistentForeign:
+            return L10n.t("外机持久签名 (建议转本机)", "Signed on Another Mac (Re-sign Recommended)", lang)
         case .adHoc:
             return L10n.t("临时签名 (更新将重置权限)", "Ad-hoc Signed (Resets Permissions on Update)", lang)
         case .developmentRun:
@@ -54,9 +57,200 @@ public final class LocalSigningManager {
         Task { [weak self] in
             let parsed = await Task.detached(priority: .utility) { () -> AppSignatureStatus in
                 let result = Self.runProcess(executable: "/usr/bin/codesign", arguments: ["-dvv", bundlePath])
-                return Self.parseCodesignAuthority(from: result.output)
+                let authorityStatus = Self.parseCodesignAuthority(from: result.output)
+                let bundleHash = Self.extractBundleLeafCertSHA1(appBundlePath: bundlePath)
+                let localHashes = Self.findLocalKeychainCertSHA1Hashes()
+                return Self.classifySignatureStatus(
+                    authorityStatus: authorityStatus,
+                    bundleCertSHA1: bundleHash,
+                    localKeychainHashes: localHashes
+                )
             }.value
             self?.status = parsed
+        }
+    }
+
+    public func exportSigningIdentityP12(
+        to destinationURL: URL,
+        passphrase: String,
+        language: AppLanguage,
+        onFinished: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        let trimmedPass = passphrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPass.isEmpty else {
+            statusMessage = L10n.t("导出失败：请先输入加密密码。", "Export failed: passphrase cannot be empty.", language)
+            onFinished?(false)
+            return
+        }
+        guard !isSigning else { return }
+        isSigning = true
+        statusMessage = L10n.t("正在准备并导出加密签名证书 (.p12)…", "Preparing encrypted signing certificate (.p12)…", language)
+
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isSigning = false }
+
+            let keychainPath = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Keychains/login.keychain-db")
+                .path
+            let ensureScript = Self.makeEnsureSigningIdentityScript(keychainPath: keychainPath)
+            let ensureRes = await Task.detached(priority: .userInitiated) {
+                Self.runProcess(executable: "/bin/bash", arguments: ["-c", ensureScript])
+            }.value
+            guard ensureRes.code == 0 else {
+                let detail = ensureRes.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.statusMessage = L10n.t(
+                    "证书准备失败：\(detail.isEmpty ? "exit \(ensureRes.code)" : detail)",
+                    "Certificate preparation failed: \(detail.isEmpty ? "exit \(ensureRes.code)" : detail)",
+                    language
+                )
+                onFinished?(false)
+                return
+            }
+
+            let exportRes = await Task.detached(priority: .userInitiated) {
+                Self.runProcess(
+                    executable: "/usr/bin/security",
+                    arguments: [
+                        "export",
+                        "-k", keychainPath,
+                        "-t", "identities",
+                        "-f", "pkcs12",
+                        "-P", trimmedPass,
+                        "-o", destinationURL.path
+                    ]
+                )
+            }.value
+
+            if exportRes.code == 0 {
+                self.statusMessage = L10n.t(
+                    "已导出加密签名证书 (.p12) ✓：可在另一台 Mac 导入以共享持久签名身份。",
+                    "Exported encrypted signing certificate (.p12) ✓: import on another Mac to share your persistent signing identity.",
+                    language
+                )
+                onFinished?(true)
+            } else {
+                let detail = exportRes.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.statusMessage = L10n.t(
+                    "导出 .p12 失败：\(detail.isEmpty ? "exit \(exportRes.code)" : detail)",
+                    "Failed to export .p12: \(detail.isEmpty ? "exit \(exportRes.code)" : detail)",
+                    language
+                )
+                onFinished?(false)
+            }
+        }
+    }
+
+    public func importSigningIdentityP12(
+        from sourceURL: URL,
+        passphrase: String,
+        language: AppLanguage,
+        onFinished: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        let trimmedPass = passphrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPass.isEmpty else {
+            statusMessage = L10n.t("导入失败：请输入证书密码。", "Import failed: passphrase cannot be empty.", language)
+            onFinished?(false)
+            return
+        }
+        guard !isSigning else { return }
+        isSigning = true
+        statusMessage = L10n.t("正在导入签名证书 (.p12) 并重签应用…", "Importing signing certificate (.p12) and re-signing app…", language)
+
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isSigning = false }
+
+            let keychainPath = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Keychains/login.keychain-db")
+                .path
+            let importRes = await Task.detached(priority: .userInitiated) {
+                Self.runProcess(
+                    executable: "/usr/bin/security",
+                    arguments: [
+                        "import", sourceURL.path,
+                        "-k", keychainPath,
+                        "-P", trimmedPass,
+                        "-T", "/usr/bin/codesign",
+                        "-A"
+                    ]
+                )
+            }.value
+
+            guard importRes.code == 0 else {
+                let detail = importRes.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.statusMessage = L10n.t(
+                    "导入 .p12 失败（请核对密码）：\(detail.isEmpty ? "exit \(importRes.code)" : detail)",
+                    "Failed to import .p12 (verify passphrase): \(detail.isEmpty ? "exit \(importRes.code)" : detail)",
+                    language
+                )
+                onFinished?(false)
+                return
+            }
+
+            let ensureScript = Self.makeEnsureSigningIdentityScript(keychainPath: keychainPath)
+            let ensureRes = await Task.detached(priority: .userInitiated) {
+                Self.runProcess(executable: "/bin/bash", arguments: ["-c", ensureScript])
+            }.value
+            guard ensureRes.code == 0, let identityHash = Self.extractIdentityHash(from: ensureRes.output) else {
+                self.statusMessage = L10n.t(
+                    "证书已导入，但未在钥匙串中找到可用的签名身份。",
+                    "Certificate imported, but no usable signing identity was found in keychain.",
+                    language
+                )
+                onFinished?(false)
+                return
+            }
+
+            let bundlePath = Bundle.main.bundlePath
+            guard bundlePath.hasSuffix(".app"),
+                  !bundlePath.contains("/AppTranslocation/"),
+                  !bundlePath.hasPrefix("/Volumes/") else {
+                self.statusMessage = L10n.t(
+                    "签名证书已导入 ✓（将应用移至 /Applications 后即可自动重签）。",
+                    "Signing certificate imported ✓ (move app to /Applications to re-sign).",
+                    language
+                )
+                self.refreshSignatureStatus()
+                onFinished?(true)
+                return
+            }
+
+            let signScript = Self.makeSignAppBundleScript(
+                appBundlePath: bundlePath,
+                identityHash: identityHash,
+                keychainPath: keychainPath
+            )
+            let fm = FileManager.default
+            let macOSDir = (bundlePath as NSString).appendingPathComponent("Contents/MacOS")
+            let isWritable = fm.isWritableFile(atPath: bundlePath) && fm.isWritableFile(atPath: macOSDir)
+            let ok: Bool
+            if isWritable {
+                ok = await Task.detached(priority: .userInitiated) {
+                    Self.runProcess(executable: "/bin/bash", arguments: ["-c", signScript]).code == 0
+                }.value
+            } else {
+                ok = await Task.detached(priority: .userInitiated) {
+                    Self.runAdminShellScript(signScript).code == 0
+                }.value
+            }
+
+            if ok {
+                self.statusMessage = L10n.t(
+                    "已导入签名证书并重签当前应用 ✓（多台 Mac 现已共享同一持久签名身份）。",
+                    "Imported signing certificate & re-signed app ✓ (both Macs now share the same persistent signing identity).",
+                    language
+                )
+                self.refreshSignatureStatus()
+                onFinished?(true)
+            } else {
+                self.statusMessage = L10n.t(
+                    "证书已导入，但重签当前应用失败，请点击「启用本地持久签名」重试。",
+                    "Certificate imported, but re-signing failed. Click Enable Persistent Signing to retry.",
+                    language
+                )
+                onFinished?(false)
+            }
         }
     }
 
@@ -207,6 +401,24 @@ public final class LocalSigningManager {
         return .unknown(output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    public nonisolated static func classifySignatureStatus(
+        authorityStatus: AppSignatureStatus,
+        bundleCertSHA1: String?,
+        localKeychainHashes: Set<String>
+    ) -> AppSignatureStatus {
+        guard case .persistentLocal(let identity) = authorityStatus,
+              identity.contains(certificateCommonName) else {
+            return authorityStatus
+        }
+        if let bundleCertSHA1 = bundleCertSHA1?.uppercased(), !bundleCertSHA1.isEmpty {
+            let normalizedLocal = Set(localKeychainHashes.map { $0.uppercased() })
+            if !normalizedLocal.contains(bundleCertSHA1) {
+                return .persistentForeign(identity: identity)
+            }
+        }
+        return authorityStatus
+    }
+
     public nonisolated static func extractIdentityHash(from output: String) -> String? {
         for line in output.components(separatedBy: .newlines).reversed() {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -306,12 +518,61 @@ public final class LocalSigningManager {
         HASH='\(escapedHash)'
         KEYCHAIN='\(escapedKeychain)'
         xattr -cr "$APP" 2>/dev/null || true
+        if [ -d "$APP/Contents/Frameworks" ]; then
+          for lib in "$APP/Contents/Frameworks/"*.dylib; do
+            [ -f "$lib" ] && codesign --force --sign "$HASH" --keychain "$KEYCHAIN" "$lib"
+          done
+        fi
         for bin in "$APP/Contents/MacOS/"*; do
           [ -f "$bin" ] && codesign --force --sign "$HASH" --keychain "$KEYCHAIN" "$bin"
         done
         codesign --force --sign "$HASH" --keychain "$KEYCHAIN" "$APP"
         codesign --verify --deep --strict "$APP"
         """
+    }
+
+    private nonisolated static func extractBundleLeafCertSHA1(appBundlePath: String) -> String? {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("playfolio_cert_\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+        let prefix = tmpDir.appendingPathComponent("cert").path
+        let extract = runProcess(
+            executable: "/usr/bin/codesign",
+            arguments: ["-d", "--extract-certificates=\(prefix)", appBundlePath]
+        )
+        guard extract.code == 0 else { return nil }
+        let leafPath = prefix + "0"
+        guard fm.fileExists(atPath: leafPath) else { return nil }
+        let fp = runProcess(
+            executable: "/usr/bin/openssl",
+            arguments: ["x509", "-inform", "DER", "-in", leafPath, "-noout", "-fingerprint", "-sha1"]
+        )
+        guard fp.code == 0 else { return nil }
+        let raw = fp.output.components(separatedBy: "=").last ?? ""
+        let hex = raw.replacingOccurrences(of: ":", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return hex.count == 40 ? hex : nil
+    }
+
+    private nonisolated static func findLocalKeychainCertSHA1Hashes() -> Set<String> {
+        let keychainPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Keychains/login.keychain-db")
+            .path
+        let res = runProcess(
+            executable: "/usr/bin/security",
+            arguments: ["find-identity", "-p", "codesigning", keychainPath]
+        )
+        var hashes: Set<String> = []
+        for line in res.output.components(separatedBy: .newlines) where line.contains(certificateCommonName) {
+            let parts = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
+            if parts.count >= 2 {
+                let candidate = String(parts[1]).uppercased()
+                if candidate.count == 40, candidate.allSatisfy({ $0.isHexDigit }) {
+                    hashes.insert(candidate)
+                }
+            }
+        }
+        return hashes
     }
 
     // MARK: - Subprocess Helpers

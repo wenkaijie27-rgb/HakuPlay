@@ -159,6 +159,11 @@ chmod +x "$MACOS_DIR/Playfolio"
 cp -X "$COMPANION_DYLIB" "$FRAMEWORKS_DIR/libHakuCompanion.dylib"
 chmod +x "$FRAMEWORKS_DIR/libHakuCompanion.dylib"
 cp -X "$INFO_PLIST" "$CONTENTS_DIR/Info.plist"
+GIT_COMMIT="$(git -C "$ROOT_DIR" rev-parse --short=12 HEAD 2>/dev/null || echo "unknown")"
+/usr/libexec/PlistBuddy -c "Delete :PlayfolioGitCommit" "$CONTENTS_DIR/Info.plist" >/dev/null 2>&1 || true
+/usr/libexec/PlistBuddy -c "Add :PlayfolioGitCommit string $GIT_COMMIT" "$CONTENTS_DIR/Info.plist"
+/usr/libexec/PlistBuddy -c "Delete :PlayfolioGitRepoURL" "$CONTENTS_DIR/Info.plist" >/dev/null 2>&1 || true
+/usr/libexec/PlistBuddy -c "Add :PlayfolioGitRepoURL string https://github.com/wenkaijie27-rgb/HakuPlay" "$CONTENTS_DIR/Info.plist"
 cp -X "$ICNS_FILE" "$BUNDLE_RESOURCES_DIR/AppIcon.icns"
 cp -X "$RESOURCES_DIR/AppIconNight.icns" "$BUNDLE_RESOURCES_DIR/AppIconNight.icns"
 # Full Xcode can embed layered Icon Composer renditions for system appearances.

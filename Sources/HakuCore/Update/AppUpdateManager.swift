@@ -533,21 +533,101 @@ public final class AppUpdateManager {
         )
     }
 
+    public nonisolated static func parseTagFromRedirectURL(_ url: URL) -> String? {
+        let components = url.pathComponents
+        guard let tagIdx = components.firstIndex(of: "tag"),
+              tagIdx + 1 < components.count else {
+            return nil
+        }
+        let candidate = components[tagIdx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty, SemanticVersion(parsing: candidate) != nil else {
+            return nil
+        }
+        return candidate
+    }
+
+    public nonisolated static func synthesizeFallbackRelease(
+        tagName: String,
+        edition: AppEdition,
+        repositorySlug: String
+    ) -> AppReleaseInfo? {
+        guard let version = SemanticVersion(parsing: tagName) else { return nil }
+        let ver = version.formatted
+        let assetName = edition == .lite
+            ? "Playfolio-Lite-\(ver)-x86_64-macOS26.zip"
+            : "Playfolio-\(ver)-arm64-macOS27.zip"
+        let htmlURL = URL(string: "https://github.com/\(repositorySlug)/releases/tag/\(tagName)")
+            ?? URL(string: "https://github.com/\(repositorySlug)/releases")!
+        let dlURL = URL(string: "https://github.com/\(repositorySlug)/releases/download/\(tagName)/\(assetName)")
+        return AppReleaseInfo(
+            tagName: tagName,
+            version: version,
+            releaseNotes: "",
+            publishedAt: "",
+            htmlURL: htmlURL,
+            assetName: assetName,
+            assetDownloadURL: dlURL,
+            assetSizeBytes: 0
+        )
+    }
+
     private nonisolated static func fetchLatestRelease(
         edition: AppEdition,
         repositorySlug: String
     ) async throws -> AppReleaseInfo {
         let apiURL = URL(string: "https://api.github.com/repos/\(repositorySlug)/releases/latest")!
+        let etagKey = "HakuPlay.UpdateETag.\(repositorySlug).\(edition.rawValue)"
+        let cacheDataKey = "HakuPlay.UpdateCache.\(repositorySlug).\(edition.rawValue)"
+
         var req = URLRequest(url: apiURL, timeoutInterval: 15)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Playfolio-Updater", forHTTPHeaderField: "User-Agent")
+        if let cachedETag = UserDefaults.standard.string(forKey: etagKey), !cachedETag.isEmpty {
+            req.setValue(cachedETag, forHTTPHeaderField: "If-None-Match")
+        }
+
         let (data, response) = try await URLSession.shared.data(for: req)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 304,
+               let cachedData = UserDefaults.standard.data(forKey: cacheDataKey) {
+                return try parseLatestRelease(data: cachedData, edition: edition, repositorySlug: repositorySlug)
+            }
+            if (200...299).contains(http.statusCode) {
+                if let etag = http.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+                    UserDefaults.standard.set(etag, forKey: etagKey)
+                    UserDefaults.standard.set(data, forKey: cacheDataKey)
+                }
+                return try parseLatestRelease(data: data, edition: edition, repositorySlug: repositorySlug)
+            }
+            if http.statusCode == 403 || http.statusCode == 429 {
+                if let fallback = try? await fetchLatestReleaseViaWebRedirect(edition: edition, repositorySlug: repositorySlug) {
+                    return fallback
+                }
+            }
             throw NSError(domain: "HakuPlayUpdate", code: http.statusCode, userInfo: [
                 NSLocalizedDescriptionKey: "GitHub API HTTP \(http.statusCode)",
             ])
         }
         return try parseLatestRelease(data: data, edition: edition, repositorySlug: repositorySlug)
+    }
+
+    private nonisolated static func fetchLatestReleaseViaWebRedirect(
+        edition: AppEdition,
+        repositorySlug: String
+    ) async throws -> AppReleaseInfo {
+        let webURL = URL(string: "https://github.com/\(repositorySlug)/releases/latest")!
+        var req = URLRequest(url: webURL, timeoutInterval: 15)
+        req.httpMethod = "HEAD"
+        req.setValue("Playfolio-Updater", forHTTPHeaderField: "User-Agent")
+        let (_, response) = try await URLSession.shared.data(for: req)
+        if let finalURL = response.url,
+           let tagName = parseTagFromRedirectURL(finalURL),
+           let info = synthesizeFallbackRelease(tagName: tagName, edition: edition, repositorySlug: repositorySlug) {
+            return info
+        }
+        throw NSError(domain: "HakuPlayUpdate", code: 403, userInfo: [
+            NSLocalizedDescriptionKey: "GitHub API HTTP 403",
+        ])
     }
 
     private nonisolated static func locateAppBundle(in root: URL) -> URL? {
