@@ -610,6 +610,20 @@ struct SettingsSearchResultsView: View {
                 }
             ))
 
+        case .aiPromptStudio:
+            Button(t("复制最新 Prompt", "Copy Latest Prompt")) {
+                appState.copyAIDiagnosticPrompt(template: .guideMe)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+
+        case .aiFixPatchImport:
+            Button(t("前往导入...", "Open Studio...")) {
+                jumpTo(section: "diagnosticsAI")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
         case .localMCPServer:
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.enableLocalMCPServer },
@@ -617,6 +631,7 @@ struct SettingsSearchResultsView: View {
                     appState.recordSettingsChange(scope: .general, titleZh: "切换本地 MCP 调试服务", titleEn: "Toggle Local MCP Server") {
                         appState.settings.enableLocalMCPServer = val
                     }
+                    appState.syncLocalMCPServerState()
                 }
             ))
         }

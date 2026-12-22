@@ -52,6 +52,8 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
     case nwjsIsolateProfile
     case nwjsDisableGPU
     case diagnosticsFolder
+    case aiPromptStudio
+    case aiFixPatchImport
     case localMCPServer
 
     public var id: String { rawValue }
@@ -481,21 +483,39 @@ public enum SettingsSearchCatalog {
         ),
         SettingsSearchDescriptor(
             id: .diagnosticsFolder,
-            categoryZh: "高级与开发者工具", categoryEn: "Advanced & Developer Tools",
+            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
             titleZh: "持久化诊断黑匣子目录", titleEn: "Persistent Diagnostics Black-Box Folder",
             subtitleZh: "查看最近 30 次游戏会话的 manifest.json、runtime.log 与 errors.json",
             subtitleEn: "Browse manifest.json, runtime.log & errors.json for the last 30 sessions",
             keywords: ["diagnostics", "log", "crash", "manifest", "errors", "黑匣子", "诊断", "日志", "崩溃"],
-            isAdvanced: true, targetSection: "general"
+            isAdvanced: true, targetSection: "diagnosticsAI"
+        ),
+        SettingsSearchDescriptor(
+            id: .aiPromptStudio,
+            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
+            titleZh: "AI 排障提示词工作台 (Prompt Studio)", titleEn: "AI Diagnostic Prompt Studio",
+            subtitleZh: "一键复制含真实路径、源码链接与脱敏日志的排障提示词",
+            subtitleEn: "Copy curated troubleshooting prompts with local paths, pinned source URLs & redacted logs",
+            keywords: ["ai", "prompt", "llm", "chatgpt", "gemini", "claude", "codex", "antigravity", "提示词", "排障", "大模型"],
+            isAdvanced: true, targetSection: "diagnosticsAI"
+        ),
+        SettingsSearchDescriptor(
+            id: .aiFixPatchImport,
+            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
+            titleZh: "导入 AI 修复方案 (playfolio-fix.json)", titleEn: "Import AI Fix Patch (playfolio-fix.json)",
+            subtitleZh: "自动提取 ```json 代码块、拦截危险字段并预览 Diff（可 ⌘Z 撤回）",
+            subtitleEn: "Extract ```json replies, block unsafe keys, preview Diff & undo with ⌘Z",
+            keywords: ["playfolio-fix", "fix", "patch", "json", "diff", "修复", "方案", "导入", "补丁"],
+            isAdvanced: true, targetSection: "diagnosticsAI"
         ),
         SettingsSearchDescriptor(
             id: .localMCPServer,
-            categoryZh: "高级与开发者工具", categoryEn: "Advanced & Developer Tools",
-            titleZh: "本地只读 MCP 调试服务（预览）", titleEn: "Local Read-Only MCP Server (Opt-In)",
-            subtitleZh: "默认关闭；将在 Phase 14D 开放给本地 AI Agent 安全调用",
-            subtitleEn: "Off by default; reserved for opt-in local AI Agent debugging in Phase 14D",
-            keywords: ["mcp", "agent", "llm", "debug", "server", "localhost", "接口", "大模型", "调试"],
-            isAdvanced: true, targetSection: "general"
+            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
+            titleZh: "本地只读 MCP 调试服务（可选 · 默认关闭）", titleEn: "Local Read-Only MCP Server (Opt-In)",
+            subtitleZh: "仅监听 127.0.0.1（Bearer 鉴权），只读诊断 + 提案审批队列",
+            subtitleEn: "Binds 127.0.0.1 with Bearer auth; read-only tools + proposal approval queue",
+            keywords: ["mcp", "agent", "llm", "debug", "server", "localhost", "cli", "接口", "大模型", "调试"],
+            isAdvanced: true, targetSection: "diagnosticsAI"
         )
     ]
 

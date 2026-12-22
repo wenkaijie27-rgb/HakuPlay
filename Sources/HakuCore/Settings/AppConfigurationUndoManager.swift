@@ -4,10 +4,16 @@ import Observation
 public struct AppConfigurationState: Codable, Equatable, Sendable {
     public var settings: HakuPlaySettingsSnapshot
     public var translation: TranslationSettings
+    public var gameEntrySnapshots: [GameEntry]?
 
-    public init(settings: HakuPlaySettingsSnapshot, translation: TranslationSettings) {
+    public init(
+        settings: HakuPlaySettingsSnapshot,
+        translation: TranslationSettings,
+        gameEntrySnapshots: [GameEntry]? = nil
+    ) {
         self.settings = settings
         self.translation = translation
+        self.gameEntrySnapshots = gameEntrySnapshots
     }
 }
 

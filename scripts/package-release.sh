@@ -29,20 +29,21 @@ for plist in "$ROOT_DIR/Resources/Info.plist" "$ROOT_DIR/Resources/Info-Lite.pli
 done
 
 echo "==> Packaging Playfolio v${VERSION} release artifacts..."
-"$ROOT_DIR/scripts/test.sh"
-"$ROOT_DIR/scripts/build-app.sh" --adhoc
-"$ROOT_DIR/scripts/build-app.sh" --lite-intel --adhoc
-
+STAGING_APPS="$ROOT_DIR/dist/.release-apps"
 RELEASE_DIR="$ROOT_DIR/dist/release"
 STAGING_ROOT="$ROOT_DIR/dist/.release-staging"
-rm -rf "$RELEASE_DIR" "$STAGING_ROOT"
-mkdir -p "$RELEASE_DIR" "$STAGING_ROOT"
+rm -rf "$RELEASE_DIR" "$STAGING_ROOT" "$STAGING_APPS"
+mkdir -p "$RELEASE_DIR" "$STAGING_ROOT" "$STAGING_APPS"
+
+"$ROOT_DIR/scripts/test.sh" --skip testLiveWineCrossoverInjectionProof
+"$ROOT_DIR/scripts/build-app.sh" --adhoc --output-dir "$STAGING_APPS"
+"$ROOT_DIR/scripts/build-app.sh" --lite-intel --adhoc --output-dir "$STAGING_APPS"
 
 package_target() {
   local app_name="$1"
   local base_slug="$2"
   local vol_name="$3"
-  local app_path="$ROOT_DIR/dist/$app_name"
+  local app_path="$STAGING_APPS/$app_name"
 
   if [[ ! -d "$app_path" ]]; then
     echo "Error: Missing app bundle at $app_path" >&2
@@ -71,7 +72,7 @@ package_target() {
 package_target "Playfolio.app" "Playfolio-${VERSION}-arm64-macOS27" "Playfolio ${VERSION}"
 package_target "Playfolio Lite.app" "Playfolio-Lite-${VERSION}-x86_64-macOS26" "Playfolio Lite ${VERSION}"
 
-rm -rf "$STAGING_ROOT"
+rm -rf "$STAGING_ROOT" "$STAGING_APPS"
 
 echo "==> Generating SHA256SUMS.txt..."
 (

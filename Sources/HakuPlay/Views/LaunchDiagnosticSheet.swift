@@ -147,6 +147,21 @@ struct LaunchDiagnosticSheet: View {
                         .controlSize(.small)
                     }
                 }
+                Button {
+                    let matchingSession = appState.diagnosticsStore.listRecentSessions(limit: 20)
+                        .first(where: { $0.manifest.gameID == report.game.id })
+                    appState.copyAIDiagnosticPrompt(
+                        template: .guideMe,
+                        game: report.game,
+                        session: matchingSession,
+                        liveLogs: report.evidenceExcerpt,
+                        filteredErrors: [report.title, report.explanation]
+                    )
+                } label: {
+                    Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 Spacer(minLength: 0)
             }
             .padding(14)

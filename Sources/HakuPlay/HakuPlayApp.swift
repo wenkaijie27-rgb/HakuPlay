@@ -57,6 +57,7 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager.unregisterAll()
+        appState.localMCPServer.stop()
         appState.settings.flushPersistence()
         appState.diagnosticsStore.flushSync()
         appState.terminateAllRunningProcesses()
@@ -64,6 +65,17 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+@MainActor
+enum PlayfolioEntryPoint {
+    static func main() {
+        if PlayfolioCLIRunner.shouldHandle(arguments: CommandLine.arguments) {
+            let code = PlayfolioCLIRunner.run(arguments: CommandLine.arguments)
+            Foundation.exit(code)
+        }
+        PlayfolioApp.main()
+    }
+}
+
 struct PlayfolioApp: App {
     @NSApplicationDelegateAdaptor(HakuAppDelegate.self) private var appDelegate
 

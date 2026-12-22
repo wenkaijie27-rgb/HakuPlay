@@ -237,13 +237,23 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
+                case .diagnosticsAI:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            DiagnosticsAIView()
+                        }
+                        .frame(maxWidth: 860, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
                 }
             }
         }
         .onChange(of: appState.settings.showAdvancedDeveloperTools) { _, isOn in
-            if !isOn && appState.selectedSettingsTab == .advancedRuntimes {
+            if !isOn && (appState.selectedSettingsTab == .advancedRuntimes || appState.selectedSettingsTab == .diagnosticsAI) {
                 appState.selectedSettingsTab = .general
             }
+            appState.syncLocalMCPServerState()
         }
         .onAppear {
             appState.syncPopoverStudioFromSettings()

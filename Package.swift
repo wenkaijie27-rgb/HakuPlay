@@ -23,7 +23,8 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("IOKit"),
                 .linkedFramework("Metal"),
-                .linkedFramework("MetalFX")
+                .linkedFramework("MetalFX"),
+                .linkedFramework("Network")
             ]
         ),
         .target(

@@ -9,12 +9,12 @@
 
 ## 下载安装与旧版升级
 
-以下为 `v0.9.1` 双架构正式发布产物，请前往 [GitHub Releases](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 下载（校验和见随附 `SHA256SUMS.txt`）：
+以下为 `v0.9.2` 双架构正式发布产物，请前往 [GitHub Releases](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 下载（校验和见随附 `SHA256SUMS.txt`）：
 
 | 应用 | 平台要求 | 安装包 |
 |---|---|---|
-| **Playfolio** | Apple Silicon，macOS 27+ | `Playfolio-0.9.1-arm64-macOS27.dmg` / `.zip` |
-| **Playfolio Lite** | Intel (`x86_64`)，macOS 26+ | `Playfolio-Lite-0.9.1-x86_64-macOS26.dmg` / `.zip` |
+| **Playfolio** | Apple Silicon，macOS 27+ | `Playfolio-0.9.2-arm64-macOS27.dmg` / `.zip` |
+| **Playfolio Lite** | Intel (`x86_64`)，macOS 26+ | `Playfolio-Lite-0.9.2-x86_64-macOS26.dmg` / `.zip` |
 
 升级说明：
 - 升级前请保存游戏进度并退出运行中的游戏与旧版应用；在原设备、同一 macOS 用户下直接替换或打开新版即可。
@@ -22,7 +22,17 @@
 - **保留原有标识**：标准版与 Lite 版各自沿用原有 Bundle ID、设置域与本地持久签名身份（`HakuPlay Local Dev`）。首次从 ad-hoc 公开包覆盖安装时，macOS 可能需重新确认屏幕录制/辅助功能权限。
 - **配置备份 vs 存档备份**：JSON 设置备份迁移选项与游戏兼容配方（默认剥离 API Key）；游戏存档请使用新增的 **`.playfolio-save.zip` 便携存档归档**（或单独备份数据目录）。
 
-## 核心特性（`v0.9.1`）
+## 核心特性（`v0.9.2`）
+
+### 0. Phase 13.4–14D 全新能力
+- **HakuWebRuntime 系统性兼容大修**：同源 `haku-game://game/__haku_shim__.js` 彻底消除 `"Script error."` 匿名脱敏、修复 MV/MZ 启动期 `$gameParty === null` 崩溃、支持 `/save/` 虚拟路径、`.ogg`↔`.m4a` 双向音频回退、大文件分块编解码与无 `runModal()` `WKUIDelegate`；消除 Intel 主线程布局风暴并停止向 NW.js 注入伴生 dylib。
+- **全设置实时搜索、全局 Undo/Redo 与可撤回一键重置**：中英文多关键词检索并**原地直接修改**；50 步事务型撤回/重做（`⌘Z` / `⇧⌘Z`，滑块连续拖动自动合并，文本框内自动让位）；恢复本页/全部默认设置带确认弹窗、自动保留最近 10 份检查点且依然支持 `⌘Z` 撤回。
+- **Safari 式渐进式高级设置与真并发隔离**：默认隐藏高级选项，开启「显示高级设置与开发者工具」后解锁 **`高级引擎`**（9 引擎可视化默认参数 + 游戏级三态覆盖 + `customEnvironment` + `Resolved Launch Preview`）与 **`诊断与 AI 助手`**；`mkxp-z`（APFS CoW 独立代理与 `mkxp.json`）与 `NW.js`（独立 `--user-data-dir`）实现真多开零竞态。
+- **AI 排障工作台、`playfolio-fix.json`、`--cli` 与可选本地 MCP Server**：
+  - 3 套精调 Prompt 模板（引导我排障 / 本机 Agent 排查 / GitHub Issue），自动脱敏敏感密钥、折叠重复日志、附带真实绝对路径与 commit 固定源码链接；支持一键导出脱敏诊断包 `.zip` 与崩溃/日志页「复制给 AI 排障」。
+  - 支持直接粘贴大模型完整回复，自动提取 ```` ```json ```` `playfolio-fix.json` 代码块，强制拦截危险字段并展示逐项 Diff 预览，应用后可 `⌘Z` 撤回。
+  - 内置无界面只读命令行 `--cli`（`diagnose latest` / `list-games` / `inspect-game` / `schema overrides` / `validate-patch`）及默认关闭、仅绑定 `127.0.0.1` + Bearer 鉴权 + 弹窗审批提案队列的本地 MCP Server。
+- **更新抗限流与 `.p12` 跨机签名证书迁移**：GitHub Releases ETag `304` 缓存与 `403`/`429` 跳转回退；支持加密 `.p12` 导出/导入，多台 Mac 共享同一持久签名身份免重授 TCC 权限。
 
 ### 1. 单窗等比缩放与三模式画面增强（Metal / MetalFX / WebGL2）
 - **单窗等比自由缩放**：彻底移除旧版 ScreenCaptureKit 副窗录屏超分方案，通过零拷贝 `IOSurface → Metal` 在原游戏窗口内直接实现等比缩放与 4pt 边缘拖拽防误点保护，支持 `syncWindowColorSpace` 色彩空间保真与纹理失效黑屏自愈。

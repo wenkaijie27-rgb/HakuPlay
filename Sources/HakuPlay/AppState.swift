@@ -20,11 +20,14 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case popoverStudio
     case gameplayBoost
     case advancedRuntimes
+    case diagnosticsAI
 
     public var id: String { rawValue }
 
     public static func visibleTabs(showAdvanced: Bool) -> [SettingsTab] {
-        showAdvanced ? [.general, .popoverStudio, .gameplayBoost, .advancedRuntimes] : [.general, .popoverStudio, .gameplayBoost]
+        showAdvanced
+            ? [.general, .popoverStudio, .gameplayBoost, .advancedRuntimes, .diagnosticsAI]
+            : [.general, .popoverStudio, .gameplayBoost]
     }
 
     public func localizedTitle(_ lang: AppLanguage) -> String {
@@ -33,6 +36,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .popoverStudio: L10n.t("外观与菜单栏弹窗", "Appearance & Popover", lang)
         case .gameplayBoost: L10n.t("游戏增强与快捷键", "Boost & Shortcuts", lang)
         case .advancedRuntimes: L10n.t("高级引擎", "Advanced Engines", lang)
+        case .diagnosticsAI: L10n.t("诊断与 AI 助手", "Diagnostics & AI", lang)
         }
     }
 
@@ -42,14 +46,60 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .popoverStudio: "sparkles.rectangle.stack"
         case .gameplayBoost: "gauge.with.needle.fill"
         case .advancedRuntimes: "cpu.fill"
+        case .diagnosticsAI: "wand.and.stars"
         }
+    }
+}
+
+/// Lock-protected read-only snapshot shared with LocalMCPServer's background queue.
+private final class MCPReadSnapshotBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var games: [GameEntry] = []
+    private var runtimeDefaults: GlobalRuntimeDefaults = GlobalRuntimeDefaults()
+    private var language: AppLanguage = .zhHans
+    private var runtimeExecutables: [RuntimeBackend: URL] = [:]
+
+    func update(
+        games: [GameEntry],
+        runtimeDefaults: GlobalRuntimeDefaults,
+        language: AppLanguage,
+        runtimeExecutables: [RuntimeBackend: URL]
+    ) {
+        lock.withLock {
+            self.games = games
+            self.runtimeDefaults = runtimeDefaults
+            self.language = language
+            self.runtimeExecutables = runtimeExecutables
+        }
+    }
+
+    func snapshotGames() -> [GameEntry] {
+        lock.withLock { games }
+    }
+
+    func snapshotPreview(for game: GameEntry, saveManager: SaveManager, launcher: RuntimeLauncher) -> ResolvedLaunchPreview {
+        let (defaults, lang, execURL) = lock.withLock {
+            (runtimeDefaults, language, runtimeExecutables[game.preferredBackend])
+        }
+        let saveDir = (try? saveManager.saveDirectory(for: game.id)) ?? saveManager.savesRootURL
+        let cfgDir = (try? saveManager.configDirectory(for: game.id)) ?? saveManager.configsRootURL
+        return launcher.previewLaunchSummary(
+            for: game,
+            runtimeURL: execURL,
+            saveDirectoryURL: saveDir,
+            configDirectoryURL: cfgDir,
+            runtimeDefaults: defaults,
+            lang: lang
+        )
     }
 }
 
 @MainActor
 @Observable
 public final class AppState {
-    public var games: [GameEntry] = []
+    public var games: [GameEntry] = [] {
+        didSet { syncMCPReadSnapshot() }
+    }
     public var resolvedRuntimes: [ResolvedRuntime] = []
     private var resolvedRuntimeMap: [RuntimeBackend: ResolvedRuntime] = [:]
     public var totalManagedRuntimeBytes: Int64 = 0
@@ -99,11 +149,16 @@ public final class AppState {
     }
 
     public let settings = AppSettings(persistenceDebounceSeconds: 0.15)
-    public let diagnosticsStore = SessionDiagnosticsStore()
+    public let diagnosticsStore: SessionDiagnosticsStore
     public let checkpointManager = SettingsCheckpointManager()
     public let configUndoManager = AppConfigurationUndoManager()
     public var recentCheckpoints: [SettingsCheckpointInfo] = []
+    public var recentDiagnosticSessions: [StoredDiagnosticSession] = []
     public var settingsSearchQuery: String = ""
+    public var localMCPStatus: LocalMCPStatus = LocalMCPStatus()
+    public var pendingMCPFixProposal: AIFixPatchPreview?
+    public let localMCPServer: LocalMCPServer
+    private let mcpSnapshotBox = MCPReadSnapshotBox()
     public let popoverStudio = PopoverStudioState()
     public let saveSnapshotManager = SaveSnapshotManager()
     public let saveArchiveCodec = SaveArchiveCodec()
@@ -116,7 +171,7 @@ public final class AppState {
     public let installManager: RuntimeInstallManager
     public let updateChecker: RuntimeUpdateChecker
     public let localSigningManager = LocalSigningManager()
-    public let appUpdateManager = AppUpdateManager()
+    public let appUpdateManager: AppUpdateManager
     public let microWineManager: MicroWineManager
     public let telemetryMonitor = GameTelemetryMonitor()
     public let permissionsManager = SystemPermissionsManager()
@@ -124,7 +179,7 @@ public final class AppState {
 
     private let fingerprinter = EngineFingerprinter()
     private let archiveExtractor = SmartArchiveExtractor()
-    private let launcher = RuntimeLauncher()
+    private let launcher: RuntimeLauncher
     public let sharedMToolDictionary = MToolDictionary()
 
     private var webControllers: [UUID: WebGameWindowController] = [:]
@@ -148,10 +203,25 @@ public final class AppState {
     public init() {
         let saveMgr = SaveManager()
         let hw = HardwareProfile.current()
+        let diagStore = SessionDiagnosticsStore(rootURL: saveMgr.diagnosticsRootURL)
+        let localLauncher = RuntimeLauncher()
+        let snapBox = self.mcpSnapshotBox
+        let updateMgr = AppUpdateManager()
         self.storageManager = RuntimeStorageManager(runtimesRootURL: saveMgr.runtimesRootURL)
         self.installManager = RuntimeInstallManager(registry: RuntimeRegistry(runtimesRootURL: saveMgr.runtimesRootURL), hardware: hw)
         self.updateChecker = RuntimeUpdateChecker(hardware: hw)
         self.microWineManager = MicroWineManager(saveManager: saveMgr, hardware: hw)
+        self.diagnosticsStore = diagStore
+        self.launcher = localLauncher
+        self.appUpdateManager = updateMgr
+        self.localMCPServer = LocalMCPServer(
+            appVersion: updateMgr.currentVersion.formatted,
+            diagnosticsStore: diagStore,
+            gamesProvider: { snapBox.snapshotGames() },
+            previewBuilder: { game in
+                snapBox.snapshotPreview(for: game, saveManager: saveMgr, launcher: localLauncher)
+            }
+        )
         if let data = UserDefaults.standard.data(forKey: Self.translationSettingsDefaultsKey),
            let decoded = try? JSONDecoder().decode(TranslationSettings.self, from: data) {
             self.translationSettings = decoded
@@ -163,6 +233,24 @@ public final class AppState {
         self.telemetryMonitor.onTelemetryUpdated = { [weak self] in
             self?.onMenuBarPinsChanged?()
         }
+        self.localMCPServer.setCallbacks(
+            onProposalReceived: { [weak self] proposal in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.pendingMCPFixProposal = proposal
+                    self.showToast(self.t(
+                        "收到来自本地 MCP 的修复提案：\(proposal.targetGameTitle)（待审查）",
+                        "Received fix proposal from Local MCP for \(proposal.targetGameTitle) (review required)"
+                    ))
+                }
+            },
+            onStatusChanged: { [weak self] status in
+                Task { @MainActor [weak self] in
+                    self?.localMCPStatus = status
+                }
+            }
+        )
+        syncMCPReadSnapshot()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
@@ -1410,12 +1498,22 @@ public final class AppState {
         settings.applySnapshot(state.settings)
         settings.flushPersistence()
         translationSettings = state.translation
+        if let restoredGames = state.gameEntrySnapshots, !restoredGames.isEmpty {
+            for restored in restoredGames {
+                if let idx = games.firstIndex(where: { $0.id == restored.id }) {
+                    games[idx] = restored
+                }
+                Task { try? await libraryStore.addOrUpdate(restored) }
+            }
+        }
         for controller in webControllers.values {
             controller.updateLanguage(settings.appLanguage)
         }
         ocrController?.updateLanguage(settings.appLanguage)
         applyAppearanceAndHoverStyle()
         syncPopoverStudioFromSettings(force: true)
+        syncMCPReadSnapshot()
+        syncLocalMCPServerState()
         notifyPopoverLayoutChanged()
         onLanguageChanged?()
     }
@@ -1524,6 +1622,10 @@ public final class AppState {
             scope = .advancedRuntime
             zhLabel = "恢复「高级引擎」全部默认设置"
             enLabel = "Reset Advanced Engine defaults"
+        case .diagnosticsAI:
+            scope = .advancedRuntime
+            zhLabel = "恢复「诊断与 AI 助手」默认设置"
+            enLabel = "Reset Diagnostics & AI defaults"
         }
         createAutoCheckpoint(reason: zhLabel)
         recordSettingsChange(scope: scope, titleZh: zhLabel, titleEn: enLabel) {
@@ -1536,6 +1638,10 @@ public final class AppState {
                 settings.resetGameplayBoostToDefaults()
             case .advancedRuntimes:
                 settings.runtimeDefaults = GlobalRuntimeDefaults()
+                settings.flushPersistence()
+            case .diagnosticsAI:
+                settings.localSourceRepoPath = ""
+                settings.enableLocalMCPServer = false
                 settings.flushPersistence()
             }
         }
@@ -1572,6 +1678,202 @@ public final class AppState {
     public func revealDiagnosticsFolderInFinder() {
         try? FileManager.default.createDirectory(at: diagnosticsStore.rootURL, withIntermediateDirectories: true)
         NSWorkspace.shared.open(diagnosticsStore.rootURL)
+    }
+
+    // MARK: - Phase 14D: Diagnostics, AI Prompt Studio, Fix Patches & Local MCP
+
+    public func syncMCPReadSnapshot() {
+        var execMap: [RuntimeBackend: URL] = [:]
+        for (backend, resolved) in resolvedRuntimeMap {
+            if let url = resolved.executableURL {
+                execMap[backend] = url
+            }
+        }
+        mcpSnapshotBox.update(
+            games: games,
+            runtimeDefaults: settings.runtimeDefaults,
+            language: lang,
+            runtimeExecutables: execMap
+        )
+    }
+
+    public func refreshDiagnosticSessions() {
+        recentDiagnosticSessions = diagnosticsStore.listRecentSessions(limit: 30)
+    }
+
+    public func syncLocalMCPServerState() {
+        syncMCPReadSnapshot()
+        let shouldRun = settings.showAdvancedDeveloperTools && settings.enableLocalMCPServer
+        if shouldRun {
+            localMCPServer.start()
+        } else {
+            localMCPServer.stop()
+        }
+        localMCPStatus = localMCPServer.status
+    }
+
+    @discardableResult
+    public func rotateLocalMCPToken() -> String {
+        let token = localMCPServer.rotateToken()
+        flashSettingsNotice(t("已重置 MCP 访问令牌 ✓", "Rotated MCP bearer token ✓"))
+        return token
+    }
+
+    public func buildAIDiagnosticPrompt(
+        template: AIDiagnosticPromptTemplate,
+        game: GameEntry? = nil,
+        session: StoredDiagnosticSession? = nil,
+        liveLogs: String? = nil,
+        filteredErrors: [String] = []
+    ) -> AIDiagnosticPromptResult {
+        let resolvedSession = session ?? recentDiagnosticSessions.first ?? diagnosticsStore.latestSession()
+        let resolvedGame: GameEntry? = game ?? resolvedSession.flatMap { s in
+            games.first(where: { $0.id == s.manifest.gameID })
+        } ?? games.first
+        let preview = resolvedGame.map { previewLaunchSummary(for: $0) }
+        let localRepo = settings.localSourceRepoPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ctx = AIDiagnosticContext(
+            game: resolvedGame,
+            session: resolvedSession,
+            liveLogText: liveLogs,
+            filteredErrors: filteredErrors,
+            resolvedPreview: preview,
+            hardware: hardwareProfile,
+            appVersion: appUpdateManager.currentVersion.formatted,
+            appBuild: PlayfolioBrand.buildNumber,
+            gitCommit: PlayfolioBrand.gitCommit,
+            gitRepoURL: PlayfolioBrand.gitRepoURL,
+            appBundlePath: Bundle.main.bundlePath,
+            diagnosticsRootPath: diagnosticsStore.rootURL.path,
+            runtimesRootPath: saveManager.runtimesRootURL.path,
+            savesRootPath: saveManager.savesRootURL.path,
+            localSourceRepoPath: localRepo.isEmpty ? nil : localRepo,
+            language: lang
+        )
+        return AIDiagnosticPromptBuilder.build(template: template, context: ctx)
+    }
+
+    public func copyAIDiagnosticPrompt(
+        template: AIDiagnosticPromptTemplate,
+        game: GameEntry? = nil,
+        session: StoredDiagnosticSession? = nil,
+        liveLogs: String? = nil,
+        filteredErrors: [String] = []
+    ) {
+        let result = buildAIDiagnosticPrompt(
+            template: template,
+            game: game,
+            session: session,
+            liveLogs: liveLogs,
+            filteredErrors: filteredErrors
+        )
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(result.prompt, forType: .string)
+        let msg = t(
+            "已复制 AI 排障 Prompt（~\(result.estimatedTokens) tokens · 已脱敏）",
+            "Copied AI diagnostic prompt (~\(result.estimatedTokens) tokens · redacted)"
+        )
+        if selectedSidebar == .settings {
+            flashSettingsNotice(msg)
+        } else {
+            showToast(msg)
+        }
+    }
+
+    public func exportDiagnosticBundle(
+        game: GameEntry? = nil,
+        session: StoredDiagnosticSession? = nil,
+        liveLogs: String? = nil
+    ) {
+        let panel = NSSavePanel()
+        panel.title = t("导出脱敏诊断包 (.zip)", "Export Redacted Diagnostic Bundle (.zip)")
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd-HHmm"
+        panel.nameFieldStringValue = "Playfolio-Diagnostics-\(df.string(from: Date())).zip"
+        panel.allowedContentTypes = [.zip]
+        FilePanelPresenter.presentSave(panel) { [weak self] response, url in
+            guard response == .OK, let url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let resolvedSession = session ?? self.recentDiagnosticSessions.first ?? self.diagnosticsStore.latestSession()
+                let resolvedGame: GameEntry? = game ?? resolvedSession.flatMap { s in
+                    self.games.first(where: { $0.id == s.manifest.gameID })
+                } ?? self.games.first
+                let preview = resolvedGame.map { self.previewLaunchSummary(for: $0) }
+                let localRepo = self.settings.localSourceRepoPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                let ctx = AIDiagnosticContext(
+                    game: resolvedGame,
+                    session: resolvedSession,
+                    liveLogText: liveLogs,
+                    filteredErrors: [],
+                    resolvedPreview: preview,
+                    hardware: self.hardwareProfile,
+                    appVersion: self.appUpdateManager.currentVersion.formatted,
+                    appBuild: PlayfolioBrand.buildNumber,
+                    gitCommit: PlayfolioBrand.gitCommit,
+                    gitRepoURL: PlayfolioBrand.gitRepoURL,
+                    appBundlePath: Bundle.main.bundlePath,
+                    diagnosticsRootPath: self.diagnosticsStore.rootURL.path,
+                    runtimesRootPath: self.saveManager.runtimesRootURL.path,
+                    savesRootPath: self.saveManager.savesRootURL.path,
+                    localSourceRepoPath: localRepo.isEmpty ? nil : localRepo,
+                    language: self.lang
+                )
+                do {
+                    try AIDiagnosticPromptBuilder.exportDiagnosticBundle(context: ctx, store: self.diagnosticsStore, to: url)
+                    self.flashSettingsNotice(self.t("已导出诊断包：\(url.lastPathComponent)", "Exported bundle: \(url.lastPathComponent)"))
+                } catch {
+                    self.bannerError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func previewAIFixPatch(
+        rawInput: String,
+        fallbackGameID: UUID? = nil,
+        sourceLabel: String = "Manual Paste"
+    ) throws -> AIFixPatchPreview {
+        try AIFixPatchCodec.parseAndPreview(
+            rawInput: rawInput,
+            games: games,
+            fallbackGameID: fallbackGameID,
+            sourceLabel: sourceLabel
+        )
+    }
+
+    public func applyAIFixPatch(_ preview: AIFixPatchPreview) {
+        guard let idx = games.firstIndex(where: { $0.id == preview.targetGameID }) else {
+            bannerError = t("未找到目标游戏：\(preview.targetGameTitle)", "Target game not found: \(preview.targetGameTitle)")
+            return
+        }
+        let oldGame = games[idx]
+        let updatedGame = AIFixPatchCodec.apply(preview: preview, to: oldGame)
+        createAutoCheckpoint(reason: "应用 AI 修复方案前 (\(oldGame.displayTitle))")
+        let before = AppConfigurationState(
+            settings: settings.makeSnapshot(),
+            translation: translationSettings,
+            gameEntrySnapshots: [oldGame]
+        )
+        games[idx] = updatedGame
+        Task { try? await libraryStore.addOrUpdate(updatedGame) }
+        let after = AppConfigurationState(
+            settings: settings.makeSnapshot(),
+            translation: translationSettings,
+            gameEntrySnapshots: [updatedGame]
+        )
+        configUndoManager.record(
+            scope: .advancedRuntime,
+            titleZh: "应用 AI 修复「\(oldGame.displayTitle)」(\(preview.diffs.count) 项)",
+            titleEn: "Apply AI fix to \"\(oldGame.displayTitle)\" (\(preview.diffs.count) changes)",
+            before: before,
+            after: after
+        )
+        if pendingMCPFixProposal?.id == preview.id {
+            pendingMCPFixProposal = nil
+        }
+        syncMCPReadSnapshot()
+        flashSettingsNotice(t("已应用 \(preview.diffs.count) 项安全修复 · 可按 ⌘Z 撤回", "Applied \(preview.diffs.count) safe fix(es) · Undo with ⌘Z"))
     }
 
     public func revealBackupsFolderInFinder() {

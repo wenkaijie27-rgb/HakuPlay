@@ -18,6 +18,20 @@ struct LogViewerSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    let matchingSession = appState.diagnosticsStore.listRecentSessions(limit: 20)
+                        .first(where: { $0.manifest.gameID == session.game.id })
+                    appState.copyAIDiagnosticPrompt(
+                        template: .guideMe,
+                        game: session.game,
+                        session: matchingSession,
+                        liveLogs: session.logs
+                    )
+                } label: {
+                    Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 Button(appState.t("复制", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(session.logs, forType: .string)
@@ -69,6 +83,16 @@ struct InstallLogSheet: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
+                Button {
+                    appState.copyAIDiagnosticPrompt(
+                        template: .guideMe,
+                        liveLogs: appState.installLogText
+                    )
+                } label: {
+                    Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 Button(appState.t("复制", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(appState.installLogText, forType: .string)
