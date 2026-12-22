@@ -19,14 +19,20 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case general
     case popoverStudio
     case gameplayBoost
+    case advancedRuntimes
 
     public var id: String { rawValue }
+
+    public static func visibleTabs(showAdvanced: Bool) -> [SettingsTab] {
+        showAdvanced ? [.general, .popoverStudio, .gameplayBoost, .advancedRuntimes] : [.general, .popoverStudio, .gameplayBoost]
+    }
 
     public func localizedTitle(_ lang: AppLanguage) -> String {
         switch self {
         case .general: L10n.t("常规与生命周期", "General & Lifecycle", lang)
         case .popoverStudio: L10n.t("外观与菜单栏弹窗", "Appearance & Popover", lang)
         case .gameplayBoost: L10n.t("游戏增强与快捷键", "Boost & Shortcuts", lang)
+        case .advancedRuntimes: L10n.t("高级引擎", "Advanced Engines", lang)
         }
     }
 
@@ -35,6 +41,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .general: "gearshape.fill"
         case .popoverStudio: "sparkles.rectangle.stack"
         case .gameplayBoost: "gauge.with.needle.fill"
+        case .advancedRuntimes: "cpu.fill"
         }
     }
 }
@@ -933,6 +940,9 @@ public final class AppState {
                     },
                     language: settings.appLanguage,
                     autoSnapshotBeforeTrainer: settings.autoSnapshotBeforeTrainer,
+                    enableMissingImageGuard: resolvedConfig.webEnableMissingImageGuard,
+                    enableAudioSiblingFallback: resolvedConfig.webEnableAudioSiblingFallback,
+                    customUserScript: resolvedConfig.webCustomUserScript,
                     onOpenOCROverlay: { [weak self] anchorWindow in
                         self?.toggleOCROverlay(anchorWindow: anchorWindow)
                     },
@@ -1510,6 +1520,10 @@ public final class AppState {
             scope = .gameplayAndBoost
             zhLabel = "恢复「游戏增强与快捷键」默认设置"
             enLabel = "Reset Boost & Runtime defaults"
+        case .advancedRuntimes:
+            scope = .advancedRuntime
+            zhLabel = "恢复「高级引擎」全部默认设置"
+            enLabel = "Reset Advanced Engine defaults"
         }
         createAutoCheckpoint(reason: zhLabel)
         recordSettingsChange(scope: scope, titleZh: zhLabel, titleEn: enLabel) {
@@ -1520,6 +1534,9 @@ public final class AppState {
                 settings.resetAppearanceAndPopoverToDefaults()
             case .gameplayBoost:
                 settings.resetGameplayBoostToDefaults()
+            case .advancedRuntimes:
+                settings.runtimeDefaults = GlobalRuntimeDefaults()
+                settings.flushPersistence()
             }
         }
         applyConfigurationState(currentConfigurationState())
@@ -1537,6 +1554,19 @@ public final class AppState {
         }
         applyConfigurationState(currentConfigurationState())
         flashSettingsNotice(t("已恢复全部默认设置（游戏与存档已保留）· 可按 ⌘Z 撤回", "All settings reset (games & saves kept) · Undo with ⌘Z"))
+    }
+
+    public func previewLaunchSummary(for game: GameEntry) -> ResolvedLaunchPreview {
+        let saveDir = (try? saveManager.saveDirectory(for: game.id)) ?? saveManager.savesRootURL
+        let cfgDir = (try? saveManager.configDirectory(for: game.id)) ?? saveManager.configsRootURL
+        return launcher.previewLaunchSummary(
+            for: game,
+            runtimeURL: resolvedRuntime(for: game.preferredBackend)?.executableURL,
+            saveDirectoryURL: saveDir,
+            configDirectoryURL: cfgDir,
+            runtimeDefaults: settings.runtimeDefaults,
+            lang: lang
+        )
     }
 
     public func revealDiagnosticsFolderInFinder() {

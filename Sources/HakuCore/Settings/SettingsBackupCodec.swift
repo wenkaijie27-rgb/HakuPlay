@@ -164,6 +164,7 @@ public struct GameRecipeBackup: Codable, Equatable, Sendable {
     public var encodingPreference: TextEncodingPreference
     public var localePreset: LocalePreset
     public var customArguments: [String]?
+    public var customEnvironment: [String: String]?
     public var wineConfig: WineGameConfig?
     public var defaultSpeed: Double?
     public var defaultVolume: Double?
@@ -181,6 +182,7 @@ public struct GameRecipeBackup: Codable, Equatable, Sendable {
         self.encodingPreference = game.encodingPreference
         self.localePreset = game.localePreset
         self.customArguments = game.customArguments.isEmpty ? nil : game.customArguments
+        self.customEnvironment = (game.customEnvironment?.isEmpty == false) ? game.customEnvironment : nil
         self.wineConfig = game.wineConfig
         self.defaultSpeed = game.defaultSpeed
         self.defaultVolume = game.defaultVolume
@@ -197,6 +199,9 @@ public struct GameRecipeBackup: Codable, Equatable, Sendable {
         game.localePreset = localePreset
         if let customArguments {
             game.customArguments = customArguments
+        }
+        if let customEnvironment {
+            game.customEnvironment = customEnvironment.isEmpty ? nil : customEnvironment
         }
         game.wineConfig = wineConfig
         game.defaultSpeed = defaultSpeed

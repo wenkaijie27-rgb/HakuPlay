@@ -470,6 +470,7 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
     public var localePreset: LocalePreset
     public var encodingPreference: TextEncodingPreference
     public var customArguments: [String]
+    public var customEnvironment: [String: String]?
     public var mtoolDictionaryPath: String?
     public var warnings: [String]
     public var wineConfig: WineGameConfig?
@@ -499,6 +500,7 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
         localePreset: LocalePreset = .auto,
         encodingPreference: TextEncodingPreference = .auto,
         customArguments: [String] = [],
+        customEnvironment: [String: String]? = nil,
         mtoolDictionaryPath: String? = nil,
         warnings: [String] = [],
         wineConfig: WineGameConfig? = nil,
@@ -524,6 +526,7 @@ public struct GameEntry: Identifiable, Codable, Sendable, Hashable {
         self.localePreset = localePreset
         self.encodingPreference = encodingPreference
         self.customArguments = customArguments
+        self.customEnvironment = customEnvironment
         self.mtoolDictionaryPath = mtoolDictionaryPath
         self.warnings = warnings
         self.wineConfig = wineConfig

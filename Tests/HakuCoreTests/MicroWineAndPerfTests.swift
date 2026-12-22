@@ -241,7 +241,7 @@ struct MicroWineAndPerfTests {
         #expect(plan.arguments.contains { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path == gameDir.appendingPathComponent("Start.exe").resolvingSymlinksInPath().path })
     }
 
-    @Test("mkxp-z resolves macOS bundle default root, writes mkxp.json there, and RGSS supports Micro-Wine")
+    @Test("mkxp-z resolves macOS bundle default root, isolates per-game mkxp.json launcher, and RGSS supports Micro-Wine")
     func mkxpDefaultRootAndRGSSFallback() throws {
         let base = try makeTempDir(prefix: "HakuMkxpRoot")
         defer { try? FileManager.default.removeItem(at: base) }
@@ -277,9 +277,11 @@ struct MicroWineAndPerfTests {
             hardware: HardwareProfile(architecture: "arm64", chipBrand: "Apple Silicon", physicalMemoryGB: 16, osVersionString: "27.2", isRosettaInstalled: true),
             saveManager: saveMgr
         )
-        let writtenAtRuntimeRoot = mkxpDir.appendingPathComponent("mkxp.json")
-        #expect(FileManager.default.fileExists(atPath: writtenAtRuntimeRoot.path))
-        let rawJSON = try Data(contentsOf: writtenAtRuntimeRoot)
+        let sharedCfg = mkxpDir.appendingPathComponent("mkxp.json")
+        #expect(!FileManager.default.fileExists(atPath: sharedCfg.path))
+        let isolatedCfg = cfgDir.appendingPathComponent("mkxp_launcher/mkxp.json")
+        #expect(FileManager.default.fileExists(atPath: isolatedCfg.path))
+        let rawJSON = try Data(contentsOf: isolatedCfg)
         let rawText = String(decoding: rawJSON, as: UTF8.self)
         #expect(!rawText.contains("\\/"))
         let obj = try JSONSerialization.jsonObject(with: rawJSON) as? [String: Any]
@@ -288,7 +290,7 @@ struct MicroWineAndPerfTests {
         #expect(obj?["rgssVersion"] as? Int == 3)
         #expect(obj?["pathCache"] as? Bool == false)
         #expect(FileManager.default.fileExists(atPath: expectedProxy.appendingPathComponent("Game.ini").path))
-        #expect(plan.generatedConfigURL?.standardizedFileURL == writtenAtRuntimeRoot.standardizedFileURL)
+        #expect(plan.generatedConfigURL?.standardizedFileURL == isolatedCfg.standardizedFileURL)
     }
 
     @Test("KiriKiri DLL games auto-route to Micro-Wine, non-exe entries resolve .exe, and auto-locale picks zh_CN vs ja_JP")

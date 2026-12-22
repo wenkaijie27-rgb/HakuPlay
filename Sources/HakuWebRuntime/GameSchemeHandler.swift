@@ -96,6 +96,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
     private let saveDirectoryURL: URL
     private let mtoolDictionary: MToolDictionary?
     private let enableMissingImageGuard: Bool
+    private let enableAudioSiblingFallback: Bool
     private let shimScriptSource: String?
     private let onDiagnosticLog: (@Sendable (String) -> Void)?
     private let pathCache = CaseInsensitivePathCache()
@@ -118,6 +119,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         saveDirectoryURL: URL,
         mtoolDictionary: MToolDictionary?,
         enableMissingImageGuard: Bool = true,
+        enableAudioSiblingFallback: Bool = true,
         shimScriptSource: String? = nil,
         onDiagnosticLog: (@Sendable (String) -> Void)? = nil
     ) {
@@ -131,6 +133,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         self.saveDirectoryURL = saveDirectoryURL.standardizedFileURL
         self.mtoolDictionary = mtoolDictionary
         self.enableMissingImageGuard = enableMissingImageGuard
+        self.enableAudioSiblingFallback = enableAudioSiblingFallback
         self.shimScriptSource = shimScriptSource
         self.onDiagnosticLog = onDiagnosticLog
         super.init()
@@ -211,6 +214,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         let webBase = webBaseURL
         let cache = pathCache
         let guardEnabled = enableMissingImageGuard
+        let audioFallbackEnabled = enableAudioSiblingFallback
         let injectShim = (shimScriptSource != nil)
         let logCallback = onDiagnosticLog
 
@@ -231,6 +235,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
                 webBase: webBase,
                 pathCache: cache,
                 enableMissingImageGuard: guardEnabled,
+                enableAudioSiblingFallback: audioFallbackEnabled,
                 injectSameOriginShim: injectShim,
                 onDiagnosticLog: logCallback
             )
@@ -279,6 +284,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         webBase: URL,
         pathCache: CaseInsensitivePathCache,
         enableMissingImageGuard: Bool,
+        enableAudioSiblingFallback: Bool,
         injectSameOriginShim: Bool,
         onDiagnosticLog: (@Sendable (String) -> Void)?
     ) -> StaticAssetPayload {
@@ -307,7 +313,7 @@ public final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         if fileURL == nil {
             let lowerRel = normalizedRel.lowercased()
             let ext = (normalizedRel as NSString).pathExtension.lowercased()
-            if audioFallbackExtensions.contains(ext) {
+            if enableAudioSiblingFallback && audioFallbackExtensions.contains(ext) {
                 let stem = (normalizedRel as NSString).deletingPathExtension
                 for altExt in audioFallbackExtensions where altExt != ext {
                     let altRel = "\(stem).\(altExt)"

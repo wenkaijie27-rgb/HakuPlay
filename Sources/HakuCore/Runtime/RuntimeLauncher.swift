@@ -74,6 +74,188 @@ public struct RuntimeLauncher: Sendable {
         return runtimeURL.standardizedFileURL.deletingLastPathComponent()
     }
 
+    /// Prepares an isolated per-game mkxp-z `.app` launcher directory using APFS copy-on-write cloning
+    /// so concurrent RGSS games NEVER race over the shared `mkxp.json` inside `Runtimes/mkxpZ/`.
+    private func prepareIsolatedMkxpLauncher(
+        runtimeURL: URL,
+        configDirectoryURL: URL,
+        configData: Data,
+        fm: FileManager
+    ) throws -> (executableURL: URL, activeConfigURL: URL) {
+        let stdRuntime = runtimeURL.standardizedFileURL
+        var appBundleURL: URL?
+        var relativeExecParts: [String] = []
+        var cursor = stdRuntime
+        for _ in 0..<6 {
+            if cursor.pathExtension.lowercased() == "app" {
+                appBundleURL = cursor
+                break
+            }
+            relativeExecParts.insert(cursor.lastPathComponent, at: 0)
+            let parent = cursor.deletingLastPathComponent()
+            if parent.path == cursor.path { break }
+            cursor = parent
+        }
+
+        let launcherRoot = configDirectoryURL.appendingPathComponent("mkxp_launcher", isDirectory: true)
+        try fm.createDirectory(at: launcherRoot, withIntermediateDirectories: true)
+        let localConfigURL = launcherRoot.appendingPathComponent("mkxp.json")
+        try configData.write(to: localConfigURL, options: .atomic)
+
+        guard let sourceApp = appBundleURL, !relativeExecParts.isEmpty else {
+            return (stdRuntime, localConfigURL)
+        }
+
+        let isolatedApp = launcherRoot.appendingPathComponent(sourceApp.lastPathComponent, isDirectory: true)
+        let markerURL = launcherRoot.appendingPathComponent(".source_stamp")
+        let srcAttrs = try? fm.attributesOfItem(atPath: stdRuntime.path)
+        let srcSize = (srcAttrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let srcMTime = (srcAttrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let stamp = "\(sourceApp.path)|\(srcSize)|\(Int64(srcMTime))"
+        let existingStamp = try? String(contentsOf: markerURL, encoding: .utf8)
+
+        if !fm.fileExists(atPath: isolatedApp.path) || existingStamp != stamp {
+            if fm.fileExists(atPath: isolatedApp.path) {
+                try? fm.removeItem(at: isolatedApp)
+            }
+            try fm.copyItem(at: sourceApp, to: isolatedApp)
+            try? stamp.write(to: markerURL, atomically: true, encoding: .utf8)
+        }
+
+        // Symlink sibling `scripts` / `stdlib` directories if present next to the source `.app`.
+        let sourceParent = sourceApp.deletingLastPathComponent()
+        for siblingName in ["scripts", "stdlib"] {
+            let srcSibling = sourceParent.appendingPathComponent(siblingName)
+            let dstSibling = launcherRoot.appendingPathComponent(siblingName)
+            if fm.fileExists(atPath: srcSibling.path), !fm.fileExists(atPath: dstSibling.path) {
+                try? fm.createSymbolicLink(at: dstSibling, withDestinationURL: srcSibling)
+            }
+        }
+
+        var activeConfigURL = localConfigURL
+        let isolatedContentsGame = isolatedApp.appendingPathComponent("Contents/Game", isDirectory: true)
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: isolatedContentsGame.path, isDirectory: &isDir), isDir.boolValue {
+            let nestedCfg = isolatedContentsGame.appendingPathComponent("mkxp.json")
+            try configData.write(to: nestedCfg, options: .atomic)
+            activeConfigURL = nestedCfg
+        }
+
+        var execURL = isolatedApp
+        for part in relativeExecParts {
+            execURL = execURL.appendingPathComponent(part)
+        }
+        return (execURL, activeConfigURL)
+    }
+
+    public func previewLaunchSummary(
+        for game: GameEntry,
+        runtimeURL: URL?,
+        saveDirectoryURL: URL,
+        configDirectoryURL: URL,
+        runtimeDefaults: GlobalRuntimeDefaults,
+        lang: AppLanguage
+    ) -> ResolvedLaunchPreview {
+        let resolved = GameLaunchConfigResolver.resolve(
+            game: game,
+            globalEnhancementMode: .original,
+            globalEnhancementLimit: .window,
+            globalSpeed: 1.0,
+            globalVolume: 1.0,
+            globalStartMuted: false,
+            runtimeDefaults: runtimeDefaults
+        )
+        let backend = game.preferredBackend
+        var envOverrides: [String: String] = resolved.customEnvironment
+        var notes: [String] = []
+        var argSummary: [String] = []
+
+        let scope: RuntimeSettingScope
+        let isolationNote: String
+
+        switch backend {
+        case .wkWebView:
+            scope = .perGameProcess
+            isolationNote = L10n.t("内置独立 WKWebView 实例与独立隔离存档目录。", "Isolated embedded WKWebView instance & save directory.", lang)
+            argSummary.append("missingImageGuard=\(resolved.webEnableMissingImageGuard)")
+            argSummary.append("audioSiblingFallback=\(resolved.webEnableAudioSiblingFallback)")
+            if resolved.webCustomUserScript != nil { argSummary.append("customUserScript=on") }
+        case .microWine:
+            scope = resolved.wineConfig.prefixMode == .isolated ? .perGameProcess : .containerPrefix
+            isolationNote = resolved.wineConfig.prefixMode == .isolated
+                ? L10n.t("使用独立隔离 Wine 容器 (game-<UUID>)，与其他游戏完全隔离。", "Uses an isolated Wine prefix (game-<UUID>).", lang)
+                : L10n.t("使用共享 Wine 容器；并发运行不同注册表设置的游戏时建议改用独立容器。", "Uses shared Wine prefix; switch to isolated prefix for conflicting games.", lang)
+            argSummary.append("gfx=\(resolved.wineConfig.graphicsBackend.rawValue)")
+            argSummary.append("winver=\(resolved.wineConfig.windowsVersion.rawValue)")
+            argSummary.append("esync=\(resolved.wineConfig.enableESync)")
+            argSummary.append("retina=\(resolved.wineConfig.enableRetinaMode)")
+            argSummary.append("warp=\(resolved.effectiveMouseWarp.rawValue)")
+            if !resolved.wineConfig.dllOverrides.isEmpty { envOverrides["WINEDLLOVERRIDES"] = resolved.wineConfig.dllOverrides }
+            if !resolved.wineConfig.dxmtConfigOverride.isEmpty { envOverrides["DXMT_CONFIG"] = resolved.wineConfig.dxmtConfigOverride }
+        case .mkxpZ:
+            scope = .perGameProcess
+            isolationNote = L10n.t("每款游戏使用独立 APFS CoW 启动器与专属 mkxp.json，双开零竞态。", "Per-game isolated APFS CoW launcher & mkxp.json; zero race when multi-launching.", lang)
+            argSummary += ["smooth=\(resolved.mkxpZSmoothScaling)", "vsync=\(resolved.mkxpZVSync)", "aspect=\(resolved.mkxpZFixedAspectRatio)", "frameSkip=\(resolved.mkxpZFrameSkip)", "solidFonts=\(resolved.mkxpZSolidFonts)"]
+        case .easyRPG:
+            scope = .perGameProcess
+            isolationNote = L10n.t("纯进程级 CLI 参数与独立存档目录，天然并发隔离。", "Process-level CLI arguments & isolated saves.", lang)
+            if resolved.easyRPGPauseOnFocusLost { argSummary.append("--pause-focus-lost") }
+            argSummary.append(resolved.easyRPGVSync ? "--vsync" : "--no-vsync")
+            if let fps = resolved.easyRPGFPSLimit { argSummary += ["--fps-limit", "\(fps)"] }
+            if resolved.easyRPGDisableAudio { argSummary.append("--no-audio") }
+            if resolved.easyRPGDisableRTP { argSummary.append("--disable-rtp") }
+        case .kirikiriSDL2:
+            scope = .perGameProcess
+            isolationNote = L10n.t("纯进程级环境变量隔离，天然支持并发多开。", "Process-level SDL environment isolation.", lang)
+            if !resolved.kirikiriRenderer.isEmpty { envOverrides["SDL_RENDER_DRIVER"] = resolved.kirikiriRenderer }
+            if !resolved.kirikiriHighDPI { envOverrides["SDL_VIDEO_HIGHDPI_DISABLED"] = "1" }
+        case .onscripterYuri:
+            scope = .perGameProcess
+            isolationNote = L10n.t("纯进程级 CLI 参数与独立存档目录，天然并发隔离。", "Process-level CLI arguments & isolated saves.", lang)
+            if resolved.onscripterRenderFontOutline { argSummary.append("--render-font-outline") }
+            if resolved.onscripterWheelDownAdvance { argSummary.append("--enable-wheeldown-advance") }
+            if resolved.onscripterDisableVideo { argSummary.append("--no-video") }
+        case .ruffle:
+            scope = .perGameProcess
+            isolationNote = L10n.t("纯进程级 CLI 参数，天然并发隔离。", "Process-level CLI arguments.", lang)
+            argSummary.append("--no-gui")
+            if let q = resolved.ruffleQuality { argSummary += ["--quality", q.rawValue] }
+            if let s = resolved.ruffleScaleMode { argSummary += ["--scale", s.rawValue] }
+            if let p = resolved.rufflePowerPreference { argSummary += ["--power", p.rawValue] }
+        case .renpySDK:
+            scope = .perGameProcess
+            isolationNote = L10n.t("纯进程级环境变量隔离，天然支持并发多开。", "Process-level environment isolation.", lang)
+            if let r = resolved.renpyRenderer { envOverrides["RENPY_RENDERER"] = r.rawValue }
+            if !resolved.renpyGLVSync { envOverrides["RENPY_GL_VSYNC"] = "0" }
+            if resolved.renpyPerformanceTest { envOverrides["RENPY_PERFORMANCE_TEST"] = "1" }
+        case .nwjs:
+            scope = .perGameProcess
+            isolationNote = resolved.nwjsIsolateUserDataDir
+                ? L10n.t("自动分配每游戏独立 --user-data-dir，双开不再抢占 Profile 锁。", "Isolated per-game --user-data-dir prevents Chromium profile locks.", lang)
+                : L10n.t("未启用 Profile 隔离；双开两款 NW.js 游戏可能冲突。", "Profile isolation disabled; concurrent NW.js games may lock.", lang)
+            if resolved.nwjsDisableGPU { argSummary.append("--disable-gpu") }
+            else if resolved.nwjsIgnoreGPUBlocklist { argSummary.append("--ignore-gpu-blocklist") }
+            if resolved.nwjsIsolateUserDataDir { argSummary.append("--user-data-dir=<game_config>/nwjs_profile") }
+        }
+        argSummary.append(contentsOf: game.customArguments)
+        if !resolved.customEnvironment.isEmpty {
+            notes.append(L10n.t("已注入 \(resolved.customEnvironment.count) 项自定义环境变量。", "Applied \(resolved.customEnvironment.count) custom environment variable(s).", lang))
+        }
+        if let lc = game.localePreset.lcAllValue {
+            envOverrides["LC_ALL"] = lc
+        }
+        let exeLabel = runtimeURL?.lastPathComponent ?? backend.shortBadgeName
+        let cmd = ([exeLabel] + argSummary).joined(separator: " ")
+        return ResolvedLaunchPreview(
+            backend: backend,
+            scope: scope,
+            commandLineSummary: cmd,
+            envOverrides: SensitiveDataRedactor.redactEnvironment(envOverrides),
+            isolationNote: isolationNote,
+            concurrencyNotes: notes
+        )
+    }
+
     public func buildLaunchPlan(
         for game: GameEntry,
         runtimeURL: URL?,
@@ -158,6 +340,9 @@ public struct RuntimeLauncher: Sendable {
         )
 
         var env = ProcessInfo.processInfo.environment
+        for (key, value) in resolvedConfig.customEnvironment {
+            env[key] = value
+        }
         if let lcAll = game.localePreset.lcAllValue {
             env["LC_ALL"] = lcAll
             env["LANG"] = lcAll
@@ -237,6 +422,12 @@ public struct RuntimeLauncher: Sendable {
             if let fpsLimit = resolvedConfig.easyRPGFPSLimit {
                 args += ["--fps-limit", "\(fpsLimit)"]
             }
+            if resolvedConfig.easyRPGDisableAudio {
+                args.append("--no-audio")
+            }
+            if resolvedConfig.easyRPGDisableRTP {
+                args.append("--disable-rtp")
+            }
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
                 backend: .easyRPG,
@@ -283,9 +474,6 @@ public struct RuntimeLauncher: Sendable {
                 return 0
             }()
 
-            let configMkxpURL = configDirectoryURL.appendingPathComponent("mkxp.json")
-            let runtimeMkxpRoot = Self.resolveMkxpDefaultRoot(for: runtimeURL, fm: fm)
-            let runtimeMkxpURL = runtimeMkxpRoot.appendingPathComponent("mkxp.json")
             let configObj: [String: Any] = [
                 "gameFolder": proxyDir.path,
                 "rgssVersion": rgssVersion,
@@ -294,6 +482,8 @@ public struct RuntimeLauncher: Sendable {
                 "smoothScaling": resolvedConfig.mkxpZSmoothScaling ? 1 : 0,
                 "vsync": resolvedConfig.mkxpZVSync,
                 "fixedAspectRatio": resolvedConfig.mkxpZFixedAspectRatio,
+                "frameSkip": resolvedConfig.mkxpZFrameSkip,
+                "solidFonts": resolvedConfig.mkxpZSolidFonts,
                 "allowSymlinks": true,
                 "pathCache": false
             ]
@@ -301,26 +491,31 @@ public struct RuntimeLauncher: Sendable {
                 withJSONObject: configObj,
                 options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             )
-            try configData.write(to: configMkxpURL, options: .atomic)
-
-            var activeConfigURL = configMkxpURL
-            if fm.isWritableFile(atPath: runtimeMkxpRoot.path) {
-                try configData.write(to: runtimeMkxpURL, options: .atomic)
-                activeConfigURL = runtimeMkxpURL
-            }
+            let isolated = try prepareIsolatedMkxpLauncher(
+                runtimeURL: runtimeURL,
+                configDirectoryURL: configDirectoryURL,
+                configData: configData,
+                fm: fm
+            )
 
             return LaunchPlan(
                 backend: .mkxpZ,
-                executableURL: runtimeURL,
+                executableURL: isolated.executableURL,
                 arguments: game.customArguments,
                 workingDirectoryURL: proxyDir,
                 environment: env,
-                generatedConfigURL: activeConfigURL,
-                notes: ["Configured \(activeConfigURL.path) pointing gameFolder to pure-ASCII proxy \(proxyDir.lastPathComponent) (RGSS v\(rgssVersion), pathCache: false)."]
+                generatedConfigURL: isolated.activeConfigURL,
+                notes: ["Isolated per-game mkxp-z launcher & \(isolated.activeConfigURL.path) (RGSS v\(rgssVersion), zero shared mkxp.json race)."]
             )
 
         case .kirikiriSDL2:
             guard let runtimeURL else { throw LaunchError.runtimeNotInstalled(.kirikiriSDL2) }
+            if !resolvedConfig.kirikiriRenderer.isEmpty {
+                env["SDL_RENDER_DRIVER"] = resolvedConfig.kirikiriRenderer
+            }
+            if !resolvedConfig.kirikiriHighDPI {
+                env["SDL_VIDEO_HIGHDPI_DISABLED"] = "1"
+            }
             var args: [String] = []
             if let entry = game.entryRelativePath, !entry.isEmpty {
                 args.append(rootURL.appendingPathComponent(entry).path)
@@ -409,6 +604,12 @@ public struct RuntimeLauncher: Sendable {
             if let renderer = resolvedConfig.renpyRenderer {
                 env["RENPY_RENDERER"] = renderer.rawValue
             }
+            if game.engineOverrides?.renpy?.glVSync != nil || !resolvedConfig.renpyGLVSync {
+                env["RENPY_GL_VSYNC"] = resolvedConfig.renpyGLVSync ? "1" : "0"
+            }
+            if resolvedConfig.renpyPerformanceTest {
+                env["RENPY_PERFORMANCE_TEST"] = "1"
+            }
             args.append(contentsOf: game.customArguments)
             return LaunchPlan(
                 backend: .renpySDK,
@@ -429,8 +630,14 @@ public struct RuntimeLauncher: Sendable {
             var args: [String] = []
             if resolvedConfig.nwjsDisableGPU {
                 args.append("--disable-gpu")
-            } else {
+            } else if resolvedConfig.nwjsIgnoreGPUBlocklist {
                 args.append("--ignore-gpu-blocklist")
+            }
+            if resolvedConfig.nwjsIsolateUserDataDir,
+               !game.customArguments.contains(where: { $0.hasPrefix("--user-data-dir") }) {
+                let profileDir = configDirectoryURL.appendingPathComponent("nwjs_profile", isDirectory: true)
+                try fm.createDirectory(at: profileDir, withIntermediateDirectories: true)
+                args.append("--user-data-dir=\(profileDir.path)")
             }
             args.append(targetDir.path)
             args.append(contentsOf: game.customArguments)

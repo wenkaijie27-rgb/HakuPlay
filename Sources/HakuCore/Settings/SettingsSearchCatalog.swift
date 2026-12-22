@@ -42,6 +42,15 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
     case translationPageJump
     // Advanced & Developer Tools
     case showAdvancedDeveloperTools
+    case webMissingImageGuard
+    case webAudioSiblingFallback
+    case easyRPGDisableAudio
+    case mkxpZFrameSkip
+    case mkxpZSolidFonts
+    case kirikiriHighDPI
+    case onscripterFontOutline
+    case nwjsIsolateProfile
+    case nwjsDisableGPU
     case diagnosticsFolder
     case localMCPServer
 
@@ -388,6 +397,87 @@ public enum SettingsSearchCatalog {
             subtitleEn: "Safari-style toggle: reveals advanced engine controls, diagnostics & AI tooling",
             keywords: ["advanced", "developer", "safari", "debug", "ai", "prompt", "mcp", "cli", "高级", "开发者", "调试", "日志", "诊断"],
             isAdvanced: false, targetSection: "general"
+        ),
+        SettingsSearchDescriptor(
+            id: .webMissingImageGuard,
+            categoryZh: "高级引擎 · WebRuntime", categoryEn: "Advanced · WebRuntime",
+            titleZh: "缺失图片透明守卫", titleEn: "WebRuntime Missing-Image Guard",
+            subtitleZh: "img/ 图片缺失时返回 1×1 透明 PNG 防止崩启动",
+            subtitleEn: "Substitutes 1×1 transparent PNG for missing img/ references",
+            keywords: ["web", "wkwebview", "guard", "image", "png", "守卫", "缺失", "图片"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .webAudioSiblingFallback,
+            categoryZh: "高级引擎 · WebRuntime", categoryEn: "Advanced · WebRuntime",
+            titleZh: "音频格式双向回退 (.ogg ↔ .m4a)", titleEn: "WebRuntime Audio Sibling Fallback",
+            subtitleZh: "音频扩展名缺失时自动寻找同目录兼容格式",
+            subtitleEn: "Serves sibling .ogg/.m4a/.mp3/.wav audio automatically",
+            keywords: ["web", "audio", "ogg", "m4a", "fallback", "音频", "回退", "音频回退"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .easyRPGDisableAudio,
+            categoryZh: "高级引擎 · EasyRPG", categoryEn: "Advanced · EasyRPG",
+            titleZh: "EasyRPG 静音排障 (--no-audio)", titleEn: "EasyRPG Disable Audio",
+            subtitleZh: "排查音频驱动崩溃时临时关闭声音",
+            subtitleEn: "Disable audio for crash troubleshooting",
+            keywords: ["easyrpg", "audio", "no-audio", "音频", "静音", "排障"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .mkxpZFrameSkip,
+            categoryZh: "高级引擎 · mkxp-z", categoryEn: "Advanced · mkxp-z",
+            titleZh: "mkxp-z 允许跳帧 (frameSkip)", titleEn: "mkxp-z Frame Skip",
+            subtitleZh: "低性能设备优先保证游戏逻辑速度",
+            subtitleEn: "Skips rendering frames under heavy load",
+            keywords: ["mkxp", "rgss", "frameskip", "skip", "跳帧"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .mkxpZSolidFonts,
+            categoryZh: "高级引擎 · mkxp-z", categoryEn: "Advanced · mkxp-z",
+            titleZh: "mkxp-z 实心字体渲染 (solidFonts)", titleEn: "mkxp-z Solid Fonts",
+            subtitleZh: "关闭字体半透明抗锯齿提升像素字体锐度",
+            subtitleEn: "Disables alpha smoothing for sharper bitmap fonts",
+            keywords: ["mkxp", "rgss", "font", "solid", "字体"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .kirikiriHighDPI,
+            categoryZh: "高级引擎 · KirikiriSDL2", categoryEn: "Advanced · KirikiriSDL2",
+            titleZh: "KirikiriSDL2 Retina HiDPI", titleEn: "KirikiriSDL2 High-DPI",
+            subtitleZh: "控制 SDL_VIDEO_HIGHDPI_DISABLED 缩放行为",
+            subtitleEn: "Controls SDL HiDPI scaling behavior",
+            keywords: ["kirikiri", "krkr", "sdl", "hidpi", "retina", "高分"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .onscripterFontOutline,
+            categoryZh: "高级引擎 · ONScripter", categoryEn: "Advanced · ONScripter",
+            titleZh: "ONScripter 字体描边", titleEn: "ONScripter Font Outline",
+            subtitleZh: "改善浅色背景上的对白可读性",
+            subtitleEn: "Improves text readability over bright scenes",
+            keywords: ["onscripter", "ons", "font", "outline", "描边", "字体"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .nwjsIsolateProfile,
+            categoryZh: "高级引擎 · NW.js", categoryEn: "Advanced · NW.js",
+            titleZh: "NW.js 独立 Profile (--user-data-dir)", titleEn: "NW.js Per-Game Profile Isolation",
+            subtitleZh: "双开两款 NW.js 游戏不抢占 Profile 锁",
+            subtitleEn: "Prevents profile lock conflicts when multi-launching NW.js",
+            keywords: ["nwjs", "nw", "profile", "user-data-dir", "隔离", "双开"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
+        ),
+        SettingsSearchDescriptor(
+            id: .nwjsDisableGPU,
+            categoryZh: "高级引擎 · NW.js", categoryEn: "Advanced · NW.js",
+            titleZh: "NW.js 禁用硬件 GPU (--disable-gpu)", titleEn: "NW.js Disable GPU",
+            subtitleZh: "黑屏/花屏排障选项",
+            subtitleEn: "Troubleshooting option for black screen or artifacts",
+            keywords: ["nwjs", "nw", "gpu", "disable", "黑屏", "显卡"],
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .diagnosticsFolder,

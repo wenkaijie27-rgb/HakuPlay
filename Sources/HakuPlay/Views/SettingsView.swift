@@ -49,7 +49,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             // LocalOCR-style top pill sub-tab switcher + Undo/Redo/Reset chrome
             HStack(spacing: 8) {
-                ForEach(SettingsTab.allCases) { tab in
+                ForEach(SettingsTab.visibleTabs(showAdvanced: appState.settings.showAdvancedDeveloperTools)) { tab in
                     let isSelected = !isSearching && appState.selectedSettingsTab == tab
                     Button {
                         appState.settingsSearchQuery = ""
@@ -228,7 +228,21 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
+                case .advancedRuntimes:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            AdvancedRuntimeSettingsView()
+                        }
+                        .frame(maxWidth: 860, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
                 }
+            }
+        }
+        .onChange(of: appState.settings.showAdvancedDeveloperTools) { _, isOn in
+            if !isOn && appState.selectedSettingsTab == .advancedRuntimes {
+                appState.selectedSettingsTab = .general
             }
         }
         .onAppear {

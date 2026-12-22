@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-22 09:17 PST · 完成 Phase 14C：Safari 式「高级引擎」标签页、8 运行时全量三态覆盖、`customEnvironment` 与 `mkxp-z`/`NW.js` 真并发隔离（`0.9.1 build 26`，本地提交，未推送 GitHub）。** 扩展 [GameLaunchOverrides.swift](Sources/HakuCore/Models/GameLaunchOverrides.swift)（新增 `RuntimeSettingScope`、`WebRuntimeOverrides`、`KirikiriSDL2Overrides`、全 8 引擎默认值/覆盖、`sanitizedCustomEnvironment` 与 `ResolvedLaunchPreview`）及 `GameEntry`/`GameRecipeBackup` `customEnvironment`；[RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift) 实现 `mkxp-z` **每游戏 APFS CoW 独立启动代理与专属 `mkxp.json`**（零共享竞态）、`NW.js` **每游戏 `--user-data-dir`**、EasyRPG `--no-audio`/`--disable-rtp`、KirikiriSDL2 `SDL_*`、Ren'Py `RENPY_*` 与 `previewLaunchSummary`；[GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift)/[NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)/[WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift) 支持按游戏控制守卫、音频回退与异常隔离 UserJS；新增 Safari 门控「高级引擎」页 [AdvancedRuntimeSettingsView.swift](Sources/HakuPlay/Views/AdvancedRuntimeSettingsView.swift) 与 9 项原地可搜高级设置；全面升级 [GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift)（全 8 引擎三态覆盖、`customEnvironment` 编辑器、`Resolved Launch Preview` 与一键重置覆盖）。**134/134 单测全过（`1.147s`）**；持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `21M`, `0.9.1 / 26`）已就地更新；因本机 PID `14928` 仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`21M`, `0.9.1 / 26`）。下一步进入 **Phase 14D**（AI 排障 Prompt Studio、`playfolio-fix.json` 导入 Diff 预览、`--cli` 与默认关闭的可选本地只读 MCP Server）。
+
 **2026-12-22 08:57 PST · 完成 Phase 14A & 14B：持久化黑匣子诊断、`.p12` 证书跨机迁移、更新抗限流、全局 Undo/Redo、可撤回恢复默认与全设置实时搜索（`0.9.1 build 25`，本地提交，未推送 GitHub）。** 依用户确认的 4 项决策落地：① Safari 式 `showAdvancedDeveloperTools` 总开关默认关闭；② 确认 Phase 14D 将加入默认关闭的可选本地 MCP Server；③ 增加加密 `.p12` 签名证书导出/导入与 `.persistentForeign` 外机签名识别；④ 新增中英文/关键词全设置实时搜索（[SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift) 支持原地直接修改且接入 Undo/Redo）及带确认缓冲、自动留存检查点、支持 `⌘Z` 撤回的「恢复本页默认 / 一键恢复全部默认设置」。同时完成 `build-app.sh` 注入 `PlayfolioGitCommit`/`PlayfolioGitRepoURL`、[SessionDiagnosticsStore.swift](Sources/HakuCore/Diagnostics/SessionDiagnosticsStore.swift)（最近 30 次脱敏 `manifest.json`/`runtime.log`/`errors.json`）、`AppUpdateManager` ETag `304` 缓存与 `403`/`429` 跳转回退、`AppSettings` 生产 `150ms` 合并写盘、`SettingsBackupCodec` v2 + 10 份滚动检查点，以及 `AppConfigurationUndoManager`（50 步 + `0.8s` 滑块合并 + `⌘Z`/`⇧⌘Z` 兼容文本框）。**128/128 单测全过（`1.460s`）**；持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `20M`, `0.9.1 / 25`）已就地更新；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`20M`, `0.9.1 / 25`）。下一步进入 **Phase 14C**（8 大运行时可视化高级设置、`mkxp-z`/`NW.js` 真并发隔离、三态游戏级覆盖与 `customEnv`）与 **Phase 14D**（AI 排障 Prompt Studio、`playfolio-fix.json`、`--cli` 与可选本地 MCP Server）。
 
 **2026-12-21 09:35 PST · 根治宿主 `getTrainerState` 启动期 `$gameParty === null` 崩溃并完成 `HakuWebRuntime` 系统性兼容加固（`0.9.1 build 24`，本地提交，未推送 GitHub）。** `build 23` 的同源垫片精准抓出两款 Intel 实测游戏的共同死因：`WebGameWindowController.syncRuntimeStateToWebView()` 在 `didFinish` 时立刻调用 `getTrainerState(1, 1)`，而真实 RPG Maker MV/MZ 在 `Scene_Boot` 创建游戏对象前声明 `var $gameParty = null;`，旧版仅判断 `typeof $gameParty !== "undefined"` 导致未捕获 `TypeError: null is not an object (evaluating '$gameParty.members')` 命中 `SceneManager.onError` 强制中断游戏。本轮除彻底修复空值与全链路 `safeShimCall` / `safeEvaluate` 宿主异常隔离外，同步排查修复 10 余项通用 WebRuntime 隐患（大文件分块 Base64/Hex/Latin1/UTF-8、`withFileTypes` Dirent、真实 POSIX `path` 归一化、`nwWin` 严格模式 setter、`node:` 与 JSON `require`、`child_process`/`crypto.createHash` 兜底、WebAudio `disconnect` 重定向、按 vsync 去重 FPS 与可取消慢放 `rAF`、写操作失效 `CaseInsensitivePathCache`、`.ogg`↔`.m4a` 双向音频回退、双百分号编码路径与完整 MIME 表、无 `runModal()` `WKUIDelegate` 与 WebContent 崩溃自动重载，并移除误导性 MV `.ogg` 静音警告）。**121/121 单测全过（含 3 项新增真实离屏 `WKWebView` 端到端测试，`0.782s`）**；持久签名包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `19M`, `0.9.1 / 24`）已就地更新；因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行，新版 `arm64` 包输出于 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`18M`, `0.9.1 / 24`）。`DEAD PLATE` 自带 `volume setting.js:1:0` 的 `#` 语法错误仍属游戏原文件缺陷（但不会阻断Playfolio）。
@@ -50,6 +52,37 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-22 09:17 PST · Phase 14C Safari 式「高级引擎」设置、三态覆盖与 `mkxp-z`/`NW.js` 并发隔离（`0.9.1 build 26`）
+
+- **需求与接手基线**：用户确认推进下一步（Phase 14C）。接手基线为 `main` 分支 `193b0bc`（未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **实际变更（文件与符号）**：
+  1. **核心模型与备份**：
+     - [GameLaunchOverrides.swift](Sources/HakuCore/Models/GameLaunchOverrides.swift)：新增 `RuntimeSettingScope`、`WebRuntimeOverrides`、`KirikiriSDL2Overrides`、`ResolvedLaunchPreview`、`sanitizedCustomEnvironment`；扩展 `EasyRPGOverrides`/`MkxpZOverrides`/`RenpyOverrides`/`NWJSOverrides`/`EngineLaunchOverrides`/`GlobalRuntimeDefaults`/`ResolvedGameLaunchConfig` 覆盖全部 8 大运行时并保持向后兼容 `Codable` 解码。
+     - [GameEngine.swift](Sources/HakuCore/Models/GameEngine.swift) & [SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift)：`GameEntry` 与 `GameRecipeBackup` 新增 `customEnvironment: [String: String]?`。
+  2. **真并发隔离与全引擎参数贯通**：
+     - [RuntimeLauncher.swift](Sources/HakuCore/Runtime/RuntimeLauncher.swift)：新增 `prepareIsolatedMkxpLauncher` 使用 APFS CoW 为每个 RGSS 游戏创建独立 `mkxp_launcher/` 与专属 `mkxp.json`（彻底消除多开竞态且不改动共享 `Runtimes/mkxpZ/mkxp.json`）；`NW.js` 默认分配每游戏 `--user-data-dir=<config>/nwjs_profile`；贯通 EasyRPG `--no-audio`/`--disable-rtp`、KirikiriSDL2 `SDL_RENDER_DRIVER`/`SDL_VIDEO_HIGHDPI_DISABLED`、Ren'Py `RENPY_GL_VSYNC`/`RENPY_PERFORMANCE_TEST` 与 `customEnvironment`；新增无副作用 `previewLaunchSummary(...)`。
+     - [GameSchemeHandler.swift](Sources/HakuWebRuntime/GameSchemeHandler.swift)、[NodeShimScript.swift](Sources/HakuWebRuntime/NodeShimScript.swift)、[WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift)：支持按游戏独立开关 `enableMissingImageGuard`、`enableAudioSiblingFallback` 与异常隔离 `customUserScript`。
+  3. **Safari 门控 UI、搜索与游戏配置升级**：
+     - [AppState.swift](Sources/HakuPlay/AppState.swift)：`SettingsTab` 新增 `.advancedRuntimes` 与 `visibleTabs(showAdvanced:)`；`launch(_:)` 透传 WebRuntime 按游戏覆盖项；新增 `previewLaunchSummary(for:)` 与 `resetSettingsTabToDefaults(.advancedRuntimes)`。
+     - [AdvancedRuntimeSettingsView.swift](Sources/HakuPlay/Views/AdvancedRuntimeSettingsView.swift)：新建 9 引擎（WebRuntime / Micro-Wine / mkxp-z / EasyRPG / KirikiriSDL2 / ONScripter / Ruffle / Ren'Py / NW.js）可视化高级设置页，带作用域徽章、并发说明与可撤回「恢复本引擎默认」（零 `@State`）。
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：按 `showAdvancedDeveloperTools` 动态显示/隐藏「高级引擎」标签页（关闭时自动切回常规）。
+     - [SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift) & [SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift)：新增 9 项高级引擎可搜条目（支持原地直接切换开关）。
+     - [GameInspectorSheet.swift](Sources/HakuPlay/Views/GameInspectorSheet.swift)：覆盖全部 8 引擎三态覆盖（`继承全局` / `强制开启` / `明确关闭`），新增 `customEnvironment` 键值编辑器、可折叠 `Resolved Launch Preview`（含复制）与一键「重置为继承全局」。
+  4. **测试与文档**：
+     - 新建 [Stage8AdvancedRuntimeAndIsolationTests.swift](Tests/HakuCoreTests/Stage8AdvancedRuntimeAndIsolationTests.swift)（6 项测试）。
+     - 更新 [MicroWineAndPerfTests.swift](Tests/HakuCoreTests/MicroWineAndPerfTests.swift) 使其验证新的隔离 `mkxp_launcher/mkxp.json`（不污染共享目录）。
+     - `Info.plist` / `Info-Lite.plist`：`CFBundleVersion` `25 → 26`。
+     - 更新 [PROGRESS.md](PROGRESS.md)（`Phase 14C`）。
+- **验证及结果（均在源码最终修改后实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/` 退出 `0`；`! grep -rn 'runModal()' Sources/` 退出 `0`；`git diff --check` 干净。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**21 个套件共 134 项测试全部通过**（`1.147s`）。
+  - 双架构持久签名包（均通过 `codesign --verify --deep --strict`、`CFBundleVersion == 26`、`PlayfolioGitCommit == 193b0bc70c01` 与通用 `libHakuCompanion.dylib: x86_64 arm64`）：
+    - [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `21M`, `0.9.1 / 26`）已就地更新；
+    - 因本机 `dist/Playfolio.app`（`build 21`, PID `14928`）仍在运行未覆盖，新版 `arm64` 包输出至 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`21M`, `0.9.1 / 26`）。
+- **限制与说明**：尚未在物理 Intel Mac 实测 `build 26` 与双开 `NW.js` / `mkxp-z`；Phase 14D（AI 排障 Prompt Studio、`playfolio-fix.json` 安全修复闭环、`--cli` 与默认关闭的可选本地只读 MCP Server）待下一阶段实施。
+- **回退方法**：`git revert HEAD` 后重新执行 `./scripts/build-app.sh --lite-intel` 与 `--output-dir dist/latest`。
+- **待办**：推进 **Phase 14D**；退出 PID `14928` 后用 `dist/latest/Playfolio.app` 覆盖 `dist/Playfolio.app` 并清理 `dist/latest/`。
 
 ### 2026-12-22 08:57 PST · Phase 14A & 14B 基础底座、持久化诊断、`.p12` 证书迁移、全局 Undo/Redo 与全设置实时搜索（`0.9.1 build 25`）
 

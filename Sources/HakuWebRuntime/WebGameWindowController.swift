@@ -108,6 +108,9 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
         onPresentation: ((PresentationInfo) -> Void)? = nil,
         language: AppLanguage = .system,
         autoSnapshotBeforeTrainer: Bool = true,
+        enableMissingImageGuard: Bool = true,
+        enableAudioSiblingFallback: Bool = true,
+        customUserScript: String? = nil,
         onOpenOCROverlay: @escaping (NSWindow?) -> Void,
         onAudioSpeedChanged: ((Double, Double, Bool) -> Void)? = nil,
         onFPSMeasured: ((Double) -> Void)? = nil,
@@ -161,7 +164,8 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             hostArch: hostArch,
             manifestJSON: manifestJSON,
             entryFilename: entryAbsPath,
-            gameRootPath: game.rootURL.path
+            gameRootPath: game.rootURL.path,
+            customUserScript: customUserScript
         )
 
         self.schemeHandler = GameSchemeHandler(
@@ -169,7 +173,8 @@ public final class WebGameWindowController: NSWindowController, NSWindowDelegate
             entryRelativePath: game.entryRelativePath,
             saveDirectoryURL: saveDirectoryURL,
             mtoolDictionary: mtoolDictionary,
-            enableMissingImageGuard: true,
+            enableMissingImageGuard: enableMissingImageGuard,
+            enableAudioSiblingFallback: enableAudioSiblingFallback,
             shimScriptSource: shimSource,
             onDiagnosticLog: onDiagnosticLog
         )

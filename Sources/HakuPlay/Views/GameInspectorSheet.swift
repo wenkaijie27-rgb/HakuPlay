@@ -6,6 +6,8 @@ import SwiftUI
 private final class GameInspectorModel: ObservableObject {
     @Published var draft: GameEntry
     @Published var newCustomArgText: String = ""
+    @Published var newEnvKeyText: String = ""
+    @Published var newEnvValueText: String = ""
     @Published var appliedPresetName: String?
     @Published var snapshots: [SaveSnapshot] = []
     @Published var newSnapshotLabel: String = ""
@@ -240,6 +242,8 @@ struct GameInspectorSheet: View {
                 }
 
                 engineSpecificOverridesSection
+                customEnvironmentSection
+                resolvedLaunchPreviewSection
 
                 Section(t("MTool 翻译词典", "MTool Translation Dictionary")) {
                     HStack {
@@ -490,6 +494,19 @@ struct GameInspectorSheet: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
+
+                Button(t("重置为继承全局", "Reset Overrides")) {
+                    model.draft.engineOverrides = nil
+                    model.draft.customArguments = []
+                    model.draft.customEnvironment = nil
+                    model.draft.enhancementModeOverride = nil
+                    model.draft.enhancementLimitOverride = nil
+                    model.draft.defaultSpeed = nil
+                    model.draft.defaultVolume = nil
+                    model.draft.startMuted = nil
+                    model.easyRPGFPSLimitText = ""
+                }
+                .buttonStyle(.bordered)
 
                 Spacer()
 
@@ -832,7 +849,7 @@ struct GameInspectorSheet: View {
         let g = appState.settings.runtimeDefaults
         switch model.draft.preferredBackend {
         case .easyRPG:
-            Section(t("EasyRPG 引擎高级参数", "EasyRPG Advanced Options")) {
+            Section(t("EasyRPG 引擎高级参数 (按游戏独立)", "EasyRPG Advanced Options (Per-Game)")) {
                 triStatePicker(
                     title: t("失焦时暂停 (--pause-focus-lost)", "Pause on focus lost"),
                     defaultValue: g.easyRPGPauseOnFocusLost,
@@ -857,6 +874,28 @@ struct GameInspectorSheet: View {
                         model.draft.engineOverrides = all
                     }
                 )
+                triStatePicker(
+                    title: t("静音排障 (--no-audio)", "Disable Audio (--no-audio)"),
+                    defaultValue: g.easyRPGDisableAudio,
+                    get: { model.draft.engineOverrides?.easyRPG?.disableAudio },
+                    set: { val in
+                        var all = ensureOverrides()
+                        var sub = all.easyRPG ?? EasyRPGOverrides()
+                        sub.disableAudio = val
+                        all.easyRPG = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
+                Toggle(t("排障：禁用 RTP 查找 (--disable-rtp)", "Troubleshooting: Disable RTP (--disable-rtp)"), isOn: Binding(
+                    get: { model.draft.engineOverrides?.easyRPG?.disableRTP ?? false },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.easyRPG ?? EasyRPGOverrides()
+                        sub.disableRTP = v ? true : nil
+                        all.easyRPG = sub
+                        model.draft.engineOverrides = all
+                    }
+                ))
                 HStack {
                     Text(t("帧率上限 (--fps-limit，15–240，留空不限)", "FPS Limit (15–240, empty = off)"))
                     Spacer()
@@ -875,7 +914,7 @@ struct GameInspectorSheet: View {
             }
 
         case .mkxpZ:
-            Section(t("mkxp-z 引擎高级参数", "mkxp-z Advanced Options")) {
+            Section(t("mkxp-z 引擎高级参数 (按游戏独立 · APFS 隔离)", "mkxp-z Advanced Options (Isolated)")) {
                 triStatePicker(
                     title: t("平滑缩放采样 (smoothScaling)", "Smooth Scaling"),
                     defaultValue: g.mkxpZSmoothScaling,
@@ -912,46 +951,76 @@ struct GameInspectorSheet: View {
                         model.draft.engineOverrides = all
                     }
                 )
+                triStatePicker(
+                    title: t("允许跳帧 (frameSkip)", "Frame Skip (frameSkip)"),
+                    defaultValue: g.mkxpZFrameSkip,
+                    get: { model.draft.engineOverrides?.mkxpZ?.frameSkip },
+                    set: { val in
+                        var all = ensureOverrides()
+                        var sub = all.mkxpZ ?? MkxpZOverrides()
+                        sub.frameSkip = val
+                        all.mkxpZ = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
+                triStatePicker(
+                    title: t("实心字体渲染 (solidFonts)", "Solid Fonts (solidFonts)"),
+                    defaultValue: g.mkxpZSolidFonts,
+                    get: { model.draft.engineOverrides?.mkxpZ?.solidFonts },
+                    set: { val in
+                        var all = ensureOverrides()
+                        var sub = all.mkxpZ ?? MkxpZOverrides()
+                        sub.solidFonts = val
+                        all.mkxpZ = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
             }
 
         case .onscripterYuri:
-            Section(t("ONScripter-Yuri 高级参数", "ONScripter-Yuri Advanced Options")) {
-                Toggle(t("字体描边 (--render-font-outline)", "Font Outline (--render-font-outline)"), isOn: Binding(
-                    get: { model.draft.engineOverrides?.onscripter?.renderFontOutline ?? false },
+            Section(t("ONScripter-Yuri 高级参数 (按游戏独立)", "ONScripter-Yuri Options (Per-Game)")) {
+                triStatePicker(
+                    title: t("字体描边 (--render-font-outline)", "Font Outline (--render-font-outline)"),
+                    defaultValue: g.onscripterRenderFontOutline,
+                    get: { model.draft.engineOverrides?.onscripter?.renderFontOutline },
                     set: { v in
                         var all = ensureOverrides()
                         var sub = all.onscripter ?? ONScripterOverrides()
-                        sub.renderFontOutline = v ? true : nil
+                        sub.renderFontOutline = v
                         all.onscripter = sub
                         model.draft.engineOverrides = all
                     }
-                ))
-                Toggle(t("鼠标滚轮推进剧情 (--enable-wheeldown-advance)", "Wheel-down Advance"), isOn: Binding(
-                    get: { model.draft.engineOverrides?.onscripter?.wheelDownAdvance ?? false },
+                )
+                triStatePicker(
+                    title: t("鼠标滚轮推进剧情 (--enable-wheeldown-advance)", "Wheel-down Advance"),
+                    defaultValue: g.onscripterWheelDownAdvance,
+                    get: { model.draft.engineOverrides?.onscripter?.wheelDownAdvance },
                     set: { v in
                         var all = ensureOverrides()
                         var sub = all.onscripter ?? ONScripterOverrides()
-                        sub.wheelDownAdvance = v ? true : nil
+                        sub.wheelDownAdvance = v
                         all.onscripter = sub
                         model.draft.engineOverrides = all
                     }
-                ))
-                Toggle(t("排障：跳过视频播放 (--no-video · 可能丢失片头剧情)", "Troubleshooting: Skip Video (--no-video)"), isOn: Binding(
-                    get: { model.draft.engineOverrides?.onscripter?.disableVideo ?? false },
+                )
+                triStatePicker(
+                    title: t("排障：跳过视频播放 (--no-video)", "Troubleshooting: Skip Video (--no-video)"),
+                    defaultValue: g.onscripterDisableVideo,
+                    get: { model.draft.engineOverrides?.onscripter?.disableVideo },
                     set: { v in
                         var all = ensureOverrides()
                         var sub = all.onscripter ?? ONScripterOverrides()
-                        sub.disableVideo = v ? true : nil
+                        sub.disableVideo = v
                         all.onscripter = sub
                         model.draft.engineOverrides = all
                     }
-                ))
+                )
             }
 
         case .ruffle:
-            Section(t("Ruffle Flash 高级参数", "Ruffle Flash Options")) {
+            Section(t("Ruffle Flash 高级参数 (按游戏独立)", "Ruffle Flash Options (Per-Game)")) {
                 Picker(t("舞台画质 (--quality)", "Stage Quality"), selection: Binding<String>(
-                    get: { model.draft.engineOverrides?.ruffle?.quality?.rawValue ?? "auto" },
+                    get: { model.draft.engineOverrides?.ruffle?.quality?.rawValue ?? "inherit" },
                     set: { raw in
                         var all = ensureOverrides()
                         var sub = all.ruffle ?? RuffleOverrides()
@@ -960,13 +1029,13 @@ struct GameInspectorSheet: View {
                         model.draft.engineOverrides = all
                     }
                 )) {
-                    Text(t("默认 (Auto)", "Default")).tag("auto")
+                    Text(t("继承全局 (\(g.ruffleQuality?.localizedTitle(appState.lang) ?? "Auto"))", "Inherit (\(g.ruffleQuality?.localizedTitle(appState.lang) ?? "Auto"))")).tag("inherit")
                     ForEach(RuffleQuality.allCases) { q in
                         Text(q.localizedTitle(appState.lang)).tag(q.rawValue)
                     }
                 }
                 Picker(t("缩放方式 (--scale)", "Scale Mode"), selection: Binding<String>(
-                    get: { model.draft.engineOverrides?.ruffle?.scaleMode?.rawValue ?? "auto" },
+                    get: { model.draft.engineOverrides?.ruffle?.scaleMode?.rawValue ?? "inherit" },
                     set: { raw in
                         var all = ensureOverrides()
                         var sub = all.ruffle ?? RuffleOverrides()
@@ -975,13 +1044,13 @@ struct GameInspectorSheet: View {
                         model.draft.engineOverrides = all
                     }
                 )) {
-                    Text(t("默认 (Auto)", "Default")).tag("auto")
+                    Text(t("继承全局 (\(g.ruffleScaleMode?.localizedTitle(appState.lang) ?? "Auto"))", "Inherit (\(g.ruffleScaleMode?.localizedTitle(appState.lang) ?? "Auto"))")).tag("inherit")
                     ForEach(RuffleScaleMode.allCases) { s in
                         Text(s.localizedTitle(appState.lang)).tag(s.rawValue)
                     }
                 }
                 Picker(t("GPU 功耗偏好 (--power)", "GPU Power Preference"), selection: Binding<String>(
-                    get: { model.draft.engineOverrides?.ruffle?.powerPreference?.rawValue ?? "auto" },
+                    get: { model.draft.engineOverrides?.ruffle?.powerPreference?.rawValue ?? "inherit" },
                     set: { raw in
                         var all = ensureOverrides()
                         var sub = all.ruffle ?? RuffleOverrides()
@@ -990,7 +1059,7 @@ struct GameInspectorSheet: View {
                         model.draft.engineOverrides = all
                     }
                 )) {
-                    Text(t("默认 (Auto)", "Default")).tag("auto")
+                    Text(t("继承全局 (\(g.rufflePowerPreference?.localizedTitle(appState.lang) ?? "Auto"))", "Inherit (\(g.rufflePowerPreference?.localizedTitle(appState.lang) ?? "Auto"))")).tag("inherit")
                     ForEach(RufflePowerPreference.allCases) { p in
                         Text(p.localizedTitle(appState.lang)).tag(p.rawValue)
                     }
@@ -998,9 +1067,9 @@ struct GameInspectorSheet: View {
             }
 
         case .renpySDK:
-            Section(t("Ren'Py 兼容设置", "Ren'Py Compatibility")) {
+            Section(t("Ren'Py 兼容设置 (按游戏独立)", "Ren'Py Compatibility (Per-Game)")) {
                 Picker(t("渲染器后端 (RENPY_RENDERER)", "Renderer (RENPY_RENDERER)"), selection: Binding<String>(
-                    get: { model.draft.engineOverrides?.renpy?.renderer?.rawValue ?? "auto" },
+                    get: { model.draft.engineOverrides?.renpy?.renderer?.rawValue ?? "inherit" },
                     set: { raw in
                         var all = ensureOverrides()
                         var sub = all.renpy ?? RenpyOverrides()
@@ -1009,29 +1078,249 @@ struct GameInspectorSheet: View {
                         model.draft.engineOverrides = all
                     }
                 )) {
-                    Text(t("自动默认 (Auto)", "Auto")).tag("auto")
+                    Text(t("继承全局 (\(g.renpyRenderer?.localizedTitle(appState.lang) ?? "Auto"))", "Inherit (\(g.renpyRenderer?.localizedTitle(appState.lang) ?? "Auto"))")).tag("inherit")
                     ForEach(RenpyRenderer.allCases) { r in
                         Text(r.localizedTitle(appState.lang)).tag(r.rawValue)
                     }
                 }
+                triStatePicker(
+                    title: t("OpenGL 垂直同步 (RENPY_GL_VSYNC)", "OpenGL VSync (RENPY_GL_VSYNC)"),
+                    defaultValue: g.renpyGLVSync,
+                    get: { model.draft.engineOverrides?.renpy?.glVSync },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.renpy ?? RenpyOverrides()
+                        sub.glVSync = v
+                        all.renpy = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
             }
 
         case .nwjs:
-            Section(t("NW.js 兼容排障", "NW.js Compatibility")) {
-                Toggle(t("禁用硬件 GPU (--disable-gpu · 黑屏/花屏排障)", "Disable GPU Hardware Acceleration (--disable-gpu)"), isOn: Binding(
-                    get: { model.draft.engineOverrides?.nwjs?.disableGPU ?? false },
+            Section(t("NW.js 兼容排障 (按游戏独立)", "NW.js Compatibility (Per-Game)")) {
+                triStatePicker(
+                    title: t("独立 Profile (--user-data-dir)", "Isolate Profile (--user-data-dir)"),
+                    defaultValue: g.nwjsIsolateUserDataDir,
+                    get: { model.draft.engineOverrides?.nwjs?.isolateUserDataDir },
                     set: { v in
                         var all = ensureOverrides()
                         var sub = all.nwjs ?? NWJSOverrides()
-                        sub.disableGPU = v ? true : nil
+                        sub.isolateUserDataDir = v
                         all.nwjs = sub
                         model.draft.engineOverrides = all
                     }
-                ))
+                )
+                triStatePicker(
+                    title: t("忽略 GPU 黑名单 (--ignore-gpu-blocklist)", "Ignore GPU Blocklist"),
+                    defaultValue: g.nwjsIgnoreGPUBlocklist,
+                    get: { model.draft.engineOverrides?.nwjs?.ignoreGPUBlocklist },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.nwjs ?? NWJSOverrides()
+                        sub.ignoreGPUBlocklist = v
+                        all.nwjs = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
+                triStatePicker(
+                    title: t("禁用硬件 GPU (--disable-gpu)", "Disable Hardware GPU (--disable-gpu)"),
+                    defaultValue: g.nwjsDisableGPU,
+                    get: { model.draft.engineOverrides?.nwjs?.disableGPU },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.nwjs ?? NWJSOverrides()
+                        sub.disableGPU = v
+                        all.nwjs = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
             }
 
-        case .wkWebView, .kirikiriSDL2, .microWine:
+        case .wkWebView:
+            Section(t("WebRuntime 高级兼容 (按游戏独立)", "WebRuntime Compatibility (Per-Game)")) {
+                triStatePicker(
+                    title: t("缺失图片透明守卫 (Asset Guard)", "Missing-Image Guard"),
+                    defaultValue: g.webEnableMissingImageGuard,
+                    get: { model.draft.engineOverrides?.webRuntime?.enableMissingImageGuard },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.webRuntime ?? WebRuntimeOverrides()
+                        sub.enableMissingImageGuard = v
+                        all.webRuntime = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
+                triStatePicker(
+                    title: t("音频格式双向回退 (.ogg ↔ .m4a)", "Audio Sibling Fallback"),
+                    defaultValue: g.webEnableAudioSiblingFallback,
+                    get: { model.draft.engineOverrides?.webRuntime?.enableAudioSiblingFallback },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.webRuntime ?? WebRuntimeOverrides()
+                        sub.enableAudioSiblingFallback = v
+                        all.webRuntime = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
+                if appState.settings.showAdvancedDeveloperTools || !(model.draft.engineOverrides?.webRuntime?.customUserScript?.isEmpty ?? true) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t("自定义启动 JS 注入（异常隔离，仅影响本游戏）", "Custom Boot UserJS (Isolated per game)"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextEditor(text: Binding(
+                            get: { model.draft.engineOverrides?.webRuntime?.customUserScript ?? "" },
+                            set: { v in
+                                var all = ensureOverrides()
+                                var sub = all.webRuntime ?? WebRuntimeOverrides()
+                                sub.customUserScript = v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : v
+                                all.webRuntime = sub
+                                model.draft.engineOverrides = all
+                            }
+                        ))
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(height: 74)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.14)))
+                    }
+                }
+            }
+
+        case .kirikiriSDL2:
+            Section(t("KirikiriSDL2 高级参数 (按游戏独立)", "KirikiriSDL2 Options (Per-Game)")) {
+                Picker(t("SDL 渲染后端 (SDL_RENDER_DRIVER)", "SDL Renderer Driver"), selection: Binding<String>(
+                    get: { model.draft.engineOverrides?.kirikiriSDL2?.renderer ?? "inherit" },
+                    set: { raw in
+                        var all = ensureOverrides()
+                        var sub = all.kirikiriSDL2 ?? KirikiriSDL2Overrides()
+                        sub.renderer = (raw == "inherit") ? nil : raw
+                        all.kirikiriSDL2 = sub
+                        model.draft.engineOverrides = all
+                    }
+                )) {
+                    Text(t("继承全局 (\(g.kirikiriRenderer.isEmpty ? "Auto" : g.kirikiriRenderer))", "Inherit (\(g.kirikiriRenderer.isEmpty ? "Auto" : g.kirikiriRenderer))")).tag("inherit")
+                    Text("metal").tag("metal")
+                    Text("opengl").tag("opengl")
+                    Text("software").tag("software")
+                }
+                triStatePicker(
+                    title: t("Retina HiDPI 缩放", "Retina HiDPI Scaling"),
+                    defaultValue: g.kirikiriHighDPI,
+                    get: { model.draft.engineOverrides?.kirikiriSDL2?.highDPI },
+                    set: { v in
+                        var all = ensureOverrides()
+                        var sub = all.kirikiriSDL2 ?? KirikiriSDL2Overrides()
+                        sub.highDPI = v
+                        all.kirikiriSDL2 = sub
+                        model.draft.engineOverrides = all
+                    }
+                )
+            }
+
+        case .microWine:
             EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var customEnvironmentSection: some View {
+        let envDict = model.draft.customEnvironment ?? [:]
+        if appState.settings.showAdvancedDeveloperTools || !envDict.isEmpty {
+            Section(t("自定义环境变量 (按游戏独立)", "Custom Environment Variables (Per-Game)")) {
+                if !envDict.isEmpty {
+                    ForEach(envDict.keys.sorted(), id: \.self) { key in
+                        HStack(spacing: 6) {
+                            Text(key)
+                                .font(.caption.monospaced().weight(.semibold))
+                                .frame(minWidth: 110, alignment: .leading)
+                            Text("=")
+                                .foregroundStyle(.secondary)
+                            TextField("", text: Binding(
+                                get: { model.draft.customEnvironment?[key] ?? "" },
+                                set: { newVal in
+                                    var copy = model.draft.customEnvironment ?? [:]
+                                    copy[key] = newVal
+                                    model.draft.customEnvironment = copy
+                                }
+                            ))
+                            .font(.caption.monospaced())
+                            .textFieldStyle(.roundedBorder)
+                            Button {
+                                var copy = model.draft.customEnvironment ?? [:]
+                                copy.removeValue(forKey: key)
+                                model.draft.customEnvironment = copy.isEmpty ? nil : copy
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(.red)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                HStack(spacing: 6) {
+                    TextField("KEY", text: $model.newEnvKeyText)
+                        .font(.caption.monospaced())
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 140)
+                    TextField("VALUE", text: $model.newEnvValueText)
+                        .font(.caption.monospaced())
+                        .textFieldStyle(.roundedBorder)
+                    Button(t("添加", "Add")) {
+                        let k = model.newEnvKeyText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let sanitized = GameLaunchConfigResolver.sanitizedCustomEnvironment([k: model.newEnvValueText])
+                        guard !sanitized.isEmpty else { return }
+                        var copy = model.draft.customEnvironment ?? [:]
+                        for (sk, sv) in sanitized { copy[sk] = sv }
+                        model.draft.customEnvironment = copy
+                        model.newEnvKeyText = ""
+                        model.newEnvValueText = ""
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(model.newEnvKeyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text(t("为保护运行稳定性，自动忽略 DYLD_INSERT_LIBRARIES / HAKU_SESSION_* 等系统保留变量。", "System-reserved variables (DYLD_INSERT_LIBRARIES, HAKU_SESSION_*) are filtered automatically."))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var resolvedLaunchPreviewSection: some View {
+        let preview = appState.previewLaunchSummary(for: model.draft)
+        Section {
+            DisclosureGroup(t("最终生效启动参数预览 (Resolved Launch Preview)", "Resolved Launch Preview")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        sourcePill(preview.scope.localizedBadge(appState.lang), tint: preview.scope == .containerPrefix ? .orange : .green)
+                        Spacer()
+                        Button(t("复制命令", "Copy")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(preview.commandLineSummary, forType: .string)
+                            appState.showToast(t("已复制启动参数预览", "Copied launch preview"))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                    Text(preview.commandLineSummary)
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    if !preview.envOverrides.isEmpty {
+                        let envLines = preview.envOverrides.keys.sorted().map { "\($0)=\(preview.envOverrides[$0] ?? "")" }.joined(separator: "\n")
+                        Text(envLines)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    Text(preview.isolationNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 4)
+            }
         }
     }
 

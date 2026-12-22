@@ -520,6 +520,96 @@ struct SettingsSearchResultsView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
 
+        case .webMissingImageGuard:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.webEnableMissingImageGuard },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 WebRuntime 缺失图守卫", titleEn: "Toggle Missing-Image Guard") {
+                        appState.settings.runtimeDefaults.webEnableMissingImageGuard = val
+                    }
+                }
+            ))
+
+        case .webAudioSiblingFallback:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.webEnableAudioSiblingFallback },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 WebRuntime 音频回退", titleEn: "Toggle Audio Fallback") {
+                        appState.settings.runtimeDefaults.webEnableAudioSiblingFallback = val
+                    }
+                }
+            ))
+
+        case .easyRPGDisableAudio:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.easyRPGDisableAudio },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 禁用音频", titleEn: "Toggle EasyRPG No-Audio") {
+                        appState.settings.runtimeDefaults.easyRPGDisableAudio = val
+                    }
+                }
+            ))
+
+        case .mkxpZFrameSkip:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.mkxpZFrameSkip },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 跳帧", titleEn: "Toggle mkxp-z Frame Skip") {
+                        appState.settings.runtimeDefaults.mkxpZFrameSkip = val
+                    }
+                }
+            ))
+
+        case .mkxpZSolidFonts:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.mkxpZSolidFonts },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 实心字体", titleEn: "Toggle mkxp-z Solid Fonts") {
+                        appState.settings.runtimeDefaults.mkxpZSolidFonts = val
+                    }
+                }
+            ))
+
+        case .kirikiriHighDPI:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.kirikiriHighDPI },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 KirikiriSDL2 HiDPI", titleEn: "Toggle KirikiriSDL2 HiDPI") {
+                        appState.settings.runtimeDefaults.kirikiriHighDPI = val
+                    }
+                }
+            ))
+
+        case .onscripterFontOutline:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.onscripterRenderFontOutline },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 ONScripter 字体描边", titleEn: "Toggle ONScripter Outline") {
+                        appState.settings.runtimeDefaults.onscripterRenderFontOutline = val
+                    }
+                }
+            ))
+
+        case .nwjsIsolateProfile:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.nwjsIsolateUserDataDir },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 NW.js Profile 隔离", titleEn: "Toggle NW.js Isolation") {
+                        appState.settings.runtimeDefaults.nwjsIsolateUserDataDir = val
+                    }
+                }
+            ))
+
+        case .nwjsDisableGPU:
+            HakuToggleSwitch(isOn: Binding(
+                get: { appState.settings.runtimeDefaults.nwjsDisableGPU },
+                set: { val in
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 NW.js 禁用 GPU", titleEn: "Toggle NW.js Disable GPU") {
+                        appState.settings.runtimeDefaults.nwjsDisableGPU = val
+                    }
+                }
+            ))
+
         case .localMCPServer:
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.enableLocalMCPServer },

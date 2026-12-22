@@ -12,7 +12,8 @@ public enum NodeShimScript {
         hostArch: String = HardwareProfile.current().isAppleSilicon ? "arm64" : "x86_64",
         manifestJSON: String = "{}",
         entryFilename: String = "./index.html",
-        gameRootPath: String = "."
+        gameRootPath: String = ".",
+        customUserScript: String? = nil
     ) -> String {
         let escapedInit = initialTranslationEnabled ? "true" : "false"
         let clampedSpeed = min(5.0, max(0.5, initialSpeed))
@@ -33,6 +34,17 @@ public enum NodeShimScript {
                 return manifestJSON
             }
             return "{}"
+        }()
+        let userScriptBlock: String = {
+            guard let customUserScript,
+                  !customUserScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return ""
+            }
+            return """
+            safeShimCall("customUserScript", undefined, () => {
+            \(customUserScript)
+            });
+            """
         }()
         return """
         (function() {
@@ -1361,6 +1373,7 @@ public enum NodeShimScript {
                 applyUpscaleFilter(upscaleMode, upscaleFactor);
               }
             }, 2000);
+            \(userScriptBlock)
           }));
 
           window.__HAKU__ = {
