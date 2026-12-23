@@ -1,11 +1,18 @@
 import AppKit
 import HakuCore
 import SwiftUI
+@preconcurrency import Translation
 
 @MainActor
 @Observable
 public final class OCROverlayState {
     public var preset: OCRLanguagePreset = .japanese
+    public var engine: OnlineTranslationEngine = .appleNative
+    public var targetLanguage: TranslationLanguageCode = .zhHans
+    public var liveTranslationEnabled: Bool = true
+    public var subtitleOnlyMode: Bool = false
+    public var needsApplePackPrompt: Bool = false
+    public var applePackSetupConfiguration: TranslationSession.Configuration?
     public var recognizedText: String = ""
     public var translatedText: String = ""
     public var statusText: String = ""
@@ -20,11 +27,12 @@ public final class OCROverlayState {
 public final class OCROverlayWindowController: NSWindowController, NSWindowDelegate {
     public let state = OCROverlayState()
     public var onVisibilityChanged: ((Bool) -> Void)?
+    public var onSettingsMutated: ((TranslationSettings) -> Void)?
 
     private let ocrEngine = LocalOCREngine()
     private let capturer = ScreenRegionCapturer()
     private let mtoolDictionary: MToolDictionary
-    private var translator: OpenAICompatibleTranslator
+    private var translator: UnifiedOnlineTranslator
     private var translationSettings: TranslationSettings
     private var watchTask: Task<Void, Never>?
     private var lastRecognizedHash: String = ""
@@ -38,7 +46,7 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
     ) {
         self.mtoolDictionary = mtoolDictionary
         self.translationSettings = translationSettings
-        self.translator = OpenAICompatibleTranslator(settings: translationSettings)
+        self.translator = UnifiedOnlineTranslator(settings: translationSettings)
 
         let panel = NSPanel(
             contentRect: NSRect(x: 240, y: 180, width: 640, height: 350),
@@ -56,12 +64,16 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
         panel.backgroundColor = .clear
         panel.sharingType = .none // Exclude overlay from ScreenCaptureKit screenshots
         panel.isReleasedWhenClosed = false
-        panel.minSize = NSSize(width: 480, height: 260)
+        panel.minSize = NSSize(width: 480, height: 220)
 
         super.init(window: panel)
         panel.delegate = self
 
         state.language = language
+        state.engine = translationSettings.engine
+        state.targetLanguage = translationSettings.targetLanguageCode
+        state.liveTranslationEnabled = translationSettings.enableLiveOCRTranslation
+        state.preset = Self.preset(for: translationSettings.sourceLanguage)
         state.statusText = Self.defaultIdleStatus(language)
         state.hasScreenPermission = capturer.hasPermission()
 
@@ -76,6 +88,30 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
             onToggleAutoWatch: { [weak self] enabled in
                 self?.setAutoWatch(enabled)
             },
+            onChangePreset: { [weak self] newPreset in
+                self?.applyPreset(newPreset)
+            },
+            onChangeEngine: { [weak self] newEngine in
+                self?.applyEngine(newEngine)
+            },
+            onChangeTarget: { [weak self] newTarget in
+                self?.applyTargetLanguage(newTarget)
+            },
+            onToggleLiveTranslation: { [weak self] enabled in
+                self?.applyLiveTranslation(enabled)
+            },
+            onRequestApplePack: { [weak self] in
+                self?.triggerApplePackInstall()
+            },
+            onApplePackPrepared: { [weak self] in
+                guard let self else { return }
+                self.state.needsApplePackPrompt = false
+                self.state.applePackSetupConfiguration = nil
+                Task {
+                    await self.translator.invalidateAppleSessions()
+                    await self.scanOnce(force: true)
+                }
+            },
             onCopy: { [weak self] in
                 self?.copyOutput()
             },
@@ -89,6 +125,16 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    private static func preset(for source: TranslationLanguageCode) -> OCRLanguagePreset {
+        switch source {
+        case .japanese, .auto: return .japanese
+        case .english: return .english
+        case .korean: return .korean
+        case .zhHans: return .simplifiedChinese
+        case .zhHant: return .traditionalChinese
+        }
     }
 
     public func updateLanguage(_ lang: AppLanguage) {
@@ -111,9 +157,67 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
 
     public func updateTranslationSettings(_ newSettings: TranslationSettings) {
         self.translationSettings = newSettings
+        state.engine = newSettings.engine
+        state.targetLanguage = newSettings.targetLanguageCode
+        state.liveTranslationEnabled = newSettings.enableLiveOCRTranslation
+        if newSettings.engine != .appleNative {
+            state.needsApplePackPrompt = false
+        }
         Task {
             await translator.updateSettings(newSettings)
         }
+    }
+
+    private func applyPreset(_ newPreset: OCRLanguagePreset) {
+        state.preset = newPreset
+        translationSettings.sourceLanguage = newPreset.translationSourceLanguage
+        lastRecognizedHash = ""
+        lastFrameFingerprint = 0
+        Task { await translator.updateSettings(translationSettings) }
+        onSettingsMutated?(translationSettings)
+    }
+
+    private func applyEngine(_ newEngine: OnlineTranslationEngine) {
+        state.engine = newEngine
+        translationSettings.engine = newEngine
+        if newEngine != .appleNative {
+            state.needsApplePackPrompt = false
+        }
+        Task {
+            await translator.updateSettings(translationSettings)
+            if !state.recognizedText.isEmpty {
+                await scanOnce(force: true)
+            }
+        }
+        onSettingsMutated?(translationSettings)
+    }
+
+    private func applyTargetLanguage(_ newTarget: TranslationLanguageCode) {
+        state.targetLanguage = newTarget
+        translationSettings.targetLanguageCode = newTarget
+        translationSettings.targetLanguage = newTarget.englishPromptName
+        Task {
+            await translator.updateSettings(translationSettings)
+            if !state.recognizedText.isEmpty {
+                await scanOnce(force: true)
+            }
+        }
+        onSettingsMutated?(translationSettings)
+    }
+
+    private func applyLiveTranslation(_ enabled: Bool) {
+        state.liveTranslationEnabled = enabled
+        translationSettings.enableLiveOCRTranslation = enabled
+        Task { await translator.updateSettings(translationSettings) }
+        onSettingsMutated?(translationSettings)
+    }
+
+    private func triggerApplePackInstall() {
+        guard let src = state.preset.translationSourceLanguage.localeLanguage,
+              let dst = state.targetLanguage.localeLanguage else { return }
+        var config = TranslationSession.Configuration(source: src, target: dst)
+        config.invalidate()
+        state.applePackSetupConfiguration = config
     }
 
     public func toggleVisibility(relativeTo anchorWindow: NSWindow? = nil) {
@@ -254,30 +358,55 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
 
             if let dictHit = await mtoolDictionary.lookup(result.text) {
                 state.translatedText = dictHit
+                state.needsApplePackPrompt = false
                 state.statusText = L10n.t(
-                    "Vision 识别 \(result.elapsedMilliseconds) ms · 已命中 MTool 词典",
-                    "Vision OCR \(result.elapsedMilliseconds) ms · MTool Dictionary Hit",
+                    "Vision \(result.elapsedMilliseconds) ms · 已命中 MTool 词典",
+                    "Vision \(result.elapsedMilliseconds) ms · MTool Hit",
                     state.language
                 )
                 return
             }
 
-            if translationSettings.enableLiveFallback {
+            let shouldTranslate = translationSettings.enableLiveOCRTranslation ||
+                (translationSettings.engine == .customOpenAI && translationSettings.enableLiveFallback)
+            if shouldTranslate {
                 state.statusText = L10n.t(
-                    "Vision 识别 \(result.elapsedMilliseconds) ms · 正在翻译...",
-                    "Vision OCR \(result.elapsedMilliseconds) ms · Translating...",
+                    "Vision \(result.elapsedMilliseconds) ms · 正在翻译...",
+                    "Vision \(result.elapsedMilliseconds) ms · Translating...",
                     state.language
                 )
-                let translated = try await translator.translate(result.text, context: "Visual novel / RPG dialogue")
-                state.translatedText = translated
-                state.statusText = L10n.t(
-                    "Vision 识别 \(result.elapsedMilliseconds) ms · AI 实时翻译完成",
-                    "Vision OCR \(result.elapsedMilliseconds) ms · Live AI Translated",
-                    state.language
+                let output = try await translator.translate(
+                    result.text,
+                    sourceOverride: state.preset.translationSourceLanguage,
+                    context: "Visual novel / RPG dialogue"
                 )
+                state.translatedText = output.text
+                state.needsApplePackPrompt = output.needsApplePack
+                let badge = output.engineUsed.localizedShortBadge(state.language)
+                if output.usedGoogleFallback {
+                    state.statusText = L10n.t(
+                        "Vision \(result.elapsedMilliseconds) ms · \(badge) \(output.elapsedMs) ms（Apple 语言包未就绪，已自动回退）",
+                        "Vision \(result.elapsedMilliseconds) ms · \(badge) \(output.elapsedMs) ms (Apple pack missing · fallback)",
+                        state.language
+                    )
+                } else {
+                    state.statusText = L10n.t(
+                        "Vision \(result.elapsedMilliseconds) ms · \(badge) \(output.elapsedMs) ms",
+                        "Vision \(result.elapsedMilliseconds) ms · \(badge) \(output.elapsedMs) ms",
+                        state.language
+                    )
+                }
             } else {
                 state.translatedText = ""
+                state.needsApplePackPrompt = false
             }
+        } catch HakuCore.TranslationError.appleLanguagePackNotInstalled {
+            state.needsApplePackPrompt = true
+            state.statusText = L10n.t(
+                "Apple 系统翻译语言包未启用，请点击上方「启用语言包」或切至 Google 在线",
+                "Apple language pack not installed. Click Enable Pack above or switch to Google.",
+                state.language
+            )
         } catch {
             if let scError = error as? ScreenCaptureError, case .permissionDenied = scError {
                 state.hasScreenPermission = false
@@ -319,6 +448,12 @@ private struct OCROverlayView: View {
     let onViewfinderFrameChange: (CGRect) -> Void
     let onScanOnce: () -> Void
     let onToggleAutoWatch: (Bool) -> Void
+    let onChangePreset: (OCRLanguagePreset) -> Void
+    let onChangeEngine: (OnlineTranslationEngine) -> Void
+    let onChangeTarget: (TranslationLanguageCode) -> Void
+    let onToggleLiveTranslation: (Bool) -> Void
+    let onRequestApplePack: () -> Void
+    let onApplePackPrepared: () -> Void
     let onCopy: () -> Void
     let onRequestPermission: () -> Void
 
@@ -330,21 +465,23 @@ private struct OCROverlayView: View {
             GeometryReader { geo in
                 ZStack(alignment: .topTrailing) {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black.opacity(0.05))
+                        .fill(Color.black.opacity(state.subtitleOnlyMode ? 0.02 : 0.05))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(
-                                    state.autoWatch ? Color.accentColor : Color.primary.opacity(0.65),
-                                    style: StrokeStyle(lineWidth: 2, dash: [7, 4])
+                                    state.autoWatch ? Color.accentColor : Color.primary.opacity(state.subtitleOnlyMode ? 0.35 : 0.65),
+                                    style: StrokeStyle(lineWidth: state.subtitleOnlyMode ? 1.2 : 2, dash: [7, 4])
                                 )
                         )
 
-                    Text(state.autoWatch ? t("自动监听 · OCR", "AUTO WATCH · OCR") : t("取景识别区", "CAPTURE ZONE"))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .glassEffect(.regular, in: Capsule())
-                        .padding(10)
+                    if !state.subtitleOnlyMode {
+                        Text(state.autoWatch ? t("自动监听 · OCR", "AUTO WATCH · OCR") : t("取景识别区", "CAPTURE ZONE"))
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .glassEffect(.regular, in: Capsule())
+                            .padding(10)
+                    }
                 }
                 .onAppear {
                     onViewfinderFrameChange(geo.frame(in: .named("overlayRoot")))
@@ -353,21 +490,71 @@ private struct OCROverlayView: View {
                     onViewfinderFrameChange(geo.frame(in: .named("overlayRoot")))
                 }
             }
-            .frame(minHeight: 100)
+            .frame(minHeight: state.subtitleOnlyMode ? 70 : 100)
             .padding(.horizontal, 8)
             .padding(.top, 8)
 
             GlassEffectContainer(spacing: 8) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Picker("", selection: $state.preset) {
+                VStack(alignment: .leading, spacing: state.subtitleOnlyMode ? 6 : 9) {
+                    HStack(spacing: 6) {
+                        // Source OCR language -> Target language compact menus with visible checkmarks
+                        Menu {
                             ForEach(OCRLanguagePreset.allCases) { preset in
-                                Text(preset.displayName).tag(preset)
+                                let active = state.preset == preset
+                                Button((active ? "✓  " : "    ") + preset.displayName) {
+                                    onChangePreset(preset)
+                                }
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                        } label: {
+                            Text(state.preset.shortLabel(lang))
+                                .font(.caption.weight(.semibold))
+                        }
+                        .fixedSize()
+                        .help(t("识别语言（源语言）", "OCR source language"))
+
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+
+                        Menu {
+                            ForEach(TranslationLanguageCode.targetCases) { target in
+                                let active = state.targetLanguage == target
+                                Button((active ? "✓  " : "    ") + target.localizedName(lang)) {
+                                    onChangeTarget(target)
+                                }
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                        } label: {
+                            Text(state.targetLanguage.shortLabel(lang))
+                                .font(.caption.weight(.semibold))
+                        }
+                        .fixedSize()
+                        .help(t("翻译目标语言", "Target translation language"))
+
+                        Menu {
+                            ForEach(OnlineTranslationEngine.allCases) { eng in
+                                let active = state.engine == eng
+                                Button((active ? "✓  " : "    ") + eng.localizedTitle(lang)) {
+                                    onChangeEngine(eng)
+                                }
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                            Divider()
+                            Button((state.liveTranslationEnabled ? "✓  " : "    ") + t("自动翻译开关", "Auto-Translate")) {
+                                onToggleLiveTranslation(!state.liveTranslationEnabled)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: state.engine.systemImage)
+                                    .font(.system(size: 10))
+                                Text(state.engine.localizedShortBadge(lang))
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
                             }
                         }
-                        .labelsHidden()
-                        .frame(width: 158)
-                        .controlSize(.small)
+                        .fixedSize()
+                        .help(t("切换在线实时翻译引擎", "Switch online live translation engine"))
 
                         Button {
                             onScanOnce()
@@ -386,10 +573,21 @@ private struct OCROverlayView: View {
                         .toggleStyle(.switch)
                         .controlSize(.mini)
 
-                        Spacer()
+                        Spacer(minLength: 4)
+
+                        Button {
+                            state.subtitleOnlyMode.toggle()
+                        } label: {
+                            Image(systemName: state.subtitleOnlyMode ? "rectangle.expand.vertical" : "captions.bubble")
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help(state.subtitleOnlyMode
+                            ? t("切换回双栏对照视图", "Switch to dual-pane view")
+                            : t("切换为简洁字幕条", "Switch to compact subtitle bar"))
 
                         if !state.hasScreenPermission {
-                            Button(t("录屏权限", "Screen Permission")) {
+                            Button(t("权限", "Perm")) {
                                 onRequestPermission()
                             }
                             .buttonStyle(.glass)
@@ -407,45 +605,96 @@ private struct OCROverlayView: View {
                         .help(t("复制识别或翻译结果", "Copy recognized/translated text"))
                     }
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if !state.recognizedText.isEmpty {
-                                Text(state.recognizedText)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            } else {
-                                Text(t("原文 OCR 识别结果将显示在此处...", "Original OCR text appears here..."))
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                    if state.needsApplePackPrompt {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .foregroundStyle(.orange)
+                            Text(t(
+                                "Apple 系统语言包（\(state.preset.shortLabel(lang)) → \(state.targetLanguage.shortLabel(lang))）未安装",
+                                "Apple language pack (\(state.preset.shortLabel(lang)) → \(state.targetLanguage.shortLabel(lang))) not installed"
+                            ))
+                            .font(.caption2)
+                            .lineLimit(1)
+                            Spacer()
+                            Button(t("启用语言包", "Enable Pack")) {
+                                onRequestApplePack()
                             }
-
-                            if !state.translatedText.isEmpty {
-                                Text(state.translatedText)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(.primary)
-                                    .textSelection(.enabled)
-                            } else {
-                                Text(t("译文结果将显示在此处...", "Translated output appears here..."))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
-                    .frame(height: 82)
+
+                    if state.subtitleOnlyMode {
+                        let line = state.translatedText.isEmpty
+                            ? (state.recognizedText.isEmpty
+                                ? t("等待游戏对话...", "Waiting for dialogue...")
+                                : state.recognizedText)
+                            : state.translatedText
+                        Text(line)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                            .lineLimit(3)
+                            .padding(.vertical, 2)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if !state.recognizedText.isEmpty {
+                                    Text(state.recognizedText)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                } else {
+                                    Text(t("原文 OCR 识别结果将显示在此处...", "Original OCR text appears here..."))
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                }
+
+                                if !state.translatedText.isEmpty {
+                                    Text(state.translatedText)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .textSelection(.enabled)
+                                } else {
+                                    Text(t("译文结果将显示在此处...", "Translated output appears here..."))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(height: 82)
+                    }
 
                     Text(state.statusText)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
-                .padding(14)
+                .padding(state.subtitleOnlyMode ? 11 : 14)
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
         }
         .coordinateSpace(name: "overlayRoot")
+        .translationTask(state.applePackSetupConfiguration) { session in
+            do {
+                try await session.prepareTranslation()
+                await MainActor.run {
+                    onApplePackPrepared()
+                }
+            } catch {
+                await MainActor.run {
+                    state.statusText = error.localizedDescription
+                    state.applePackSetupConfiguration = nil
+                }
+            }
+        }
     }
 }

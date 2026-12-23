@@ -1,13 +1,19 @@
 import HakuCore
 import HakuOCR
 import SwiftUI
+@preconcurrency import Translation
 
 @MainActor
 private final class TranslationTestModel: ObservableObject {
     @Published var testInput = "ようこそ、冒険者さん！ここはプレイフォリオのテスト村です。"
     @Published var testOutput = ""
+    @Published var testMeta = ""
     @Published var isTesting = false
     @Published var testError = ""
+    @Published var appleAvailability: AppleTranslationAvailability = .installed
+    @Published var isCheckingAvailability = false
+    @Published var appleSetupConfig: TranslationSession.Configuration?
+    @Published var showCustomAPIDisclosure = false
 }
 
 @MainActor
@@ -49,135 +55,316 @@ struct TranslationSettingsView: View {
     @ViewBuilder
     private var contentStack: some View {
         @Bindable var state = appState
+        let lang = appState.lang
         VStack(alignment: .leading, spacing: 14) {
-                // Section 1: Local OCR Overlay & MTool
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(appState.t("Local OCR 悬浮翻译窗 (Apple Vision + ScreenCaptureKit)", "Local OCR Floating Overlay (Apple Vision + ScreenCaptureKit)"), systemImage: "text.viewfinder")
+            // Section 1: Online Real-Time Translation (Apple Native / Google Online / Optional Custom API)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 6) {
+                    Label(appState.t("在线实时翻译", "Online Live Translation"), systemImage: "globe")
                         .font(.headline)
-                    Text(appState.t("将透明半透视取景框拖至任意游戏窗口（KiriKiri、ONScripter、Ren'Py 或 Tier 3 Windows .exe）上方。任意界面按全局快捷键 ⇧⌘T 即可呼出或收起。", "Position the floating translucent viewfinder above any game window (KiriKiri, ONScripter, Ren'Py, or Tier 3 Windows titles). Press ⇧⌘T globally anytime to toggle."))
+                    InfoHintButton(
+                        title: appState.t("零模型内置说明", "No Bundled Models"),
+                        message: appState.t(
+                            "Playfolio 不会内置或下载任何本地 AI 模型：Apple 原生翻译复用 macOS 系统级语言包；Google 在线翻译直接走 HTTPS 请求（0 MB 本地占用）。",
+                            "Playfolio bundles zero AI models. Apple Native uses macOS system language packs; Google Translate uses lightweight HTTPS (0 MB local disk)."
+                        )
+                    )
+                    Spacer()
+                    Text(appState.t("OCR 后自动翻译", "Auto-Translate OCR"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    HakuToggleSwitch(isOn: $state.translationSettings.enableLiveOCRTranslation, isMini: true)
+                }
 
-                    ViewThatFits(in: .horizontal) {
+                // 3 Engine Radio Cards with visible checkmarks
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 10)], alignment: .leading, spacing: 10) {
+                    ForEach(OnlineTranslationEngine.allCases) { eng in
+                        let selected = appState.translationSettings.engine == eng
+                        Button {
+                            appState.recordSettingsChange(
+                                scope: .translationAndOCR,
+                                titleZh: "切换在线实时翻译引擎",
+                                titleEn: "Change Live Translation Engine"
+                            ) {
+                                appState.translationSettings.engine = eng
+                            }
+                            if eng == .customOpenAI {
+                                testModel.showCustomAPIDisclosure = true
+                            }
+                            refreshAppleAvailability()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.caption)
+                                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                                    Image(systemName: eng.systemImage)
+                                        .font(.caption)
+                                    Text(eng.localizedTitle(lang))
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                }
+                                Text(eng.localizedSubtitle(lang))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(
+                                selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityValue(selected ? appState.t("已选中", "Selected") : "")
+                    }
+                }
+
+                Divider().opacity(0.35)
+
+                // Source & Target Language Pickers
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Text(appState.t("源语言", "Source"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Picker("", selection: Binding(
+                            get: { appState.translationSettings.sourceLanguage },
+                            set: { val in
+                                appState.translationSettings.sourceLanguage = val
+                                refreshAppleAvailability()
+                            }
+                        )) {
+                            ForEach(TranslationLanguageCode.sourceCases) { code in
+                                Text(code.localizedName(lang)).tag(code)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 128)
+                    }
+
+                    Image(systemName: "arrow.right")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 6) {
+                        Text(appState.t("目标语言", "Target"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Picker("", selection: Binding(
+                            get: { appState.translationSettings.targetLanguageCode },
+                            set: { val in
+                                appState.translationSettings.targetLanguageCode = val
+                                appState.translationSettings.targetLanguage = val.englishPromptName
+                                refreshAppleAvailability()
+                            }
+                        )) {
+                            ForEach(TranslationLanguageCode.targetCases) { code in
+                                Text(code.localizedName(lang)).tag(code)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 128)
+                    }
+
+                    Spacer()
+
+                    if appState.translationSettings.engine == .appleNative {
+                        applePackStatusView
+                    }
+                }
+
+                if appState.translationSettings.engine == .appleNative {
+                    HStack {
+                        SettingRowLabel(
+                            appState.t("系统语言包未就绪时自动回退 Google 在线", "Auto-fallback to Google if Apple pack missing"),
+                            hint: appState.t("在未启用系统翻译语言包时无缝使用 Google 在线翻译，不中断游戏体验。", "Seamlessly falls back to Google Translate when the macOS language pack isn't enabled yet.")
+                        )
+                        .font(.caption)
+                        Spacer()
+                        HakuToggleSwitch(isOn: $state.translationSettings.autoFallbackToGoogleIfAppleUnavailable, isMini: true)
+                    }
+                }
+
+                if appState.translationSettings.engine == .googleTranslate {
+                    HStack(spacing: 10) {
+                        SettingRowLabel(
+                            appState.t("Google Cloud Key（可选）", "Google Cloud Key (Optional)"),
+                            hint: appState.t("留空即使用免密钥在线翻译，零配置开箱即用；填写个人官方 API Key 后切换至 Google Cloud v2 接口。", "Leave blank for zero-config online translation. Providing a key switches to Google Cloud Translation v2.")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        SecureField(appState.t("留空即可免配置使用", "Optional — works without a key"), text: $state.translationSettings.googleAPIKey)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+
+                Divider().opacity(0.3)
+
+                // Quick live test row
+                HStack(spacing: 8) {
+                    TextField(appState.t("输入例句试测翻译...", "Type a sample line to test..."), text: $testModel.testInput)
+                        .textFieldStyle(.roundedBorder)
+                    Button(testModel.isTesting ? appState.t("翻译中...", "Testing...") : appState.t("测试翻译", "Test")) {
+                        runTest()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(testModel.isTesting)
+                }
+
+                if !testModel.testOutput.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(testModel.testOutput)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.green)
+                            .textSelection(.enabled)
+                        if !testModel.testMeta.isEmpty {
+                            Text(testModel.testMeta)
+                                .font(.caption2.monospaced())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.14), in: Capsule())
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+                if !testModel.testError.isEmpty {
+                    Text(testModel.testError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            .onAppear {
+                testModel.showCustomAPIDisclosure = (appState.translationSettings.engine == .customOpenAI)
+                refreshAppleAvailability()
+            }
+            .translationTask(testModel.appleSetupConfig) { session in
+                do {
+                    try await session.prepareTranslation()
+                    await MainActor.run {
+                        testModel.appleSetupConfig = nil
+                        refreshAppleAvailability()
+                    }
+                } catch {
+                    await MainActor.run {
+                        testModel.testError = error.localizedDescription
+                        testModel.appleSetupConfig = nil
+                    }
+                }
+            }
+
+            // Section 2: Local OCR Overlay & MTool Dictionary
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Label(appState.t("Local OCR 悬浮翻译窗 (⇧⌘T)", "Local OCR Floating Overlay (⇧⌘T)"), systemImage: "text.viewfinder")
+                        .font(.headline)
+                    InfoHintButton(
+                        title: appState.t("使用说明", "Usage"),
+                        message: appState.t("将透明半透视取景框拖至任意游戏窗口上方，任意界面按 ⇧⌘T 唤出或收起；浮窗内可直接切换源/目标语言、翻译引擎与字幕条形态。", "Drag the translucent viewfinder over any game window. Press ⇧⌘T anytime to toggle. Switch languages, engine, or compact subtitle mode right inside the overlay.")
+                    )
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        ocrOverlayButton
+                        loadMToolButton
+                        mergeMToolButton
+                        exportMToolButton
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             ocrOverlayButton
                             loadMToolButton
+                        }
+                        HStack(spacing: 10) {
                             mergeMToolButton
                             exportMToolButton
                         }
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 10) {
-                                ocrOverlayButton
-                                loadMToolButton
-                            }
-                            HStack(spacing: 10) {
-                                mergeMToolButton
-                                exportMToolButton
-                            }
-                        }
                     }
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-
-                // Section 2: OpenAI-Compatible / Ollama Live Fallback
-                VStack(alignment: .leading, spacing: 12) {
-                    Label(appState.t("实时 AI 备选翻译 (Ollama / LM Studio / OpenAI 兼容)", "Live AI Fallback Translator (Ollama / LM Studio / OpenAI-Compatible)"), systemImage: "sparkles")
-                        .font(.headline)
-
-                    HStack {
-                        Text(appState.t("当 MTool 词典未命中时自动调用 AI 实时翻译", "Enable Live Translation Fallback when MTool Dictionary misses"))
-                            .font(.callout)
-                        Spacer()
-                        HakuToggleSwitch(isOn: $state.translationSettings.enableLiveFallback)
-                    }
-
-                    Divider().opacity(0.4)
-
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                        GridRow {
-                            Text(appState.t("接口地址 (Endpoint URL)", "Endpoint URL"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 150, alignment: .leading)
-                            TextField("http://127.0.0.1:11434/v1/chat/completions", text: $state.translationSettings.endpointURL)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        GridRow {
-                            Text(appState.t("模型名称 (Model Name)", "Model Name"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            TextField("qwen2.5:7b", text: $state.translationSettings.modelName)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        GridRow {
-                            Text(appState.t("目标翻译语言", "Target Language"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            TextField(appState.t("简体中文", "Simplified Chinese"), text: $state.translationSettings.targetLanguage)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        GridRow {
-                            Text(appState.t("API 密钥 (可选)", "API Key"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            SecureField(appState.t("本地 Ollama / LM Studio 可留空", "Optional for local Ollama / LM Studio"), text: $state.translationSettings.apiKey)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-
-                // Section 3: Endpoint Connection Test
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(appState.t("接口连通性测试", "Connection Test"), systemImage: "bolt.horizontal.circle")
-                        .font(.headline)
-
-                    TextField(appState.t("测试例句", "Sample Line"), text: $testModel.testInput)
-                        .textFieldStyle(.roundedBorder)
-
-                    HStack(spacing: 12) {
-                        Button(testModel.isTesting ? appState.t("正在翻译...", "Translating...") : appState.t("测试翻译接口", "Test Endpoint")) {
-                            runTest()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(testModel.isTesting)
-
-                        if !testModel.testOutput.isEmpty {
-                            Text(testModel.testOutput)
-                                .font(.callout.weight(.medium))
-                                .foregroundStyle(.green)
-                        }
-                        if !testModel.testError.isEmpty {
-                            Text(testModel.testError)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-
-                // Section 4: BYOS Community MTool Dictionary & Compatibility Recipe Subscriptions
-                communityFeedsSection
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+
+            // Section 3: Collapsible Custom OpenAI-Compatible API
+            VStack(alignment: .leading, spacing: 8) {
+                DisclosureGroup(
+                    isExpanded: Binding(
+                        get: { testModel.showCustomAPIDisclosure || appState.translationSettings.engine == .customOpenAI },
+                        set: { testModel.showCustomAPIDisclosure = $0 }
+                    )
+                ) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(appState.t("MTool 词典未命中时启用自定义接口", "Enable fallback when MTool dictionary misses"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            HakuToggleSwitch(isOn: $state.translationSettings.enableLiveFallback, isMini: true)
+                        }
+                        .padding(.top, 6)
+
+                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                            GridRow {
+                                Text(appState.t("接口地址", "Endpoint URL"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 110, alignment: .leading)
+                                TextField("http://127.0.0.1:11434/v1/chat/completions", text: $state.translationSettings.endpointURL)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                            GridRow {
+                                Text(appState.t("模型名称", "Model Name"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                TextField("qwen2.5:7b", text: $state.translationSettings.modelName)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                            GridRow {
+                                Text(appState.t("API 密钥", "API Key"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                SecureField(appState.t("本地 Ollama / LM Studio 可留空", "Optional for local Ollama / LM Studio"), text: $state.translationSettings.apiKey)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(appState.t("自定义 OpenAI 兼容接口（可选）", "Custom OpenAI-Compatible API (Optional)"), systemImage: "sparkles")
+                        .font(.callout.weight(.semibold))
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+
+            // Section 4: BYOS Community MTool Dictionary & Compatibility Recipe Subscriptions
+            communityFeedsSection
+        }
     }
 
     private var communityFeedsSection: some View {
@@ -548,18 +735,68 @@ struct TranslationSettingsView: View {
         .lineLimit(1)
     }
 
+    @ViewBuilder
+    private var applePackStatusView: some View {
+        switch testModel.appleAvailability {
+        case .installed:
+            Label(appState.t("系统语言包已就绪", "Pack Ready"), systemImage: "checkmark.circle.fill")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.green)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.green.opacity(0.14), in: Capsule())
+        case .needsSystemPack:
+            Button {
+                let src = appState.translationSettings.sourceLanguage == .auto ? .japanese : appState.translationSettings.sourceLanguage
+                guard let srcLocale = src.localeLanguage,
+                      let dstLocale = appState.translationSettings.targetLanguageCode.localeLanguage else { return }
+                var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
+                cfg.invalidate()
+                testModel.appleSetupConfig = cfg
+            } label: {
+                Label(appState.t("启用系统语言包", "Enable Pack"), systemImage: "arrow.down.circle.fill")
+                    .font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+        case .unsupported:
+            Label(appState.t("不支持该语种对", "Unsupported Pair"), systemImage: "exclamationmark.triangle.fill")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.orange)
+        }
+    }
+
+    private func refreshAppleAvailability() {
+        let src = appState.translationSettings.sourceLanguage
+        let dst = appState.translationSettings.targetLanguageCode
+        testModel.isCheckingAvailability = true
+        Task {
+            let status = await AppleNativeTranslator.availability(source: src, target: dst)
+            await MainActor.run {
+                testModel.appleAvailability = status
+                testModel.isCheckingAvailability = false
+            }
+        }
+    }
+
     private func runTest() {
         testModel.isTesting = true
         testModel.testError = ""
         testModel.testOutput = ""
+        testModel.testMeta = ""
         let settings = appState.translationSettings
         let input = testModel.testInput
+        let lang = appState.lang
         Task {
             defer { testModel.isTesting = false }
             do {
-                let provider = OpenAICompatibleTranslator(settings: settings)
-                let output = try await provider.translate(input, context: "Game dialogue")
-                testModel.testOutput = output
+                let orchestrator = UnifiedOnlineTranslator(settings: settings)
+                let result = try await orchestrator.translate(input, context: "Game dialogue")
+                testModel.testOutput = result.text
+                let fallbackNote = result.usedGoogleFallback
+                    ? L10n.t(" · 自动回退", " · Fallback", lang)
+                    : ""
+                testModel.testMeta = "\(result.engineUsed.localizedShortBadge(lang)) · \(result.elapsedMs) ms\(fallbackNote)"
             } catch {
                 testModel.testError = error.localizedDescription
             }

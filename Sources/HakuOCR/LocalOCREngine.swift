@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HakuCore
 import Vision
 
 public struct OCRLineObservation: Identifiable, Sendable, Hashable {
@@ -27,27 +28,50 @@ public struct OCRResult: Sendable, Hashable {
 
 public enum OCRLanguagePreset: String, CaseIterable, Identifiable, Codable, Sendable {
     case japanese
+    case english
+    case korean
     case simplifiedChinese
     case traditionalChinese
-    case english
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .japanese: return "Japanese (日本語)"
+        case .english: return "English"
+        case .korean: return "Korean (한국어)"
         case .simplifiedChinese: return "Chinese (简体)"
         case .traditionalChinese: return "Chinese (繁體)"
-        case .english: return "English"
+        }
+    }
+
+    public func shortLabel(_ lang: AppLanguage) -> String {
+        switch self {
+        case .japanese: return L10n.t("日", "JA", lang)
+        case .english: return L10n.t("英", "EN", lang)
+        case .korean: return L10n.t("韩", "KO", lang)
+        case .simplifiedChinese: return L10n.t("简中", "简", lang)
+        case .traditionalChinese: return L10n.t("繁中", "繁", lang)
         }
     }
 
     public var recognitionLanguages: [String] {
         switch self {
         case .japanese: return ["ja-JP", "en-US"]
+        case .english: return ["en-US"]
+        case .korean: return ["ko-KR", "en-US"]
         case .simplifiedChinese: return ["zh-Hans", "en-US"]
         case .traditionalChinese: return ["zh-Hant", "en-US"]
-        case .english: return ["en-US"]
+        }
+    }
+
+    public var translationSourceLanguage: TranslationLanguageCode {
+        switch self {
+        case .japanese: return .japanese
+        case .english: return .english
+        case .korean: return .korean
+        case .simplifiedChinese: return .zhHans
+        case .traditionalChinese: return .zhHant
         }
     }
 }

@@ -1473,6 +1473,9 @@ public final class AppState {
                 self?.isOCROverlayVisible = visible
                 self?.onMenuBarPinsChanged?()
             }
+            ocrController?.onSettingsMutated = { [weak self] updated in
+                self?.translationSettings = updated
+            }
         } else {
             ocrController?.updateLanguage(settings.appLanguage)
         }

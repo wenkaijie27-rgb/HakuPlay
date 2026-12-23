@@ -24,7 +24,9 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalFX"),
-                .linkedFramework("Network")
+                .linkedFramework("NaturalLanguage"),
+                .linkedFramework("Network"),
+                .linkedFramework("Translation")
             ]
         ),
         .target(
@@ -51,7 +53,8 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("Vision"),
-                .linkedFramework("ScreenCaptureKit")
+                .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("Translation")
             ]
         ),
         .executableTarget(
@@ -63,7 +66,8 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("AppKit"),
-                .linkedFramework("SwiftUI")
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("Translation")
             ]
         ),
         .testTarget(

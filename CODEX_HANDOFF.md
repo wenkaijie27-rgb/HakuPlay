@@ -4,7 +4,9 @@
 
 ## 当前交接
 
-**2026-12-23 08:37 PST · 完成 Phase 15A（`0.9.4 build 29`，本地提交，未推送 GitHub / 未发 Release）：macOS 27.3 Liquid Glass 现代重构、独立侧栏设置窗口、`ⓘ` 悬浮说明、全分页精准重置弹窗与双语菜单栏同步。** 依用户确认的 Phase 15 路线（**`15A → 15B → 15C/15D`** 逐阶段交付验收，原生翻译副本默认托管目录 `TranslatedGames/`）已落地第一阶段：独立原生 `NavigationSplitView` 设置窗口（6+2 分页、`.searchable(placement: .sidebar)` + `⇧⌘F` 自动激活搜索、`.formStyle(.grouped)`、`.scrollEdgeEffectStyle(.soft)`）；全量 45 处开关升级为原生 Liquid Glass `Toggle().toggleStyle(.switch)`；新建零 `@State` [InfoHintButton.swift](Sources/HakuPlay/UI/InfoHintButton.swift) 并彻底清除界面与搜索索引中所有 `"Safari"` 类比文案；每页提供统一 `恢复默认设置...` 双选项弹窗（仅恢复当前页 / 恢复全部，含自动检查点与 `⌘Z` 撤回，且 `.gameplayDisplay` 重置与该页显示项 100% 一致）；主窗口迁移为原生 `NavigationSplitView` + `.toolbar`（`.glass`/`.glassProminent`/`ToolbarSpacer`）+ 独立 `设置... (⌘,)` 入口；顶部系统菜单栏与状态栏右键菜单全面双语化并补齐 `检查更新... (⌥⌘U)` 等快捷键。**23 个套件共 144 项单测全部通过（`1.529s`）**；零 `@State`、零 `runModal()`、零 `"Safari"` 文案。双架构持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`）将在本轮本地提交后重编并核验 `PlayfolioGitCommit`。待用户验收 Phase 15A 后进入 **Phase 15B**（Apple 原生 `Translation.framework` + Google 在线实时翻译）。
+**2026-12-23 08:48 PST · 完成 Phase 15B（`0.9.5 build 30`，本地提交，未推送 GitHub / 未发 Release）：在线实时翻译升级（Apple 原生 `Translation.framework` + Google 零配置在线翻译，零模型内置）与 OCR 悬浮窗双向同步改造。** 新增 `AppleNativeTranslator`（复用 macOS 系统语言包、支持 `macOS 26.4+ .lowLatency` 与 `NLLanguageRecognizer` 自动语种检测）、`GoogleWebTranslator`（免密钥 GTX 在线翻译 + 可选 Cloud Translation v2 Key + 512 条缓存）与 `UnifiedOnlineTranslator`（Apple 语言包未就绪时可自动无缝回退 Google）；[OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift) 支持韩语、浮窗内直切源/目标语种与引擎（带可见 `✓`）、简洁字幕条模式、`.translationTask` 一键触发系统语言包安装与实时回写 `AppState.translationSettings`；[TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift) 重排为三引擎单选卡、语言包状态徽章、在线试测与折叠式可选自定义 OpenAI 接口；[SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift) 默认脱敏 `googleAPIKey` 并向后兼容旧备份。**24 个套件共 150 项单测全部通过（`1.413s`）**；零 `@State`、零 `runModal()`、零 `"Safari"` 文案。双架构持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`）将在本轮本地提交后重编并核验 `PlayfolioGitCommit`。待用户验收后进入 **Phase 15C**（原生游戏翻译工坊：上下文 `.playfolio-tl.md` 导出 + Prompt + APFS CoW 无损副本回导）。
+
+**2026-12-23 08:37 PST · 完成 Phase 15A（`0.9.4 build 29`，本地提交 `62274ab`，未推送 GitHub / 未发 Release）：macOS 27.3 Liquid Glass 现代重构、独立侧栏设置窗口、`ⓘ` 悬浮说明、全分页精准重置弹窗与双语菜单栏同步。** 依用户确认的 Phase 15 路线（**`15A → 15B → 15C/15D`** 逐阶段交付验收，原生翻译副本默认托管目录 `TranslatedGames/`）已落地第一阶段：独立原生 `NavigationSplitView` 设置窗口（6+2 分页、`.searchable(placement: .sidebar)` + `⇧⌘F` 自动激活搜索、`.formStyle(.grouped)`、`.scrollEdgeEffectStyle(.soft)`）；全量 45 处开关升级为原生 Liquid Glass `Toggle().toggleStyle(.switch)`；新建零 `@State` [InfoHintButton.swift](Sources/HakuPlay/UI/InfoHintButton.swift) 并彻底清除界面与搜索索引中所有 `"Safari"` 类比文案；每页提供统一 `恢复默认设置...` 双选项弹窗（仅恢复当前页 / 恢复全部，含自动检查点与 `⌘Z` 撤回，且 `.gameplayDisplay` 重置与该页显示项 100% 一致）；主窗口迁移为原生 `NavigationSplitView` + `.toolbar`（`.glass`/`.glassProminent`/`ToolbarSpacer`）+ 独立 `设置... (⌘,)` 入口；顶部系统菜单栏与状态栏右键菜单全面双语化并补齐 `检查更新... (⌥⌘U)` 等快捷键。**23 个套件共 144 项单测全部通过（`1.529s`）**；零 `@State`、零 `runModal()`、零 `"Safari"` 文案。双架构持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`）将在本轮本地提交后重编并核验 `PlayfolioGitCommit`。待用户验收 Phase 15A 后进入 **Phase 15B**（Apple 原生 `Translation.framework` + Google 在线实时翻译）。
 
 **2026-12-23 06:20 PST · 已完成 Gemini `v0.9.2` QA 全部 4 项 P1 与 4 项 P2 整改，就地更新 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app`，并正式发布 GitHub Release `v0.9.3`（标签 `v0.9.3` 固定于 `93805ef`）。** **22 个套件共 141 项测试全部通过**；双架构持久签名包（`0.9.3 / 28`，`PlayfolioGitCommit = 93805eff0994`，`codesign --verify --deep --strict` 全过，通用 `libHakuCompanion.dylib: x86_64 arm64`）已直接更新至 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `23M`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `24M`）；`--cli` 冒烟实测读出上一轮 QA 会话。因 `dist/latest/Playfolio.app`（`v0.9.2`, PID `98432`）仍在运行未删除，退出旧进程后可安全清理 `dist/latest/`。Release 链接：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.3 （含双架构 `.dmg`/`.zip` 与 `SHA256SUMS.txt`）。
 
@@ -62,6 +64,34 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-23 08:48 PST · Phase 15B：Apple 原生 `Translation.framework` + Google 在线实时翻译与 OCR 浮窗升级（`0.9.5 build 30`）
+
+- **需求与接手基线**：用户验收通过 Phase 15A 后指示进入下一步（Phase 15B）。接手基线为 `main` 分支 `62274ab`（领先 `origin/main` 1 个本地提交；未跟踪历史文件 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **实际变更（文件与符号）**：
+  1. **框架链接与翻译核心**：
+     - [Package.swift](Package.swift)：`HakuCore` 链接 `NaturalLanguage` 与 `Translation`；`HakuOCR` 与 `HakuPlay` 链接 `Translation`。
+     - [TranslationProvider.swift](Sources/HakuCore/Translation/TranslationProvider.swift)：新增 `OnlineTranslationEngine`（`.appleNative`/`.googleTranslate`/`.customOpenAI`）、`TranslationLanguageCode`（`auto`/`ja`/`en`/`ko`/`zh-Hans`/`zh-Hant`）、`AppleTranslationAvailability`、`OnlineTranslationResult`、`GoogleWebTranslator`（免密钥 GTX + 可选官方 v2 API Key + HTML 实体反转义 + 512 条缓存）、`AppleNativeTranslator`（`NLLanguageRecognizer` 自动检测 + `LanguageAvailability` + `macOS 26.4+ .lowLatency` 会话缓存）、`UnifiedOnlineTranslator`（Apple 未安装语言包自动回退 Google），并向后兼容扩展 `TranslationSettings`（保留原有构造参数默认值）。
+  2. **备份与设置搜索**：
+     - [SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift)：`TranslationBackupSnapshot` 新增可选在线翻译字段并默认脱敏 `googleAPIKey`（向后兼容旧版备份）。
+     - [SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift)：新增 `.onlineTranslationEngine`（支持 `google`/`apple`/`在线翻译`/`实时翻译`/`谷歌翻译`/`苹果翻译`），更新 `.liveTranslationFallback` 描述。
+     - [SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift)：支持原地切换翻译引擎（带可见 `✓`）与 `enableLiveOCRTranslation` 开关。
+  3. **OCR 浮窗与翻译设置页升级**：
+     - [LocalOCREngine.swift](Sources/HakuOCR/LocalOCREngine.swift)：`OCRLanguagePreset` 新增 `korean` 与 `translationSourceLanguage` / `shortLabel`。
+     - [OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift)：接入 `UnifiedOnlineTranslator` 与 `onSettingsMutated` 双向同步；工具栏增加源/目标语言菜单、三引擎菜单（均带可见 `✓`）、简洁字幕条模式切换、Apple 系统语言包 `.translationTask` 一键启用提示条（严格零 `@State`；使用 `HakuCore.TranslationError` 消除与系统框架同名冲突）。
+     - [AppState.swift](Sources/HakuPlay/AppState.swift)：接线 `ocrController.onSettingsMutated` 实时持久化浮窗变更。
+     - [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift)：升级为三引擎单选卡（可见 `checkmark.circle.fill`/`circle`）、源/目标语言选择器、Apple 语言包实时状态徽章与一键启用、自动回退 Google 开关、可选 Google Cloud Key（默认留空即免配置）、在线实时试测与折叠式自定义 OpenAI 兼容接口。
+  4. **版本与单测**：
+     - [Info.plist](Resources/Info.plist) / [Info-Lite.plist](Resources/Info-Lite.plist)：`0.9.4 / 29 → 0.9.5 / 30`。
+     - 新建 [Stage11OnlineTranslationTests.swift](Tests/HakuCoreTests/Stage11OnlineTranslationTests.swift)（6 项测试：GTX 多段解析与错误拒绝、v2 HTML 实体反转义、4 语种自动检测、旧版 JSON 解码与 `googleAPIKey` 默认脱敏、`URLProtocol` Mock 缓存命中、搜索关键词命中）。
+- **验证及限制**：
+  - 静态检查：`! grep -rn '@State\b' Sources/`、`! grep -rn 'runModal()' Sources/`、`! grep -rn 'Safari' Sources/`、`git diff --check` 全过。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**24 个套件共 150 项测试全部通过（`1.413s`）**。
+  - 注意：实际网络下 Google 在线翻译与 Apple 系统语言包安装弹窗需在实机前台界面点测；未推送 GitHub、未发 Release。
+- **产物与回退**：
+  - 本地提交后重编双架构持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`），版本 `0.9.5 (30)`，通用 `libHakuCompanion.dylib: x86_64 arm64`。
+  - 回退方法：`git revert <commit>`（基线 `62274ab`）并重编。
+- **待办**：用户验收 Phase 15B 后进入 **Phase 15C**（原生游戏翻译工坊核心引擎：`.playfolio-tl.md` 上下文导出 + 术语表 + 自动分卷 + Prompt + 控制符校验 + APFS CoW 无损副本回导，首期覆盖 RPG Maker MV/MZ、Ren'Py、TyranoScript、ONScripter、HTML5/通用明文语言包）。
 
 ### 2026-12-23 08:37 PST · Phase 15A：macOS 27.3 Liquid Glass 重构、独立侧栏设置窗口、`ⓘ` 说明、分页面重置与双语菜单栏同步（`0.9.4 build 29`）
 

@@ -492,12 +492,31 @@ struct SettingsSearchResultsView: View {
                 }
             ))
 
+        case .onlineTranslationEngine:
+            Menu {
+                ForEach(OnlineTranslationEngine.allCases) { eng in
+                    let active = appState.translationSettings.engine == eng
+                    Button((active ? "✓  " : "    ") + eng.localizedTitle(lang)) {
+                        appState.recordSettingsChange(scope: .translationAndOCR, titleZh: "切换在线实时翻译引擎", titleEn: "Change Live Translation Engine", notifyInline: true) {
+                            appState.translationSettings.engine = eng
+                        }
+                    }
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            } label: {
+                Text(appState.translationSettings.engine.localizedShortBadge(lang))
+            }
+            .fixedSize()
+
         case .liveTranslationFallback:
             HakuToggleSwitch(isOn: Binding(
-                get: { appState.translationSettings.enableLiveFallback },
+                get: { appState.translationSettings.enableLiveOCRTranslation },
                 set: { val in
-                    appState.recordSettingsChange(scope: .translationAndOCR, titleZh: "切换实时 AI 翻译回退", titleEn: "Toggle Live Translation Fallback", notifyInline: true) {
-                        appState.translationSettings.enableLiveFallback = val
+                    appState.recordSettingsChange(scope: .translationAndOCR, titleZh: "切换 OCR 自动实时翻译", titleEn: "Toggle Live OCR Translation", notifyInline: true) {
+                        appState.translationSettings.enableLiveOCRTranslation = val
+                        if appState.translationSettings.engine == .customOpenAI {
+                            appState.translationSettings.enableLiveFallback = val
+                        }
                     }
                 }
             ))

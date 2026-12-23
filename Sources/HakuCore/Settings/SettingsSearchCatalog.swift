@@ -38,6 +38,7 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
     case mkxpZVSync
     case mkxpZFixedAspectRatio
     // Translation & OCR
+    case onlineTranslationEngine
     case liveTranslationFallback
     case translationPageJump
     // Advanced & Developer Tools
@@ -74,7 +75,7 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
         case .wineGraphicsBackend, .winePrefixMode, .wineWindowsVersion, .wineMouseWarpOverride,
              .wineEnableESync, .wineEnableRetinaMode, .easyRPGPauseOnFocusLost, .easyRPGVSync,
              .mkxpZSmoothScaling, .mkxpZVSync, .mkxpZFixedAspectRatio: "section-runtime-defaults"
-        case .liveTranslationFallback, .translationPageJump: "section-translation"
+        case .onlineTranslationEngine, .liveTranslationFallback, .translationPageJump: "section-translation"
         case .showAdvancedDeveloperTools: "section-advanced-toggle"
         case .webMissingImageGuard, .webAudioSiblingFallback: "engine-wkWebView"
         case .easyRPGDisableAudio: "engine-easyRPG"
@@ -402,12 +403,21 @@ public enum SettingsSearchCatalog {
         ),
         // Translation & OCR
         SettingsSearchDescriptor(
+            id: .onlineTranslationEngine,
+            categoryZh: "翻译与 OCR", categoryEn: "Translation & OCR",
+            titleZh: "在线实时翻译引擎", titleEn: "Online Live Translation Engine",
+            subtitleZh: "Apple 原生翻译（系统语言包）/ Google 在线（0 MB）/ 自定义接口",
+            subtitleEn: "Apple Native (system packs) / Google Online (0 MB) / Custom API",
+            keywords: ["apple", "google", "translation", "ocr", "online", "live", "翻译", "在线翻译", "实时翻译", "谷歌翻译", "苹果翻译"],
+            isAdvanced: false, targetSection: "translationOCR"
+        ),
+        SettingsSearchDescriptor(
             id: .liveTranslationFallback,
             categoryZh: "翻译与 OCR", categoryEn: "Translation & OCR",
-            titleZh: "启用实时 AI 翻译回退", titleEn: "Enable Live AI Translation Fallback",
-            subtitleZh: "MTool 词典未命中时调用 OpenAI 兼容接口实时翻译",
-            subtitleEn: "Call OpenAI-compatible API when MTool dictionary misses",
-            keywords: ["translation", "ai", "llm", "ocr", "mtool", "api", "翻译", "实时", "模型"],
+            titleZh: "OCR 识别后自动实时翻译", titleEn: "Auto-Translate After OCR Scan",
+            subtitleZh: "使用 Apple 原生 / Google 在线或自定义接口实时翻译游戏画面文字",
+            subtitleEn: "Translates captured game dialogue via Apple Native, Google, or Custom API",
+            keywords: ["translation", "ai", "llm", "ocr", "mtool", "api", "翻译", "实时", "模型", "自动翻译"],
             isAdvanced: false, targetSection: "translationOCR"
         ),
         SettingsSearchDescriptor(

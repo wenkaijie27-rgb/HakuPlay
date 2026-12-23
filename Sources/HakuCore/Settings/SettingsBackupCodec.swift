@@ -131,6 +131,12 @@ public struct TranslationBackupSnapshot: Codable, Equatable, Sendable {
     public var targetLanguage: String
     public var enableLiveFallback: Bool
     public var apiKey: String?
+    public var engine: OnlineTranslationEngine?
+    public var sourceLanguage: TranslationLanguageCode?
+    public var targetLanguageCode: TranslationLanguageCode?
+    public var autoFallbackToGoogleIfAppleUnavailable: Bool?
+    public var enableLiveOCRTranslation: Bool?
+    public var googleAPIKey: String?
 
     public init(from settings: TranslationSettings, includeAPIKey: Bool) {
         self.endpointURL = settings.endpointURL
@@ -138,6 +144,12 @@ public struct TranslationBackupSnapshot: Codable, Equatable, Sendable {
         self.targetLanguage = settings.targetLanguage
         self.enableLiveFallback = settings.enableLiveFallback
         self.apiKey = includeAPIKey && !settings.apiKey.isEmpty ? settings.apiKey : nil
+        self.engine = settings.engine
+        self.sourceLanguage = settings.sourceLanguage
+        self.targetLanguageCode = settings.targetLanguageCode
+        self.autoFallbackToGoogleIfAppleUnavailable = settings.autoFallbackToGoogleIfAppleUnavailable
+        self.enableLiveOCRTranslation = settings.enableLiveOCRTranslation
+        self.googleAPIKey = includeAPIKey && !settings.googleAPIKey.isEmpty ? settings.googleAPIKey : nil
     }
 
     public func applying(to current: TranslationSettings) -> TranslationSettings {
@@ -151,6 +163,18 @@ public struct TranslationBackupSnapshot: Codable, Equatable, Sendable {
         next.enableLiveFallback = enableLiveFallback
         if let apiKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             next.apiKey = apiKey
+        }
+        if let engine { next.engine = engine }
+        if let sourceLanguage { next.sourceLanguage = sourceLanguage }
+        if let targetLanguageCode { next.targetLanguageCode = targetLanguageCode }
+        if let autoFallbackToGoogleIfAppleUnavailable {
+            next.autoFallbackToGoogleIfAppleUnavailable = autoFallbackToGoogleIfAppleUnavailable
+        }
+        if let enableLiveOCRTranslation {
+            next.enableLiveOCRTranslation = enableLiveOCRTranslation
+        }
+        if let googleAPIKey, !googleAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            next.googleAPIKey = googleAPIKey
         }
         return next
     }
