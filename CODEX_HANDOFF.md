@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-23 06:20 PST · 已完成 Gemini `v0.9.2` QA 全部 4 项 P1 与 4 项 P2 整改，就地更新 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app`，并正式发布 GitHub Release `v0.9.3`（标签 `v0.9.3` 固定于 `93805ef`）。** **22 个套件共 141 项测试全部通过**；双架构持久签名包（`0.9.3 / 28`，`PlayfolioGitCommit = 93805eff0994`，`codesign --verify --deep --strict` 全过，通用 `libHakuCompanion.dylib: x86_64 arm64`）已直接更新至 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `23M`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `24M`）；`--cli` 冒烟实测读出上一轮 QA 会话。因 `dist/latest/Playfolio.app`（`v0.9.2`, PID `98432`）仍在运行未删除，退出旧进程后可安全清理 `dist/latest/`。Release 链接：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.3 （含双架构 `.dmg`/`.zip` 与 `SHA256SUMS.txt`）。
+
 **2026-12-23 06:09 PST · 完成 Gemini `v0.9.2` QA 全部 4 项 P1 与 4 项 P2 整改（`0.9.3 build 28`），准备提交、直出更新 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app` 并发布 GitHub Release `v0.9.3`。** 根治 `840×580` 极窄窗口下「游戏增强与快捷键」横向溢出（[ContentView.swift](Sources/HakuPlay/Views/ContentView.swift)、[SessionStrip.swift](Sources/HakuPlay/UI/SessionStrip.swift)、[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 顶栏可横滚标签固定右侧 Undo/Redo/Reset、运行组件 Picker 限宽与 `LazyVGrid` 换行）；修复本地 MCP「重置令牌」后界面未刷新（`AppState.localMCPAuthToken`）；为设置顶栏 5 标签、外观模式、按钮悬停动效、默认/游戏内倍速预设及 `SessionLayoutEditor` 补齐可见 `checkmark.circle.fill` 勾选态；补齐搜索跳转 `ScrollViewReader` 自动滚动（含 `engine-*` 切换）、中文复合词同义词（`自动检查更新` 等）、搜索原地修改绿色提示条、弹窗内原生绿色复制反馈（[LogViewerSheet.swift](Sources/HakuPlay/Views/LogViewerSheet.swift)、[LaunchDiagnosticSheet.swift](Sources/HakuPlay/Views/LaunchDiagnosticSheet.swift)）、去重提示条 `✓`、缩短窄窗搜索占位符及统一外观卡 `maxWidth: 860`。新增回归单测，**22 个套件共 141 项测试全部通过（`4.630s`）**。
 
 **2026-12-22 16:01 PST · Phase 14D 完成并已正式发布 `Playfolio v0.9.2 (build 27)` 至 GitHub Releases（标签 `v0.9.2` 固定于 `8db2d0a`）。** 已完成诊断与 AI 排障工作台 [DiagnosticsAIView.swift](Sources/HakuPlay/Views/DiagnosticsAIView.swift)、3 套 Prompt 模板与诊断 `.zip` 导出 [AIDiagnosticPromptBuilder.swift](Sources/HakuCore/Diagnostics/AIDiagnosticPromptBuilder.swift)、安全白名单 `playfolio-fix.json` Diff/撤回 [AIFixPatchCodec.swift](Sources/HakuCore/Diagnostics/AIFixPatchCodec.swift)、无界面只读 `--cli` [PlayfolioCLIRunner.swift](Sources/HakuCore/Diagnostics/PlayfolioCLIRunner.swift)、默认关闭的仅 `127.0.0.1` + Bearer 鉴权本地 MCP Server [LocalMCPServer.swift](Sources/HakuCore/Diagnostics/LocalMCPServer.swift)，以及 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 9 大像素级验收场景。**22 个套件共 140 项单测全部通过**；双架构持久签名包（`PlayfolioGitCommit = 8db2d0ac301b`，通用 `libHakuCompanion.dylib: x86_64 arm64`，`codesign --verify --deep --strict` 全过）位于 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `23M`）与 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`arm64`, `22M`；本机 `dist/Playfolio.app` PID `14928` 运行中未覆盖）。`--cli schema overrides` 与 `--cli diagnose latest --json` 冒烟实测通过。GitHub Release 已发布：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.2 （含双架构 `.dmg`/`.zip` 与 `SHA256SUMS.txt`）。
@@ -87,7 +89,21 @@
 - **验证及结果（提交前实测）**：
   - 静态检查：`! grep -rn '@State\b' Sources/`、`! grep -rn 'runModal()' Sources/`、`git diff --check` 全过。
   - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**22 个套件共 141 项测试全部通过**（`4.630s`）。
-- **待办（本轮后续步骤）**：提交 `main` → 直出构建签名版 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app` + `--cli` 实测 → 打包 `dist/release/` → 推送 `origin main` 与 `v0.9.3` → `gh release create v0.9.3` 并补录发布结果。
+- **构建、实测与发布结果（2026-12-23 06:20 PST 补充）**：
+  - 提交 `93805ef` 并打标注标签 `v0.9.3`，已推送至 `origin/main` 与 `origin/v0.9.3`。
+  - 持久签名双架构包（均 `0.9.3 / 28`、`PlayfolioGitCommit = 93805eff0994`、`codesign --verify --deep --strict` 全过、`libHakuCompanion.dylib: x86_64 arm64`）：
+    - [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `23M`）已就地更新；
+    - [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `24M`）已就地更新；
+    - 因旧版 `dist/latest/Playfolio.app`（`v0.9.2`, PID `98432`）仍在运行未删除，退出后可清理 `dist/latest/`。
+  - `--cli` 冒烟校验：`--cli schema overrides` 与 `--cli diagnose latest --json` 正常退出 `0` 并成功读取上轮真实诊断会话。
+  - GitHub Release 产物（`dist/release/`，ad-hoc 签名）：
+    - `Playfolio-0.9.3-arm64-macOS27.dmg`（`7.7M`，SHA256 `ff235c4ed26d48244b3d6b2e42ffcbd6754165b8b2d9e2765b4d6b3139079ccf`）
+    - `Playfolio-0.9.3-arm64-macOS27.zip`（`6.8M`，SHA256 `79f949c494069ff91bead3a47b3aa0d94e9021c13543a67cafae472d42a5cda0`）
+    - `Playfolio-Lite-0.9.3-x86_64-macOS26.dmg`（`8.1M`，SHA256 `3372c56a069a2f23b3af779914e6d2e9cc73f57d20d445df4c3638df0ce79f27`）
+    - `Playfolio-Lite-0.9.3-x86_64-macOS26.zip`（`7.1M`，SHA256 `b88f6f8097faf80efa5b1a1cec7ab1d326304e7c2cde0613f923761ef8fadea3`）
+    - `SHA256SUMS.txt`（`412B`）
+  - Release 链接：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.3
+- **待办**：退出旧版 `dist/latest/Playfolio.app`（PID `98432`）后清理 `dist/latest/`；按更新后的 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 针对 `dist/Playfolio.app` 按需复测。
 
 ### 2026-12-22 15:56 PST · Phase 14D 诊断与 AI 排障工作台、`playfolio-fix.json`、只读 `--cli` 与可选本地 MCP Server（`0.9.2 build 27`）
 
