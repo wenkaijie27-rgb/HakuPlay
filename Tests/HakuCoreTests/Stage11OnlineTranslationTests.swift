@@ -4,6 +4,7 @@ import Testing
 
 private final class MockGoogleURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var requestCount = 0
+    nonisolated(unsafe) static var statusCode = 200
     nonisolated(unsafe) static var responseJSON = #"[[["你好，","こんにちは、",null,null,1],["冒险者！","冒険者！",null,null,1]],null,"ja"]"#
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -14,9 +15,9 @@ private final class MockGoogleURLProtocol: URLProtocol, @unchecked Sendable {
         let data = Data(Self.responseJSON.utf8)
         let response = HTTPURLResponse(
             url: request.url!,
-            statusCode: 200,
+            statusCode: Self.statusCode,
             httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
+            headerFields: ["Content-Type": Self.statusCode == 200 ? "application/json" : "text/html"]
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
@@ -107,6 +108,38 @@ struct Stage11OnlineTranslationTests {
         #expect(first.engineUsed == .googleTranslate)
         #expect(second.text == "你好，冒险者！")
         #expect(MockGoogleURLProtocol.requestCount == 1)
+    }
+
+    @Test("Google 429 HTML response converts to clean rateLimited error with zero HTML tags")
+    func google429Sanitized() async {
+        MockGoogleURLProtocol.requestCount = 0
+        MockGoogleURLProtocol.statusCode = 429
+        MockGoogleURLProtocol.responseJSON = "<!DOCTYPE html><html><head><title>Sorry</title></head><body>automated queries</body></html>"
+        defer {
+            MockGoogleURLProtocol.statusCode = 200
+            MockGoogleURLProtocol.responseJSON = #"[[["你好，","こんにちは、",null,null,1],["冒险者！","冒険者！",null,null,1]],null,"ja"]"#
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockGoogleURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let translator = GoogleWebTranslator(apiKey: "", session: session)
+
+        do {
+            _ = try await translator.translate("テスト", source: .japanese, target: .zhHans)
+            Issue.record("Expected rateLimited error")
+        } catch let err as HakuCore.TranslationError {
+            if case .rateLimited = err {
+                let zh = err.localizedMessage(.zhHans)
+                let en = err.localizedMessage(.en)
+                #expect(!zh.contains("<html") && !zh.contains("<body") && zh.contains("429"))
+                #expect(!en.contains("<html") && !en.contains("<body") && en.contains("429"))
+            } else {
+                Issue.record("Expected .rateLimited, got \(err)")
+            }
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
     }
 
     @Test("SettingsSearchCatalog matches online translation keywords")

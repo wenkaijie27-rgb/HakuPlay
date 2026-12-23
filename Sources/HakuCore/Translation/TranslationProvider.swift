@@ -212,26 +212,67 @@ public protocol TranslationProvider: Sendable {
 public enum TranslationError: LocalizedError, Sendable {
     case invalidEndpoint(String)
     case httpError(Int, String)
+    case rateLimited(provider: String)
     case malformedResponse
     case appleLanguagePackNotInstalled(source: String, target: String)
     case unsupportedLanguagePair(source: String, target: String)
     case networkUnavailable(String)
 
     public var errorDescription: String? {
+        localizedMessage(.en)
+    }
+
+    public func localizedMessage(_ lang: AppLanguage) -> String {
         switch self {
         case .invalidEndpoint(let url):
-            return "Invalid translation endpoint URL: \(url)"
+            return L10n.t("无效的翻译接口地址：\(url)", "Invalid translation endpoint URL: \(url)", lang)
         case .httpError(let code, let body):
-            return "Translation API error (\(code)): \(body)"
+            let clean = Self.sanitizeErrorBody(body)
+            return L10n.t(
+                "翻译接口请求失败 (HTTP \(code))\(clean.isEmpty ? "" : "：\(clean)")",
+                "Translation API error (HTTP \(code))\(clean.isEmpty ? "" : ": \(clean)")",
+                lang
+            )
+        case .rateLimited(let provider):
+            return L10n.t(
+                "\(provider) 当前网络触发限流 (HTTP 429)。建议启用「Apple 原生翻译」系统离线语言包、填写个人 Google Cloud API Key，或稍后再试。",
+                "\(provider) rate-limited this network (HTTP 429). Try enabling the offline Apple Native language pack, adding a personal Google Cloud API Key, or retrying later.",
+                lang
+            )
         case .malformedResponse:
-            return "Unexpected response structure from translation endpoint."
+            return L10n.t("翻译接口返回的数据格式异常。", "Unexpected response format from translation endpoint.", lang)
         case .appleLanguagePackNotInstalled(let source, let target):
-            return "Apple Translation language pack is not installed yet (\(source) → \(target))."
+            return L10n.t(
+                "Apple 系统翻译语言包未启用 (\(source) → \(target))，请先下载系统语言包。",
+                "Apple Translation language pack is not installed (\(source) → \(target)).",
+                lang
+            )
         case .unsupportedLanguagePair(let source, let target):
-            return "Unsupported translation language pair (\(source) → \(target))."
+            return L10n.t(
+                "当前不支持该翻译语种对 (\(source) → \(target))。",
+                "Unsupported translation language pair (\(source) → \(target)).",
+                lang
+            )
         case .networkUnavailable(let detail):
-            return "Translation network unavailable: \(detail)"
+            return L10n.t("翻译网络请求失败：\(detail)", "Translation network unavailable: \(detail)", lang)
         }
+    }
+
+    public static func looksLikeHTML(_ text: String) -> Bool {
+        let head = text.prefix(256).lowercased()
+        return head.contains("<html") || head.contains("<!doctype") || head.contains("<head") || head.contains("<body")
+    }
+
+    public static func sanitizeErrorBody(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if looksLikeHTML(trimmed) {
+            return ""
+        }
+        if trimmed.count <= 180 {
+            return trimmed
+        }
+        return String(trimmed.prefix(180)) + "..."
     }
 }
 
@@ -301,7 +342,7 @@ public actor GoogleWebTranslator {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 12
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let data: Data
         let response: URLResponse
@@ -312,7 +353,15 @@ public actor GoogleWebTranslator {
         }
 
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw TranslationError.httpError(http.statusCode, String(decoding: data, as: UTF8.self))
+            let body = String(decoding: data, as: UTF8.self)
+            if http.statusCode == 429 || TranslationError.looksLikeHTML(body) {
+                throw TranslationError.rateLimited(provider: "Google Translate")
+            }
+            throw TranslationError.httpError(http.statusCode, body)
+        }
+        let bodyPreview = String(decoding: data.prefix(256), as: UTF8.self)
+        if TranslationError.looksLikeHTML(bodyPreview) {
+            throw TranslationError.rateLimited(provider: "Google Translate")
         }
         return try Self.parseGTXResponse(data)
     }
@@ -353,7 +402,11 @@ public actor GoogleWebTranslator {
         }
 
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw TranslationError.httpError(http.statusCode, String(decoding: data, as: UTF8.self))
+            let body = String(decoding: data, as: UTF8.self)
+            if http.statusCode == 429 || TranslationError.looksLikeHTML(body) {
+                throw TranslationError.rateLimited(provider: "Google Cloud Translation")
+            }
+            throw TranslationError.httpError(http.statusCode, body)
         }
         return try Self.parseOfficialV2Response(data)
     }
@@ -593,7 +646,11 @@ public actor OpenAICompatibleTranslator: TranslationProvider {
 
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw TranslationError.httpError(http.statusCode, String(decoding: data, as: UTF8.self))
+            let body = String(decoding: data, as: UTF8.self)
+            if http.statusCode == 429 {
+                throw TranslationError.rateLimited(provider: "OpenAI API")
+            }
+            throw TranslationError.httpError(http.statusCode, body)
         }
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],

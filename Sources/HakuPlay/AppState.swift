@@ -199,6 +199,7 @@ public final class AppState {
     public var toastMessage: String?
     public var settingsInlineNotice: String?
     public var isOCROverlayVisible: Bool = false
+    public var translationAvailabilityRefreshTick: Int = 0
 
     public let parallaxStore = ParallaxHoverStore()
     public let appearancePreviewParallax = ParallaxHoverStore()
@@ -325,6 +326,7 @@ public final class AppState {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.permissionsManager.refresh()
+                self?.translationAvailabilityRefreshTick &+= 1
             }
         }
         NotificationCenter.default.addObserver(
@@ -410,6 +412,7 @@ public final class AppState {
         AppearanceManager.apply(settings.appAppearanceMode)
         parallaxStore.hoverStyle = settings.buttonHoverStyle
         appearancePreviewParallax.hoverStyle = settings.buttonHoverStyle
+        ocrController?.updateAppearance(settings.appAppearanceMode.nsAppearance)
         onAppearanceChanged?()
     }
 
@@ -1476,6 +1479,7 @@ public final class AppState {
             ocrController?.onSettingsMutated = { [weak self] updated in
                 self?.translationSettings = updated
             }
+            ocrController?.updateAppearance(settings.appAppearanceMode.nsAppearance)
         } else {
             ocrController?.updateLanguage(settings.appLanguage)
         }

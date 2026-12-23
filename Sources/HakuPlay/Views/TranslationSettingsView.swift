@@ -12,6 +12,8 @@ private final class TranslationTestModel: ObservableObject {
     @Published var testError = ""
     @Published var appleAvailability: AppleTranslationAvailability = .installed
     @Published var isCheckingAvailability = false
+    @Published var isPreparingApplePack = false
+    @Published var applePackHint = ""
     @Published var appleSetupConfig: TranslationSession.Configuration?
     @Published var showCustomAPIDisclosure = false
 }
@@ -235,6 +237,11 @@ struct TranslationSettingsView: View {
                         }
                     }
                 }
+                if !testModel.applePackHint.isEmpty {
+                    Text(testModel.applePackHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if !testModel.testError.isEmpty {
                     Text(testModel.testError)
                         .font(.caption)
@@ -252,17 +259,30 @@ struct TranslationSettingsView: View {
                 testModel.showCustomAPIDisclosure = (appState.translationSettings.engine == .customOpenAI)
                 refreshAppleAvailability()
             }
+            .onChange(of: appState.translationAvailabilityRefreshTick) { _, _ in
+                refreshAppleAvailability()
+            }
             .translationTask(testModel.appleSetupConfig) { session in
                 do {
                     try await session.prepareTranslation()
                     await MainActor.run {
+                        testModel.isPreparingApplePack = false
                         testModel.appleSetupConfig = nil
+                        testModel.applePackHint = appState.t(
+                            "系统语言包检查完成；如仍提示未安装，请打开「系统设置 ↗」手动下载。",
+                            "System language pack check completed. If still unavailable, open System Settings ↗ to download."
+                        )
                         refreshAppleAvailability()
                     }
                 } catch {
                     await MainActor.run {
-                        testModel.testError = error.localizedDescription
+                        testModel.isPreparingApplePack = false
                         testModel.appleSetupConfig = nil
+                        testModel.testError = appState.t(
+                            "未能自动唤起语言包下载，请点击「系统设置 ↗」前往 通用 → 语言与地区 → 翻译语言 下载。",
+                            "Could not start automatic language pack download. Click System Settings ↗ to install under General → Language & Region → Translation Languages."
+                        )
+                        refreshAppleAvailability()
                     }
                 }
             }
@@ -746,19 +766,39 @@ struct TranslationSettingsView: View {
                 .padding(.vertical, 3)
                 .background(Color.green.opacity(0.14), in: Capsule())
         case .needsSystemPack:
-            Button {
-                let src = appState.translationSettings.sourceLanguage == .auto ? .japanese : appState.translationSettings.sourceLanguage
-                guard let srcLocale = src.localeLanguage,
-                      let dstLocale = appState.translationSettings.targetLanguageCode.localeLanguage else { return }
-                var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
-                cfg.invalidate()
-                testModel.appleSetupConfig = cfg
-            } label: {
-                Label(appState.t("启用系统语言包", "Enable Pack"), systemImage: "arrow.down.circle.fill")
-                    .font(.caption2.weight(.semibold))
+            HStack(spacing: 6) {
+                Button(appState.t("系统设置 ↗", "System Settings ↗")) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
+                Button {
+                    let src = appState.translationSettings.sourceLanguage == .auto ? .japanese : appState.translationSettings.sourceLanguage
+                    guard let srcLocale = src.localeLanguage,
+                          let dstLocale = appState.translationSettings.targetLanguageCode.localeLanguage else { return }
+                    testModel.isPreparingApplePack = true
+                    testModel.testError = ""
+                    testModel.applePackHint = appState.t("正在请求 macOS 系统翻译语言包下载...", "Requesting macOS language pack download...")
+                    var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
+                    cfg.invalidate()
+                    testModel.appleSetupConfig = cfg
+                } label: {
+                    if testModel.isPreparingApplePack {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text(appState.t("请求中...", "Requesting..."))
+                        }
+                    } else {
+                        Label(appState.t("启用系统语言包", "Enable Pack"), systemImage: "arrow.down.circle.fill")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+                .disabled(testModel.isPreparingApplePack)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.mini)
         case .unsupported:
             Label(appState.t("不支持该语种对", "Unsupported Pair"), systemImage: "exclamationmark.triangle.fill")
                 .font(.caption2.weight(.semibold))
@@ -798,7 +838,11 @@ struct TranslationSettingsView: View {
                     : ""
                 testModel.testMeta = "\(result.engineUsed.localizedShortBadge(lang)) · \(result.elapsedMs) ms\(fallbackNote)"
             } catch {
-                testModel.testError = error.localizedDescription
+                if let txErr = error as? HakuCore.TranslationError {
+                    testModel.testError = txErr.localizedMessage(lang)
+                } else {
+                    testModel.testError = error.localizedDescription
+                }
             }
         }
     }

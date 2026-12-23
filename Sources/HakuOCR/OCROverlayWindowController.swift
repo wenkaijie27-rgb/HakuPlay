@@ -12,6 +12,7 @@ public final class OCROverlayState {
     public var liveTranslationEnabled: Bool = true
     public var subtitleOnlyMode: Bool = false
     public var needsApplePackPrompt: Bool = false
+    public var isPreparingApplePack: Bool = false
     public var applePackSetupConfiguration: TranslationSession.Configuration?
     public var recognizedText: String = ""
     public var translatedText: String = ""
@@ -59,10 +60,11 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
         panel.titlebarAppearsTransparent = true
         panel.isFloatingPanel = true
         panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.sharingType = .none // Exclude overlay from ScreenCaptureKit screenshots
         panel.isReleasedWhenClosed = false
         panel.minSize = NSSize(width: 480, height: 220)
 
@@ -105,6 +107,7 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
             },
             onApplePackPrepared: { [weak self] in
                 guard let self else { return }
+                self.state.isPreparingApplePack = false
                 self.state.needsApplePackPrompt = false
                 self.state.applePackSetupConfiguration = nil
                 Task {
@@ -117,9 +120,21 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
             },
             onRequestPermission: { [weak self] in
                 self?.requestPermission()
+            },
+            onClose: { [weak self] in
+                self?.setAutoWatch(false)
+                self?.window?.orderOut(nil)
+                self?.onVisibilityChanged?(false)
             }
         )
-        panel.contentView = NSHostingView(rootView: rootView)
+        let hostingController = NSHostingController(rootView: rootView)
+        hostingController.view.wantsLayer = true
+        hostingController.view.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentViewController = hostingController
+    }
+
+    public func updateAppearance(_ appearance: NSAppearance?) {
+        window?.appearance = appearance
     }
 
     @available(*, unavailable)
@@ -215,6 +230,8 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
     private func triggerApplePackInstall() {
         guard let src = state.preset.translationSourceLanguage.localeLanguage,
               let dst = state.targetLanguage.localeLanguage else { return }
+        state.isPreparingApplePack = true
+        state.statusText = L10n.t("正在调用系统语言包下载...", "Requesting macOS language pack...", state.language)
         var config = TranslationSession.Configuration(source: src, target: dst)
         config.invalidate()
         state.applePackSetupConfiguration = config
@@ -222,16 +239,17 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
 
     public func toggleVisibility(relativeTo anchorWindow: NSWindow? = nil) {
         guard let window else { return }
-        if window.isVisible {
+        if window.isVisible && window.occlusionState.contains(.visible) {
             setAutoWatch(false)
             window.orderOut(nil)
             onVisibilityChanged?(false)
         } else {
             state.hasScreenPermission = capturer.hasPermission()
             positionWindowOnActiveScreen(window, anchorWindow: anchorWindow)
-            window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
-            NSApp.activate(ignoringOtherApps: true)
+            if NSApp.isActive {
+                window.makeKeyAndOrderFront(nil)
+            }
             onVisibilityChanged?(true)
         }
     }
@@ -411,7 +429,11 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
             if let scError = error as? ScreenCaptureError, case .permissionDenied = scError {
                 state.hasScreenPermission = false
             }
-            state.statusText = error.localizedDescription
+            if let txError = error as? HakuCore.TranslationError {
+                state.statusText = txError.localizedMessage(state.language)
+            } else {
+                state.statusText = error.localizedDescription
+            }
         }
     }
 
@@ -456,6 +478,7 @@ private struct OCROverlayView: View {
     let onApplePackPrepared: () -> Void
     let onCopy: () -> Void
     let onRequestPermission: () -> Void
+    let onClose: () -> Void
 
     private var lang: AppLanguage { state.language }
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
@@ -465,12 +488,12 @@ private struct OCROverlayView: View {
             GeometryReader { geo in
                 ZStack(alignment: .topTrailing) {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black.opacity(state.subtitleOnlyMode ? 0.02 : 0.05))
+                        .fill(Color.accentColor.opacity(state.subtitleOnlyMode ? 0.03 : 0.07))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(
-                                    state.autoWatch ? Color.accentColor : Color.primary.opacity(state.subtitleOnlyMode ? 0.35 : 0.65),
-                                    style: StrokeStyle(lineWidth: state.subtitleOnlyMode ? 1.2 : 2, dash: [7, 4])
+                                    state.autoWatch ? Color.accentColor : Color.white.opacity(state.subtitleOnlyMode ? 0.45 : 0.78),
+                                    style: StrokeStyle(lineWidth: state.subtitleOnlyMode ? 1.5 : 2, dash: [7, 4])
                                 )
                         )
 
@@ -603,6 +626,15 @@ private struct OCROverlayView: View {
                         .buttonStyle(.glass)
                         .controlSize(.small)
                         .help(t("复制识别或翻译结果", "Copy recognized/translated text"))
+
+                        Button {
+                            onClose()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help(t("关闭 OCR 浮窗 (⇧⌘T)", "Close OCR overlay (⇧⌘T)"))
                     }
 
                     if state.needsApplePackPrompt {
@@ -610,17 +642,31 @@ private struct OCROverlayView: View {
                             Image(systemName: "arrow.down.circle.fill")
                                 .foregroundStyle(.orange)
                             Text(t(
-                                "Apple 系统语言包（\(state.preset.shortLabel(lang)) → \(state.targetLanguage.shortLabel(lang))）未安装",
-                                "Apple language pack (\(state.preset.shortLabel(lang)) → \(state.targetLanguage.shortLabel(lang))) not installed"
+                                "Apple 语言包（\(state.preset.shortLabel(lang)) → \(state.targetLanguage.shortLabel(lang))）未安装",
+                                "Apple pack (\(state.preset.shortLabel(lang)) → \(state.targetLanguage.shortLabel(lang))) not installed"
                             ))
                             .font(.caption2)
                             .lineLimit(1)
                             Spacer()
-                            Button(t("启用语言包", "Enable Pack")) {
+                            Button(t("系统设置 ↗", "Settings ↗")) {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            Button {
                                 onRequestApplePack()
+                            } label: {
+                                if state.isPreparingApplePack {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text(t("启用语言包", "Enable Pack"))
+                                }
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.mini)
+                            .disabled(state.isPreparingApplePack)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -691,7 +737,12 @@ private struct OCROverlayView: View {
                 }
             } catch {
                 await MainActor.run {
-                    state.statusText = error.localizedDescription
+                    state.isPreparingApplePack = false
+                    state.statusText = L10n.t(
+                        "未能自动安装语言包，请点「系统设置 ↗」→ 通用 → 语言与地区 → 翻译语言 下载。",
+                        "Could not download pack automatically. Open System Settings → General → Language & Region → Translation Languages.",
+                        state.language
+                    )
                     state.applePackSetupConfiguration = nil
                 }
             }

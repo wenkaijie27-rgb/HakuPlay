@@ -212,6 +212,7 @@ struct ContentView: View {
                             appState.toggleOCROverlay()
                         } label: {
                             Label(appState.t("OCR 开启中", "OCR Active"), systemImage: "checkmark.circle.fill")
+                                .labelStyle(.titleAndIcon)
                         }
                         .buttonStyle(.glassProminent)
                         .help(appState.t("切换 Apple Vision 悬浮翻译取景框 (⇧⌘T)", "Toggle floating Vision OCR translation overlay (⇧⌘T)"))
@@ -220,6 +221,7 @@ struct ContentView: View {
                             appState.toggleOCROverlay()
                         } label: {
                             Label("Local OCR", systemImage: "text.viewfinder")
+                                .labelStyle(.titleAndIcon)
                         }
                         .buttonStyle(.glass)
                         .help(appState.t("切换 Apple Vision 悬浮翻译取景框 (⇧⌘T)", "Toggle floating Vision OCR translation overlay (⇧⌘T)"))
