@@ -300,9 +300,17 @@ public actor GoogleWebTranslator {
     private var cacheOrder: [String] = []
     private let maxCacheEntries = 512
 
-    public init(apiKey: String = "", session: URLSession = .shared) {
+    public init(apiKey: String = "", session: URLSession? = nil) {
         self.apiKey = apiKey
-        self.session = session
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.httpCookieAcceptPolicy = .never
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            self.session = URLSession(configuration: config)
+        }
     }
 
     public func updateAPIKey(_ newKey: String) {
@@ -690,11 +698,11 @@ public actor UnifiedOnlineTranslator {
     private let googleTranslator: GoogleWebTranslator
     private let openAITranslator: OpenAICompatibleTranslator
 
-    public init(settings: TranslationSettings, session: URLSession = .shared) {
+    public init(settings: TranslationSettings, session: URLSession? = nil) {
         self.settings = settings
         self.appleTranslator = AppleNativeTranslator()
         self.googleTranslator = GoogleWebTranslator(apiKey: settings.googleAPIKey, session: session)
-        self.openAITranslator = OpenAICompatibleTranslator(settings: settings, session: session)
+        self.openAITranslator = OpenAICompatibleTranslator(settings: settings, session: session ?? .shared)
     }
 
     public func updateSettings(_ newSettings: TranslationSettings) async {

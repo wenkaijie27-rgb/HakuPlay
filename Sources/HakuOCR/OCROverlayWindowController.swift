@@ -4,6 +4,11 @@ import HakuCore
 import SwiftUI
 @preconcurrency import Translation
 
+public enum OCROverlayAppleTaskMode: Sendable {
+    case prepareOnly
+    case translate(String, startTime: CFAbsoluteTime)
+}
+
 @MainActor
 @Observable
 public final class OCROverlayState {
@@ -17,10 +22,8 @@ public final class OCROverlayState {
     public var selectedWindowID: CGWindowID?
     public var needsApplePackPrompt: Bool = false
     public var isPreparingApplePack: Bool = false
-    public var applePackSetupConfiguration: TranslationSession.Configuration?
-    public var appleTranslateConfiguration: TranslationSession.Configuration?
-    public var pendingAppleTranslateText: String?
-    public var pendingAppleTranslateStart: CFAbsoluteTime = 0
+    public var appleTaskConfiguration: TranslationSession.Configuration?
+    public var appleTaskMode: OCROverlayAppleTaskMode?
     public var recognizedText: String = ""
     public var translatedText: String = ""
     public var statusText: String = ""
@@ -135,7 +138,8 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
                 guard let self else { return }
                 self.state.isPreparingApplePack = false
                 self.state.needsApplePackPrompt = false
-                self.state.applePackSetupConfiguration = nil
+                self.state.appleTaskMode = nil
+                self.state.appleTaskConfiguration = nil
                 Task {
                     await self.translator.invalidateAppleSessions()
                     await self.scanOnce(force: true)
@@ -145,16 +149,17 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
                 guard let self else { return }
                 self.state.translatedText = translatedText
                 self.state.needsApplePackPrompt = false
-                self.state.pendingAppleTranslateText = nil
-                self.state.appleTranslateConfiguration = nil
+                self.state.appleTaskMode = nil
+                self.state.appleTaskConfiguration = nil
                 let badge = OnlineTranslationEngine.appleNative.localizedShortBadge(self.state.language)
                 self.state.lastTranslationBadge = "\(badge) · \(elapsedMs) ms"
                 self.state.statusText = L10n.t("已完成翻译", "Translated", self.state.language)
             },
             onAppleTranslationFailed: { [weak self] errMsg in
                 guard let self else { return }
-                self.state.pendingAppleTranslateText = nil
-                self.state.appleTranslateConfiguration = nil
+                self.state.isPreparingApplePack = false
+                self.state.appleTaskMode = nil
+                self.state.appleTaskConfiguration = nil
                 self.state.needsApplePackPrompt = true
                 self.state.statusText = errMsg
             },
@@ -306,11 +311,14 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
         let concreteSrc = resolvedConcreteSource(for: state.recognizedText)
         guard let src = concreteSrc.localeLanguage,
               let dst = state.targetLanguage.localeLanguage else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
         state.isPreparingApplePack = true
         state.statusText = L10n.t("正在调用系统语言包下载...", "Requesting macOS language pack...", state.language)
         var config = TranslationSession.Configuration(source: src, target: dst)
         config.invalidate()
-        state.applePackSetupConfiguration = config
+        state.appleTaskMode = .prepareOnly
+        state.appleTaskConfiguration = config
     }
 
     private func resolvedConcreteSource(for text: String) -> TranslationLanguageCode {
@@ -613,12 +621,11 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
             }
             if let srcLocale = concreteSrc.localeLanguage,
                let dstLocale = state.targetLanguage.localeLanguage {
-                state.pendingAppleTranslateText = text
-                state.pendingAppleTranslateStart = CFAbsoluteTimeGetCurrent()
                 state.statusText = L10n.t("正在呼出 Apple 原生翻译会话...", "Starting Apple Native translation...", state.language)
                 var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
                 cfg.invalidate()
-                state.appleTranslateConfiguration = cfg
+                state.appleTaskMode = .translate(text, startTime: CFAbsoluteTimeGetCurrent())
+                state.appleTaskConfiguration = cfg
             } else {
                 state.needsApplePackPrompt = true
                 state.statusText = L10n.t("Apple 语言包未启用，请点击上方「启用语言包」。", "Apple language pack not installed.", state.language)
@@ -985,49 +992,48 @@ private struct SideBySideTranslatorView: View {
         .padding(13)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(6)
-        .translationTask(state.applePackSetupConfiguration) { session in
-            do {
-                try await session.prepareTranslation()
-                await MainActor.run {
-                    onApplePackPrepared()
-                }
-            } catch {
+        .translationTask(state.appleTaskConfiguration) { session in
+            let mode = await MainActor.run { state.appleTaskMode }
+            guard let mode else {
                 await MainActor.run {
                     state.isPreparingApplePack = false
-                    state.applePackSetupConfiguration = nil
-                    state.statusText = L10n.t(
-                        "未能自动下载语言包，请点「系统设置 ↗」手动安装。",
-                        "Could not download pack automatically. Open System Settings ↗.",
-                        state.language
-                    )
-                }
-            }
-        }
-        .translationTask(state.appleTranslateConfiguration) { session in
-            let text = await MainActor.run { state.pendingAppleTranslateText }
-            guard let text, !text.isEmpty else {
-                await MainActor.run {
-                    state.pendingAppleTranslateText = nil
-                    state.appleTranslateConfiguration = nil
+                    state.appleTaskConfiguration = nil
                 }
                 return
             }
-            let start = await MainActor.run { state.pendingAppleTranslateStart }
-            do {
-                let response = try await session.translate(text)
-                let elapsedMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded()))
-                await MainActor.run {
-                    onAppleTranslationCompleted(response.targetText, elapsedMs)
+            let canDownload = session.canRequestDownloads
+            switch mode {
+            case .prepareOnly:
+                do {
+                    try await session.prepareTranslation()
+                    await MainActor.run {
+                        onApplePackPrepared()
+                    }
+                } catch {
+                    let detail = error.localizedDescription
+                    await MainActor.run {
+                        let prefix = canDownload
+                            ? L10n.t("未能自动下载语言包", "Could not download pack", state.language)
+                            : L10n.t("当前浮窗无法弹出系统下载框", "Panel cannot present download prompt", state.language)
+                        onAppleTranslationFailed("\(prefix)（\(detail)），" + L10n.t("请点「系统设置 ↗」手动安装。", "open System Settings ↗.", state.language))
+                    }
                 }
-            } catch {
-                await MainActor.run {
-                    onAppleTranslationFailed(
-                        L10n.t(
-                            "Apple 语言包未就绪，请点上方「启用」或「系统设置 ↗」。",
-                            "Apple language pack not ready. Click Enable or System Settings ↗.",
-                            state.language
-                        )
-                    )
+
+            case .translate(let text, let start):
+                do {
+                    let response = try await session.translate(text)
+                    let elapsedMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded()))
+                    await MainActor.run {
+                        onAppleTranslationCompleted(response.targetText, elapsedMs)
+                    }
+                } catch {
+                    let detail = error.localizedDescription
+                    await MainActor.run {
+                        let prefix = canDownload
+                            ? L10n.t("Apple 语言包未就绪", "Apple language pack not ready", state.language)
+                            : L10n.t("Apple 语言包尚未安装", "Apple language pack not installed", state.language)
+                        onAppleTranslationFailed("\(prefix)（\(detail)），" + L10n.t("请点「启用」或「系统设置 ↗」。", "click Enable or System Settings ↗.", state.language))
+                    }
                 }
             }
         }

@@ -3,6 +3,11 @@ import HakuOCR
 import SwiftUI
 @preconcurrency import Translation
 
+private enum AppleTranslationTaskMode: Sendable {
+    case prepareOnly
+    case translate(String, startTime: CFAbsoluteTime)
+}
+
 @MainActor
 private final class TranslationTestModel: ObservableObject {
     @Published var testInput = TranslationLanguageCode.auto.sampleSentence
@@ -14,10 +19,8 @@ private final class TranslationTestModel: ObservableObject {
     @Published var isCheckingAvailability = false
     @Published var isPreparingApplePack = false
     @Published var applePackHint = ""
-    @Published var appleSetupConfig: TranslationSession.Configuration?
-    @Published var appleTestConfig: TranslationSession.Configuration?
-    @Published var pendingAppleTestText: String?
-    @Published var pendingAppleTestStart: CFAbsoluteTime = 0
+    @Published var appleTaskConfig: TranslationSession.Configuration?
+    @Published var appleTaskMode: AppleTranslationTaskMode?
     @Published var showCustomAPIDisclosure = false
 }
 
@@ -254,67 +257,80 @@ struct TranslationSettingsView: View {
             .onChange(of: appState.translationAvailabilityRefreshTick) { _, _ in
                 refreshAppleAvailability()
             }
-            .translationTask(testModel.appleSetupConfig) { session in
-                do {
-                    try await session.prepareTranslation()
+            .translationTask(testModel.appleTaskConfig) { session in
+                let mode = await MainActor.run { testModel.appleTaskMode }
+                guard let mode else {
                     await MainActor.run {
                         testModel.isPreparingApplePack = false
-                        testModel.appleSetupConfig = nil
-                        testModel.applePackHint = appState.t(
-                            "系统语言包检查完成；现在可直接点击「测试翻译」离线翻译。",
-                            "System language pack is ready; click Test to translate offline."
-                        )
-                        refreshAppleAvailability()
-                    }
-                } catch {
-                    await MainActor.run {
-                        testModel.isPreparingApplePack = false
-                        testModel.appleSetupConfig = nil
-                        testModel.testError = appState.t(
-                            "未能自动唤起语言包下载，请点击「系统设置 ↗」前往 通用 → 语言与地区 → 翻译语言 下载。",
-                            "Could not start automatic language pack download. Click System Settings ↗ to install under General → Language & Region → Translation Languages."
-                        )
-                        refreshAppleAvailability()
-                    }
-                }
-            }
-            .translationTask(testModel.appleTestConfig) { session in
-                let text = await MainActor.run { testModel.pendingAppleTestText }
-                guard let text, !text.isEmpty else {
-                    await MainActor.run {
                         testModel.isTesting = false
-                        testModel.appleTestConfig = nil
-                        testModel.pendingAppleTestText = nil
+                        testModel.appleTaskConfig = nil
                     }
                     return
                 }
-                let startTime = await MainActor.run { testModel.pendingAppleTestStart }
-                do {
-                    let response = try await session.translate(text)
-                    let elapsedMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - startTime) * 1000).rounded()))
-                    await MainActor.run {
-                        testModel.testOutput = response.targetText
-                        testModel.testMeta = "\(OnlineTranslationEngine.appleNative.localizedShortBadge(lang)) · \(elapsedMs) ms"
-                        testModel.applePackHint = ""
-                        testModel.testError = ""
-                        testModel.isTesting = false
-                        testModel.pendingAppleTestText = nil
-                        testModel.appleTestConfig = nil
-                        refreshAppleAvailability()
-                    }
-                } catch {
-                    await MainActor.run {
-                        testModel.pendingAppleTestText = nil
-                        testModel.appleTestConfig = nil
-                        refreshAppleAvailability()
-                        if appState.translationSettings.autoFallbackToGoogleIfAppleUnavailable {
-                            runGoogleFallbackTest(input: text, reason: error.localizedDescription)
-                        } else {
-                            testModel.isTesting = false
-                            testModel.testError = appState.t(
-                                "Apple 原生翻译未能完成。请点击「启用系统语言包」或「系统设置 ↗」下载对应语言包后重试。",
-                                "Apple Native translation could not complete. Click Enable Pack or System Settings ↗ to download the language pack."
+                let canDownload = session.canRequestDownloads
+                switch mode {
+                case .prepareOnly:
+                    do {
+                        try await session.prepareTranslation()
+                        await MainActor.run {
+                            testModel.isPreparingApplePack = false
+                            testModel.appleTaskMode = nil
+                            testModel.appleTaskConfig = nil
+                            testModel.applePackHint = appState.t(
+                                "系统语言包检查完成；现在可直接点击「测试翻译」离线翻译。",
+                                "System language pack is ready; click Test to translate offline."
                             )
+                            refreshAppleAvailability()
+                        }
+                    } catch {
+                        let detail = error.localizedDescription
+                        await MainActor.run {
+                            testModel.isPreparingApplePack = false
+                            testModel.appleTaskMode = nil
+                            testModel.appleTaskConfig = nil
+                            let prefix = canDownload
+                                ? appState.t("未能完成语言包下载", "Could not download language pack")
+                                : appState.t("当前会话无法直接弹窗下载语言包", "This session cannot request downloads")
+                            testModel.testError = "\(prefix)：\(detail)。" + appState.t(
+                                "请点击「系统设置 ↗」前往 通用 → 语言与地区 → 翻译语言 下载。",
+                                " Click System Settings ↗ → General → Language & Region → Translation Languages."
+                            )
+                            refreshAppleAvailability()
+                        }
+                    }
+
+                case .translate(let text, let startTime):
+                    do {
+                        let response = try await session.translate(text)
+                        let elapsedMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - startTime) * 1000).rounded()))
+                        await MainActor.run {
+                            testModel.testOutput = response.targetText
+                            testModel.testMeta = "\(OnlineTranslationEngine.appleNative.localizedShortBadge(lang)) · \(elapsedMs) ms"
+                            testModel.applePackHint = ""
+                            testModel.testError = ""
+                            testModel.isTesting = false
+                            testModel.appleTaskMode = nil
+                            testModel.appleTaskConfig = nil
+                            refreshAppleAvailability()
+                        }
+                    } catch {
+                        let detail = error.localizedDescription
+                        await MainActor.run {
+                            testModel.appleTaskMode = nil
+                            testModel.appleTaskConfig = nil
+                            refreshAppleAvailability()
+                            if appState.translationSettings.autoFallbackToGoogleIfAppleUnavailable {
+                                runGoogleFallbackTest(input: text, reason: detail)
+                            } else {
+                                testModel.isTesting = false
+                                let prefix = canDownload
+                                    ? appState.t("Apple 原生翻译未能完成", "Apple Native translation failed")
+                                    : appState.t("Apple 系统语言包尚未下载", "Apple language pack not downloaded")
+                                testModel.testError = "\(prefix)（\(detail)）。" + appState.t(
+                                    "请点击「启用系统语言包」或「系统设置 ↗」下载后重试。",
+                                    " Click Enable Pack or System Settings ↗ to install."
+                                )
+                            }
                         }
                     }
                 }
@@ -433,7 +449,8 @@ struct TranslationSettingsView: View {
                     )
                     var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
                     cfg.invalidate()
-                    testModel.appleSetupConfig = cfg
+                    testModel.appleTaskMode = .prepareOnly
+                    testModel.appleTaskConfig = cfg
                 } label: {
                     if testModel.isPreparingApplePack {
                         HStack(spacing: 4) {
@@ -508,15 +525,14 @@ struct TranslationSettingsView: View {
                 testModel.testError = HakuCore.TranslationError.unsupportedLanguagePair(source: src.rawValue, target: dst.rawValue).localizedMessage(appState.lang)
                 return
             }
-            testModel.pendingAppleTestText = input
-            testModel.pendingAppleTestStart = CFAbsoluteTimeGetCurrent()
             testModel.applePackHint = appState.t(
                 "正在通过 Apple 原生翻译会话处理（如首次使用该语言包，系统将提示下载）...",
                 "Running Apple Native translation session (macOS may prompt to download the pack on first use)..."
             )
             var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
             cfg.invalidate()
-            testModel.appleTestConfig = cfg
+            testModel.appleTaskMode = .translate(input, startTime: CFAbsoluteTimeGetCurrent())
+            testModel.appleTaskConfig = cfg
             return
         }
 
