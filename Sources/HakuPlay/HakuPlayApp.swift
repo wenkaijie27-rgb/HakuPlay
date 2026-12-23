@@ -7,10 +7,17 @@ import SwiftUI
 final class HakuAppDelegate: NSObject, NSApplicationDelegate {
     let appState = AppState()
     private var statusBarController: StatusBarController?
+    private var settingsWindowController: SettingsWindowController?
     private let hotKeyManager = GlobalHotKeyManager()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+
+        let settingsController = SettingsWindowController(appState: appState)
+        self.settingsWindowController = settingsController
+        appState.openSettingsAction = { [weak settingsController] tab, anchor in
+            settingsController?.show(tab: tab, scrollTo: anchor)
+        }
 
         let controller = StatusBarController(appState: appState)
         self.statusBarController = controller
@@ -26,14 +33,16 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
         appState.onMenuBarPinsChanged = { [weak controller] in
             controller?.syncPinnedMenuBarItems()
         }
-        appState.onLanguageChanged = { [weak controller] in
+        appState.onLanguageChanged = { [weak controller, weak settingsController] in
             controller?.updateBadge()
             controller?.applyLayoutFromSettings()
             controller?.syncPinnedMenuBarItems()
+            settingsController?.syncLanguage()
         }
-        appState.onAppearanceChanged = { [weak controller] in
+        appState.onAppearanceChanged = { [weak controller, weak settingsController] in
             controller?.syncAppearance()
             controller?.syncPinnedMenuBarItems()
+            settingsController?.syncAppearance()
         }
 
         _ = hotKeyManager.registerDefaultOCRHotKey { [weak self] in
@@ -79,100 +88,186 @@ enum PlayfolioEntryPoint {
 struct PlayfolioApp: App {
     @NSApplicationDelegateAdaptor(HakuAppDelegate.self) private var appDelegate
 
+    private var appState: AppState { appDelegate.appState }
+    private func t(_ zh: String, _ en: String) -> String { appState.t(zh, en) }
+
+    private var checkUpdatesLabel: String {
+        if case .available(let release) = appState.appUpdateManager.state {
+            return t("检查更新...（v\(release.version.formatted)）", "Check for Updates... (v\(release.version.formatted))")
+        }
+        return t("检查更新...", "Check for Updates...")
+    }
+
     var body: some Scene {
         Window(PlayfolioBrand.name, id: "main") {
-            MainWindowHost(appState: appDelegate.appState)
+            MainWindowHost(appState: appState)
                 .frame(minWidth: 840, minHeight: 580)
         }
-        .defaultSize(width: 1040, height: 700)
+        .defaultSize(width: 1060, height: 700)
         .windowResizability(.contentMinSize)
-        .windowStyle(.hiddenTitleBar)
+        .windowStyle(.automatic)
+        .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button(checkUpdatesLabel) {
+                    appState.checkForAppUpdatesInteractive()
+                }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+            }
+
+            CommandGroup(replacing: .appSettings) {
+                Button(t("设置...", "Settings...")) {
+                    appState.openSettings(.general)
+                }
+                .keyboardShortcut(",", modifiers: [.command])
+
+                Button(t("自定义菜单栏弹窗...", "Customize Menu Bar Popover...")) {
+                    appState.openSettings(.menuBarPopover)
+                }
+                .keyboardShortcut(",", modifiers: [.command, .shift])
+            }
+
             CommandGroup(replacing: .newItem) {
-                Button("Import Game Folder...") {
-                    appDelegate.appState.pickAndImportFolder()
+                Button(t("导入游戏文件夹...", "Import Game Folder...")) {
+                    appState.pickAndImportFolder()
                 }
                 .keyboardShortcut("o", modifiers: [.command])
 
-                Button("Import Game Archive (.zip / .7z / .rar)...") {
-                    appDelegate.appState.pickAndImportArchive()
+                Button(t("导入游戏压缩包 (.zip / .7z / .rar)...", "Import Game Archive (.zip / .7z / .rar)...")) {
+                    appState.pickAndImportArchive()
                 }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
 
+                Button(t("发现免费游戏 / URL 导入", "Discover Games & URL Import")) {
+                    appState.showMainWindow(section: .discover)
+                }
+                .keyboardShortcut("d", modifiers: [.command])
+
                 Divider()
 
-                Button("Create Built-in Playable Demo Game") {
-                    Task { await appDelegate.appState.createAndImportDemoGame() }
+                Button(t("导出设置备份...", "Export Settings Backup...")) {
+                    appState.exportSettingsBackup(includeAPIKey: false)
+                }
+
+                Button(t("从备份恢复设置...", "Import Settings Backup...")) {
+                    appState.importSettingsBackup()
+                }
+
+                Divider()
+
+                Button(t("创建内置试玩 Demo 游戏", "Create Built-in Playable Demo Game")) {
+                    Task { await appState.createAndImportDemoGame() }
                 }
             }
 
             CommandGroup(replacing: .undoRedo) {
                 Button(
-                    appDelegate.appState.configUndoManager.nextUndoTitle(appDelegate.appState.lang).map {
-                        appDelegate.appState.t("撤回：\($0)", "Undo: \($0)")
-                    } ?? appDelegate.appState.t("撤回", "Undo")
+                    appState.configUndoManager.nextUndoTitle(appState.lang).map {
+                        t("撤回：\($0)", "Undo: \($0)")
+                    } ?? t("撤回", "Undo")
                 ) {
                     if NSApp.keyWindow?.firstResponder is NSTextView {
                         NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
                     } else {
-                        appDelegate.appState.undoConfigurationChange()
+                        appState.undoConfigurationChange()
                     }
                 }
                 .keyboardShortcut("z", modifiers: [.command])
 
                 Button(
-                    appDelegate.appState.configUndoManager.nextRedoTitle(appDelegate.appState.lang).map {
-                        appDelegate.appState.t("重做：\($0)", "Redo: \($0)")
-                    } ?? appDelegate.appState.t("重做", "Redo")
+                    appState.configUndoManager.nextRedoTitle(appState.lang).map {
+                        t("重做：\($0)", "Redo: \($0)")
+                    } ?? t("重做", "Redo")
                 ) {
                     if NSApp.keyWindow?.firstResponder is NSTextView {
                         NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
                     } else {
-                        appDelegate.appState.redoConfigurationChange()
+                        appState.redoConfigurationChange()
                     }
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             }
 
-            CommandGroup(replacing: .appSettings) {
-                Button(appDelegate.appState.t("设置...", "Settings...")) {
-                    appDelegate.appState.selectedSettingsTab = .general
-                    appDelegate.appState.showMainWindow(section: .settings)
+            CommandGroup(after: .textEditing) {
+                Divider()
+                Button(t("在设置中搜索...", "Search Settings...")) {
+                    appState.openSettings(focusSearch: true)
                 }
-                .keyboardShortcut(",", modifiers: [.command])
-
-                Button(appDelegate.appState.t("自定义菜单栏弹窗...", "Customize Menu Bar Popover...")) {
-                    appDelegate.appState.selectedSettingsTab = .popoverStudio
-                    appDelegate.appState.showMainWindow(section: .settings)
-                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
             }
 
-            CommandMenu("Tools") {
-                Button("Toggle Local OCR Overlay") {
-                    appDelegate.appState.toggleOCROverlay()
-                }
-                .keyboardShortcut("t", modifiers: [.command, .shift])
-
-                Button("Open Main Window") {
-                    appDelegate.appState.showMainWindow()
+            CommandMenu(t("前往", "Go")) {
+                Button(t("全部游戏", "All Games")) {
+                    appState.showMainWindow(section: .allGames)
                 }
                 .keyboardShortcut("1", modifiers: [.command])
 
-                Button("Runtime Manager") {
-                    appDelegate.appState.showMainWindow(section: .runtimes)
+                Button(t("收藏夹", "Favorites")) {
+                    appState.showMainWindow(section: .favorites)
                 }
                 .keyboardShortcut("2", modifiers: [.command])
 
-                Button(appDelegate.appState.t("发现免费游戏 / URL 导入", "Discover Games & URL Import")) {
-                    appDelegate.appState.showMainWindow(section: .discover)
+                Button(t("发现 / 下载", "Discover")) {
+                    appState.showMainWindow(section: .discover)
                 }
                 .keyboardShortcut("3", modifiers: [.command])
 
+                Button(t("翻译与 OCR", "Translation & OCR")) {
+                    appState.showMainWindow(section: .translationOCR)
+                }
+                .keyboardShortcut("4", modifiers: [.command])
+
+                Button(t("运行时管理", "Runtime Manager")) {
+                    appState.showMainWindow(section: .runtimes)
+                }
+                .keyboardShortcut("5", modifiers: [.command])
+
                 Divider()
 
-                Button(appDelegate.appState.t("重新打开欢迎向导...", "Welcome Guide...")) {
-                    appDelegate.appState.showingOnboarding = true
-                    appDelegate.appState.showMainWindow()
+                Menu(t("外观模式", "Appearance")) {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        let selected = appState.settings.appAppearanceMode == mode
+                        Button((selected ? "✓  " : "    ") + mode.localizedTitle(appState.lang)) {
+                            appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换外观模式", titleEn: "Change Appearance Mode") {
+                                appState.settings.appAppearanceMode = mode
+                                appState.applyAppearanceAndHoverStyle()
+                            }
+                        }
+                    }
+                }
+            }
+
+            CommandMenu(t("工具", "Tools")) {
+                Button(t("切换 Local OCR 悬浮窗", "Toggle Local OCR Overlay")) {
+                    appState.toggleOCROverlay()
+                }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+
+                Button(t("全部运行中游戏静音 / 恢复", "Mute / Unmute All Games")) {
+                    appState.toggleMuteAllRunningSessions()
+                }
+                .keyboardShortcut("m", modifiers: [.command, .option])
+
+                Button(t("检查运行时组件更新...", "Check Runtime Updates...")) {
+                    appState.showMainWindow(section: .runtimes)
+                    Task { await appState.checkForRuntimeUpdates() }
+                }
+
+                Divider()
+
+                Button(t("打开诊断日志目录", "Open Diagnostics Folder")) {
+                    appState.revealDiagnosticsFolderInFinder()
+                }
+
+                Button(t("欢迎引导向导...", "Welcome Guide...")) {
+                    appState.showingOnboarding = true
+                    appState.showMainWindow()
+                }
+
+                if let repoURL = URL(string: "https://github.com/\(appState.appUpdateManager.repositorySlug)/releases") {
+                    Button(t("访问 GitHub 发布页...", "Open GitHub Releases...")) {
+                        NSWorkspace.shared.open(repoURL)
+                    }
                 }
             }
         }

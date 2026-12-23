@@ -53,18 +53,16 @@ struct DiagnosticsAIView: View {
             // Card 1: AI Prompt Studio
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
                         Label(
-                            t("AI 排障提示词工作台 (Prompt Studio)", "AI Diagnostic Prompt Studio"),
+                            t("AI 排障提示词工作台", "AI Diagnostic Prompt Studio"),
                             systemImage: "wand.and.stars"
                         )
                         .font(.callout.weight(.semibold))
-                        Text(t(
-                            "自动汇总本机路径、硬件架构、commit 固定源码链接、去重脱敏日志与安全修复 Schema，一键复制给大模型排查。",
-                            "Bundles real local paths, hardware info, commit-pinned source URLs, redacted compacted logs & safe fix schema."
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        InfoHintButton(
+                            title: t("Prompt Studio 说明", "About Prompt Studio"),
+                            message: t("自动汇总本机路径、硬件架构、commit 固定源码链接、去重脱敏日志与安全修复 Schema，一键复制给大模型排查。", "Bundles local paths, hardware info, commit-pinned source URLs, redacted compacted logs & safe fix schema.")
+                        )
                     }
                     Spacer()
                     Text("Commit \(String(PlayfolioBrand.gitCommit.prefix(7)))")
@@ -301,13 +299,11 @@ struct DiagnosticsAIView: View {
                                 .padding(.vertical, 2)
                                 .background((isRunning ? Color.green : Color.secondary).opacity(0.18), in: Capsule())
                                 .foregroundStyle(isRunning ? .green : .secondary)
+                            InfoHintButton(
+                                title: t("本地 MCP 安全边界", "Local MCP Security"),
+                                message: t("仅监听 127.0.0.1，强制 Bearer Token 鉴权与 Host 校验。AI Agent 可读取诊断与提交修复提案，绝不会静默修改任何设置。", "Binds strictly to 127.0.0.1 with Bearer token & Host check. Read-only + proposal queue only; never mutates settings silently.")
+                            )
                         }
-                        Text(t(
-                            "仅监听 127.0.0.1，强制 Bearer Token 鉴权与 Host 校验。AI Agent 可读取诊断与提交修复提案，绝不会静默修改任何设置。",
-                            "Binds strictly to 127.0.0.1 with Bearer token & Host check. Read-only + proposal queue only; never mutates settings silently."
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     }
                     Spacer()
                     HakuToggleSwitch(isOn: Binding(

@@ -623,7 +623,8 @@ final class StatusBarController: NSObject {
         openItem.target = self
         menu.addItem(openItem)
 
-        let ocrItem = NSMenuItem(title: t("切换 Local OCR 浮窗 (⇧⌘T)", "Toggle Local OCR (⇧⌘T)"), action: #selector(menuToggleOCR), keyEquivalent: "")
+        let ocrItem = NSMenuItem(title: t("切换 Local OCR 浮窗", "Toggle Local OCR"), action: #selector(menuToggleOCR), keyEquivalent: "t")
+        ocrItem.keyEquivalentModifierMask = [.command, .shift]
         ocrItem.target = self
         menu.addItem(ocrItem)
 
@@ -631,21 +632,32 @@ final class StatusBarController: NSObject {
         discoverItem.target = self
         menu.addItem(discoverItem)
 
-        let runtimesItem = NSMenuItem(title: t("运行时管理 (Runtime Manager)", "Runtime Manager"), action: #selector(menuOpenRuntimes), keyEquivalent: "")
+        let runtimesItem = NSMenuItem(title: t("运行时管理", "Runtime Manager"), action: #selector(menuOpenRuntimes), keyEquivalent: "")
         runtimesItem.target = self
         menu.addItem(runtimesItem)
 
         menu.addItem(.separator())
 
+        let updateTitle: String = {
+            if case .available(let release) = appState.appUpdateManager.state {
+                return t("检查应用更新...（有新版 v\(release.version.formatted)）", "Check for Updates... (v\(release.version.formatted) available)")
+            }
+            return t("检查应用更新...", "Check for Updates...")
+        }()
+        let checkUpdateItem = NSMenuItem(title: updateTitle, action: #selector(menuCheckAppUpdates), keyEquivalent: "u")
+        checkUpdateItem.keyEquivalentModifierMask = [.command, .option]
+        checkUpdateItem.target = self
+        menu.addItem(checkUpdateItem)
+
         let customizeItem = NSMenuItem(title: t("自定义菜单栏弹窗...", "Customize Popover..."), action: #selector(menuOpenPopoverStudio), keyEquivalent: "")
         customizeItem.target = self
         menu.addItem(customizeItem)
 
-        let settingsItem = NSMenuItem(title: t("\(PlayfolioBrand.name) 设置...", "Settings..."), action: #selector(menuOpenSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: t("设置...", "Settings..."), action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
-        let onboardingItem = NSMenuItem(title: t("首次启动引导向导...", "Welcome Guide..."), action: #selector(menuOpenOnboarding), keyEquivalent: "")
+        let onboardingItem = NSMenuItem(title: t("欢迎引导向导...", "Welcome Guide..."), action: #selector(menuOpenOnboarding), keyEquivalent: "")
         onboardingItem.target = self
         menu.addItem(onboardingItem)
 
@@ -674,14 +686,16 @@ final class StatusBarController: NSObject {
         appState.showMainWindow(section: .runtimes)
     }
 
+    @objc private func menuCheckAppUpdates() {
+        appState.checkForAppUpdatesInteractive()
+    }
+
     @objc private func menuOpenPopoverStudio() {
-        appState.selectedSettingsTab = .popoverStudio
-        appState.showMainWindow(section: .settings)
+        appState.openSettings(.menuBarPopover)
     }
 
     @objc private func menuOpenSettings() {
-        appState.selectedSettingsTab = .general
-        appState.showMainWindow(section: .settings)
+        appState.openSettings(.general)
     }
 
     @objc private func menuOpenOnboarding() {

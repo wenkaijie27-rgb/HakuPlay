@@ -52,7 +52,7 @@ struct SettingsSearchResultsView: View {
 
     @ViewBuilder
     private func resultRow(for item: SettingsSearchDescriptor) -> some View {
-        let lockedBySafariToggle = item.isAdvanced && !appState.settings.showAdvancedDeveloperTools
+        let lockedByAdvancedToggle = item.isAdvanced && !appState.settings.showAdvancedDeveloperTools
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -81,7 +81,7 @@ struct SettingsSearchResultsView: View {
 
             Spacer(minLength: 10)
 
-            if lockedBySafariToggle {
+            if lockedByAdvancedToggle {
                 Button(t("开启高级模式", "Enable Advanced")) {
                     appState.recordSettingsChange(
                         scope: .general,
@@ -639,16 +639,14 @@ struct SettingsSearchResultsView: View {
     private func jumpTo(item: SettingsSearchDescriptor?) {
         guard let item else { return }
         appState.settingsSearchQuery = ""
-        if item.targetSection == "translationOCR" {
-            appState.selectedSidebar = .translationOCR
-        } else if let tab = SettingsTab(rawValue: item.targetSection) {
+        if let tab = SettingsTab(rawValue: item.targetSection) {
             let anchor = item.id.scrollAnchorID
             if tab == .advancedRuntimes && anchor.hasPrefix("engine-") {
                 appState.selectedAdvancedEngineID = String(anchor.dropFirst("engine-".count))
             }
             appState.pendingSettingsScrollTarget = anchor
             appState.selectedSettingsTab = tab
-            if tab == .popoverStudio {
+            if tab == .menuBarPopover {
                 appState.syncPopoverStudioFromSettings(force: true)
             }
         }

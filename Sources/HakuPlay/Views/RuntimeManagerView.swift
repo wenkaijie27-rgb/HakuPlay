@@ -83,8 +83,7 @@ struct RuntimeManagerView: View {
                                 .foregroundStyle(.green)
                         case .available(let release):
                             Button("\(appState.t("更新至", "Update to")) v\(release.version.formatted)") {
-                                appState.selectedSettingsTab = .general
-                                appState.selectedSidebar = .settings
+                                appState.openSettings(.updatesAndPermissions, scrollTo: "section-updates")
                             }
                             .buttonStyle(.link)
                             .font(.caption2.weight(.semibold))

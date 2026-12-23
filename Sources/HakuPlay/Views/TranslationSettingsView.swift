@@ -30,12 +30,26 @@ struct TranslationSettingsView: View {
     @Environment(AppState.self) private var appState
     @StateObject private var testModel = TranslationTestModel()
     @StateObject private var feedModel = CommunityFeedViewModel()
+    var embeddedInSettings: Bool = false
 
     var body: some View {
-        @Bindable var state = appState
+        if embeddedInSettings {
+            contentStack
+        } else {
+            ScrollView {
+                contentStack
+                    .frame(maxWidth: 860, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .macOSScrollGutter(leading: 20, trailing: 22, top: 20, bottom: 40)
+        }
+    }
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+    @ViewBuilder
+    private var contentStack: some View {
+        @Bindable var state = appState
+        VStack(alignment: .leading, spacing: 14) {
                 // Section 1: Local OCR Overlay & MTool
                 VStack(alignment: .leading, spacing: 10) {
                     Label(appState.t("Local OCR 悬浮翻译窗 (Apple Vision + ScreenCaptureKit)", "Local OCR Floating Overlay (Apple Vision + ScreenCaptureKit)"), systemImage: "text.viewfinder")
@@ -164,10 +178,6 @@ struct TranslationSettingsView: View {
                 // Section 4: BYOS Community MTool Dictionary & Compatibility Recipe Subscriptions
                 communityFeedsSection
             }
-            .frame(maxWidth: 860, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .macOSScrollGutter(leading: 20, trailing: 22, top: 20, bottom: 40)
     }
 
     private var communityFeedsSection: some View {

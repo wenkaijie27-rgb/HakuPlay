@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-23 08:37 PST · 完成 Phase 15A（`0.9.4 build 29`，本地提交，未推送 GitHub / 未发 Release）：macOS 27.3 Liquid Glass 现代重构、独立侧栏设置窗口、`ⓘ` 悬浮说明、全分页精准重置弹窗与双语菜单栏同步。** 依用户确认的 Phase 15 路线（**`15A → 15B → 15C/15D`** 逐阶段交付验收，原生翻译副本默认托管目录 `TranslatedGames/`）已落地第一阶段：独立原生 `NavigationSplitView` 设置窗口（6+2 分页、`.searchable(placement: .sidebar)` + `⇧⌘F` 自动激活搜索、`.formStyle(.grouped)`、`.scrollEdgeEffectStyle(.soft)`）；全量 45 处开关升级为原生 Liquid Glass `Toggle().toggleStyle(.switch)`；新建零 `@State` [InfoHintButton.swift](Sources/HakuPlay/UI/InfoHintButton.swift) 并彻底清除界面与搜索索引中所有 `"Safari"` 类比文案；每页提供统一 `恢复默认设置...` 双选项弹窗（仅恢复当前页 / 恢复全部，含自动检查点与 `⌘Z` 撤回，且 `.gameplayDisplay` 重置与该页显示项 100% 一致）；主窗口迁移为原生 `NavigationSplitView` + `.toolbar`（`.glass`/`.glassProminent`/`ToolbarSpacer`）+ 独立 `设置... (⌘,)` 入口；顶部系统菜单栏与状态栏右键菜单全面双语化并补齐 `检查更新... (⌥⌘U)` 等快捷键。**23 个套件共 144 项单测全部通过（`1.529s`）**；零 `@State`、零 `runModal()`、零 `"Safari"` 文案。双架构持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`）将在本轮本地提交后重编并核验 `PlayfolioGitCommit`。待用户验收 Phase 15A 后进入 **Phase 15B**（Apple 原生 `Translation.framework` + Google 在线实时翻译）。
+
 **2026-12-23 06:20 PST · 已完成 Gemini `v0.9.2` QA 全部 4 项 P1 与 4 项 P2 整改，就地更新 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app`，并正式发布 GitHub Release `v0.9.3`（标签 `v0.9.3` 固定于 `93805ef`）。** **22 个套件共 141 项测试全部通过**；双架构持久签名包（`0.9.3 / 28`，`PlayfolioGitCommit = 93805eff0994`，`codesign --verify --deep --strict` 全过，通用 `libHakuCompanion.dylib: x86_64 arm64`）已直接更新至 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, `23M`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `24M`）；`--cli` 冒烟实测读出上一轮 QA 会话。因 `dist/latest/Playfolio.app`（`v0.9.2`, PID `98432`）仍在运行未删除，退出旧进程后可安全清理 `dist/latest/`。Release 链接：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.3 （含双架构 `.dmg`/`.zip` 与 `SHA256SUMS.txt`）。
 
 **2026-12-23 06:09 PST · 完成 Gemini `v0.9.2` QA 全部 4 项 P1 与 4 项 P2 整改（`0.9.3 build 28`），准备提交、直出更新 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app` 并发布 GitHub Release `v0.9.3`。** 根治 `840×580` 极窄窗口下「游戏增强与快捷键」横向溢出（[ContentView.swift](Sources/HakuPlay/Views/ContentView.swift)、[SessionStrip.swift](Sources/HakuPlay/UI/SessionStrip.swift)、[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 顶栏可横滚标签固定右侧 Undo/Redo/Reset、运行组件 Picker 限宽与 `LazyVGrid` 换行）；修复本地 MCP「重置令牌」后界面未刷新（`AppState.localMCPAuthToken`）；为设置顶栏 5 标签、外观模式、按钮悬停动效、默认/游戏内倍速预设及 `SessionLayoutEditor` 补齐可见 `checkmark.circle.fill` 勾选态；补齐搜索跳转 `ScrollViewReader` 自动滚动（含 `engine-*` 切换）、中文复合词同义词（`自动检查更新` 等）、搜索原地修改绿色提示条、弹窗内原生绿色复制反馈（[LogViewerSheet.swift](Sources/HakuPlay/Views/LogViewerSheet.swift)、[LaunchDiagnosticSheet.swift](Sources/HakuPlay/Views/LaunchDiagnosticSheet.swift)）、去重提示条 `✓`、缩短窄窗搜索占位符及统一外观卡 `maxWidth: 860`。新增回归单测，**22 个套件共 141 项测试全部通过（`4.630s`）**。
@@ -60,6 +62,43 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-23 08:37 PST · Phase 15A：macOS 27.3 Liquid Glass 重构、独立侧栏设置窗口、`ⓘ` 说明、分页面重置与双语菜单栏同步（`0.9.4 build 29`）
+
+- **本轮需求与决策记录**：
+  - 前置调研（仅讨论，已于同日获用户确认）：全面审计 `SettingsView.swift`、旧式 `HakuToggleSwitch.swift`、macOS 27.3 SDK `SwiftUI`/`AppKit` Liquid Glass API 与 `Translation.framework`（支持 `arm64`/`x86_64` 及 macOS 26.4+ `.lowLatency` 策略），提出 **Phase 15A（设置/Liquid Glass/菜单栏）→ 15B（在线实时翻译：Apple 原生 + Google，零模型下载）→ 15C/15D（上下文 Markdown + Prompt + APFS CoW 无损副本原生翻译工坊）** 分阶段路线。
+  - 用户确认：① 按 `15A → 15B → 15C/15D` 逐阶段交付验收；② 原生翻译副本默认存放采用托管目录 `~/Library/Application Support/HakuPlay/TranslatedGames/`（导出面板支持自定义）。
+  - 接手基线：`main` 分支 `b4d7676`（与 `origin/main` 同步；未跟踪历史文件 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **实际变更（文件与符号）**：
+  1. **核心设置模型与搜索索引**：
+     - [AppSettings.swift](Sources/HakuCore/Settings/AppSettings.swift)：新增 4 个分页面精确重置方法 `resetGeneralCoreToDefaults`、`resetUpdatesToDefaults`、`resetMenuBarPopoverToDefaults`、`resetGameplayDisplayOnlyToDefaults`（包含 `.gameplayDisplay` 可见的 11 项运行组件默认参数，保留高级专属项不被误重置）。
+     - [SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift)：全部条目 `categoryZh`/`categoryEn` 与 `targetSection` 迁移至新 8 分页；彻底清除 `"Safari"` 文案与关键词。
+  2. **原生 macOS 27.3 UI 基础组件**：
+     - [HakuToggleSwitch.swift](Sources/HakuPlay/UI/HakuToggleSwitch.swift)：将自绘平面开关替换为原生 macOS 26/27.3 Liquid Glass `Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(...)`，覆盖全站 45 处开关。
+     - 新建 [InfoHintButton.swift](Sources/HakuPlay/UI/InfoHintButton.swift)：零 `@State` 悬停 180ms / 点击固定 `ⓘ` 气泡说明组件 `InfoHintButton` 与 `SettingRowLabel`。
+  3. **独立设置窗口与路由**：
+     - 新建 [SettingsWindowController.swift](Sources/HakuPlay/SettingsWindowController.swift)：独立原生 `NSWindow`（`toolbarStyle = .unified`、`NSHostingController` 托管 `SettingsView`、`PlayfolioSettingsWindow` 尺寸记忆与双语/外观同步）。
+     - [AppState.swift](Sources/HakuPlay/AppState.swift)：`SettingsTab` 重构为 6 基础/体验 + 2 高级（`general`、`updatesAndPermissions`、`menuBarPopover`、`gameplayDisplay`、`translationOCR`、`backupReset`、`advancedRuntimes`、`diagnosticsAI`），新增 `foundationTabs`/`experienceTabs`/`advancedTabs` 与 `resetSummaryItems(_:)`；新增 `openSettings(_:scrollTo:focusSearch:)`、`checkForAppUpdatesInteractive()`、`isSettingsWindowVisible`、`focusSettingsSearchTrigger`；移除 `SidebarSection.settings`。
+  4. **设置界面与主窗口重构**：
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：迁移为原生 `NavigationSplitView` + `.listStyle(.sidebar)`（可见 `checkmark` 选中态）+ `.searchable(isPresented:placement: .sidebar)`（响应 `⇧⌘F`）+ 原生 `.toolbar`（Undo/Redo/Reset）+ `Form.formStyle(.grouped)` + `.scrollEdgeEffectStyle(.soft)`；精简文案并收拢长解释至 `ⓘ`；每页底部统一提供 `恢复默认设置...` 并弹出 `SettingsResetChoiceSheet`（仅恢复当前页 / 恢复全部，含自动检查点与 `⌘Z` 撤回）。
+     - [AdvancedRuntimeSettingsView.swift](Sources/HakuPlay/Views/AdvancedRuntimeSettingsView.swift)、[DiagnosticsAIView.swift](Sources/HakuPlay/Views/DiagnosticsAIView.swift)、[SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift)：清除全部 `"Safari"` 命名与类比文案，详细说明收进 `ⓘ`，跳转逻辑对齐新 8 分页。
+     - [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift)：新增 `embeddedInSettings: Bool` 避免设置页内嵌套 `ScrollView`。
+     - [ContentView.swift](Sources/HakuPlay/Views/ContentView.swift)：迁移为原生 `NavigationSplitView` + `.listStyle(.sidebar)` + 统一玻璃 `.toolbar`（`.glass`/`.glassProminent`/`ToolbarSpacer`）+ 底部常驻状态卡与独立 `设置... (⌘,)` 入口。
+     - [OnboardingView.swift](Sources/HakuPlay/Views/OnboardingView.swift)、[RuntimeManagerView.swift](Sources/HakuPlay/Views/RuntimeManagerView.swift)、[StatusPopoverView.swift](Sources/HakuPlay/Views/StatusPopoverView.swift)：改用 `appState.openSettings(...)`。
+  5. **顶部系统菜单栏与状态栏菜单同步**：
+     - [HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift)：托管 `SettingsWindowController`；主窗口改用 `.windowStyle(.automatic)` + `.windowToolbarStyle(.unified)`；全量双语化顶部菜单并补齐 `检查更新... (⌥⌘U)`、`设置... (⌘,)`、`自定义菜单栏弹窗... (⇧⌘,)`、`在设置中搜索... (⇧⌘F)`、文件导入/备份、`前往 (⌘1–5)` 与带 `✓` 勾选态的外观模式子菜单、`工具`（OCR `⇧⌘T`、全部静音 `⌥⌘M`、检查运行时组件更新等）。
+     - [StatusBarController.swift](Sources/HakuPlay/StatusBarController.swift)：右键菜单新增 `检查应用更新... (⌥⌘U)`（有新版直显版本号），设置与弹窗定制改走独立设置窗口。
+  6. **版本与测试**：
+     - [Info.plist](Resources/Info.plist) / [Info-Lite.plist](Resources/Info-Lite.plist)：`0.9.3 / 28 → 0.9.4 / 29`。
+     - 新建 [Stage10SettingsRedesignTests.swift](Tests/HakuCoreTests/Stage10SettingsRedesignTests.swift)（校验零 `"Safari"` 文案、8 分页搜索锚点有效性、分页面重置隔离含 `wineGraphicsBackend` vs `mkxpZFrameSkip`）。
+- **验证及限制**：
+  - 静态检查：`! grep -rn '@State\b' Sources/`、`! grep -rn 'runModal()' Sources/`、`! grep -rn 'Safari' Sources/`、`git diff --check` 全过。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**23 个套件共 144 项测试全部通过（`1.529s`）**。
+  - 实机视觉验收待用户（或 Gemini Computer Use）体验独立设置窗口、原生开关手感、悬浮 `ⓘ` 气泡与顶部菜单栏；本次未推送 GitHub、未发布 Release；旧版 `dist/latest/Playfolio.app`（PID `98432`）仍保留未删除。
+- **产物与回退**：
+  - 本地提交后重编双架构持久签名包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`），均为 `0.9.4 (29)` 且带通用 `libHakuCompanion.dylib: x86_64 arm64`。
+  - 回退方法：如不满意 Phase 15A 改动，可 `git revert <commit>`（基线为 `b4d7676`）并重编。
+- **待办**：用户验收 Phase 15A 后启动 **Phase 15B**（在线实时翻译：Apple 原生 `Translation.framework` + Google 零配置在线翻译，升级 OCR 悬浮窗）。
 
 ### 2026-12-23 06:09 PST · Gemini `v0.9.2` QA 全项整改与 `v0.9.3 (build 28)` 发布准备
 

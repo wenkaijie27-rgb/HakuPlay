@@ -244,8 +244,7 @@ struct StatusPopoverView: View {
                     compact: true
                 ) {
                     closePopoverImmediately()
-                    appState.selectedSettingsTab = .popoverStudio
-                    appState.showMainWindow(section: .settings)
+                    appState.openSettings(.menuBarPopover)
                 }
                 .help(t("自定义外观与菜单栏弹窗布局", "Customize Appearance & Popover Layout"))
             }
@@ -278,8 +277,7 @@ struct StatusPopoverView: View {
                 compact: true
             ) {
                 closePopoverImmediately()
-                appState.selectedSettingsTab = .general
-                appState.showMainWindow(section: .settings)
+                appState.openSettings(.general)
             }
 
             Spacer(minLength: 2)

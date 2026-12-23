@@ -311,8 +311,7 @@ struct OnboardingView: View {
                         detail: t("前往设置中心按控制中心风格自由编排菜单栏组件。", "Arrange widgets and dimensions in the WYSIWYG Popover Studio.")
                     ) {
                         finishOnboarding()
-                        appState.selectedSettingsTab = .popoverStudio
-                        appState.showMainWindow(section: .settings)
+                        appState.openSettings(.menuBarPopover)
                     }
                 }
 

@@ -73,15 +73,13 @@ struct AdvancedRuntimeSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t("高级引擎默认设置（Safari 模式）", "Advanced Engine Defaults"))
+            HStack(spacing: 6) {
+                Text(t("引擎高级默认设置", "Advanced Engine Defaults"))
                     .font(.headline)
-                Text(t(
-                    "像 Safari 的高级设置一样，普通玩家无需调整即可流畅游玩。这里修改的是全局默认基线；单款游戏可在「游戏配置」中使用三态覆盖（继承全局 / 强制开启 / 明确关闭），所有改动均可按 ⌘Z 撤回。",
-                    "Like Safari's Advanced tab, most players never need to touch these. Changes set the global baseline; individual games can override them with tri-state controls, and every edit is undoable with ⌘Z."
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                InfoHintButton(
+                    title: t("引擎高级默认说明", "About Engine Defaults"),
+                    message: t("这里修改的是全局默认基线；单款游戏可在「游戏配置」中使用三态覆盖（继承全局 / 强制开启 / 明确关闭），所有改动均可按 ⌘Z 撤回。", "Sets the global baseline across runtimes. Individual games can override values with tri-state controls in Game Configuration; every edit is undoable with ⌘Z.")
+                )
             }
 
             // Runtime pill selector with visible selection marker
@@ -583,11 +581,8 @@ struct AdvancedRuntimeSettingsView: View {
     }
 
     private func toggleRow(title: String, subtitle: String, get: @escaping @MainActor @Sendable () -> Bool, set: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout.weight(.medium))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-            }
+        HStack(spacing: 10) {
+            SettingRowLabel(title, hint: subtitle)
             Spacer()
             HakuToggleSwitch(isOn: Binding(get: get, set: set))
         }

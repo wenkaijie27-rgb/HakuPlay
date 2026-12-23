@@ -12,41 +12,101 @@ public enum SidebarSection: Hashable {
     case engine(GameEngine)
     case runtimes
     case translationOCR
-    case settings
 }
 
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case general
-    case popoverStudio
-    case gameplayBoost
+    case updatesAndPermissions
+    case menuBarPopover
+    case gameplayDisplay
+    case translationOCR
+    case backupReset
     case advancedRuntimes
     case diagnosticsAI
 
     public var id: String { rawValue }
 
+    public static let foundationTabs: [SettingsTab] = [.general, .updatesAndPermissions, .menuBarPopover]
+    public static let experienceTabs: [SettingsTab] = [.gameplayDisplay, .translationOCR, .backupReset]
+    public static let advancedTabs: [SettingsTab] = [.advancedRuntimes, .diagnosticsAI]
+
     public static func visibleTabs(showAdvanced: Bool) -> [SettingsTab] {
         showAdvanced
-            ? [.general, .popoverStudio, .gameplayBoost, .advancedRuntimes, .diagnosticsAI]
-            : [.general, .popoverStudio, .gameplayBoost]
+            ? foundationTabs + experienceTabs + advancedTabs
+            : foundationTabs + experienceTabs
     }
 
     public func localizedTitle(_ lang: AppLanguage) -> String {
         switch self {
-        case .general: L10n.t("常规与生命周期", "General & Lifecycle", lang)
-        case .popoverStudio: L10n.t("外观与菜单栏弹窗", "Appearance & Popover", lang)
-        case .gameplayBoost: L10n.t("游戏增强与快捷键", "Boost & Shortcuts", lang)
-        case .advancedRuntimes: L10n.t("高级引擎", "Advanced Engines", lang)
-        case .diagnosticsAI: L10n.t("诊断与 AI 助手", "Diagnostics & AI", lang)
+        case .general: L10n.t("通用", "General", lang)
+        case .updatesAndPermissions: L10n.t("更新与权限", "Updates & Access", lang)
+        case .menuBarPopover: L10n.t("菜单栏与弹窗", "Menu Bar & Popover", lang)
+        case .gameplayDisplay: L10n.t("游玩与画质", "Gameplay & Display", lang)
+        case .translationOCR: L10n.t("翻译与 OCR", "Translation & OCR", lang)
+        case .backupReset: L10n.t("备份与恢复", "Backup & Reset", lang)
+        case .advancedRuntimes: L10n.t("引擎高级默认", "Engine Defaults", lang)
+        case .diagnosticsAI: L10n.t("诊断与 AI 工具", "Diagnostics & AI", lang)
         }
     }
 
     public var systemImage: String {
         switch self {
         case .general: "gearshape.fill"
-        case .popoverStudio: "sparkles.rectangle.stack"
-        case .gameplayBoost: "gauge.with.needle.fill"
+        case .updatesAndPermissions: "arrow.down.app.fill"
+        case .menuBarPopover: "menubar.rectangle"
+        case .gameplayDisplay: "gamecontroller.fill"
+        case .translationOCR: "text.viewfinder"
+        case .backupReset: "externaldrive.badge.timemachine"
         case .advancedRuntimes: "cpu.fill"
         case .diagnosticsAI: "wand.and.stars"
+        }
+    }
+
+    public func resetSummaryItems(_ lang: AppLanguage) -> [String] {
+        switch self {
+        case .general:
+            [
+                L10n.t("界面语言（恢复跟随系统）", "Interface language (System)", lang),
+                L10n.t("外观模式与按钮悬停动效", "Appearance mode & hover style", lang),
+                L10n.t("关闭主窗后台常驻与退出确认", "Menu bar resident & quit confirmation", lang),
+                L10n.t("隐藏高级选项与诊断工具", "Hide Advanced & Diagnostic tools", lang)
+            ]
+        case .updatesAndPermissions:
+            [
+                L10n.t("自动检查与自动下载更新开关", "Auto-check & auto-download updates", lang),
+                L10n.t("清除已跳过的版本记录", "Clear skipped update version", lang)
+            ]
+        case .menuBarPopover:
+            [
+                L10n.t("弹窗组件布局、跨度与尺寸", "Popover widgets, spans & size", lang),
+                L10n.t("顶部状态栏钉选指标与显示时机", "Pinned menu bar items & visibility rule", lang)
+            ]
+        case .gameplayDisplay:
+            [
+                L10n.t("新游戏默认倍速、音量与静音", "Default launch speed, volume & mute", lang),
+                L10n.t("修改器前自动存档快照开关", "Auto-snapshot before Trainer edits", lang),
+                L10n.t("默认画面增强模式与上限", "Default enhancement mode & limit", lang),
+                L10n.t("游戏控制栏与运行组件默认参数", "Session bar layout & runtime defaults", lang)
+            ]
+        case .translationOCR:
+            [
+                L10n.t("实时 AI 备选翻译接口与开关", "Live AI fallback endpoint & toggle", lang),
+                L10n.t("目标翻译语言与模型名", "Target language & model name", lang)
+            ]
+        case .backupReset:
+            [
+                L10n.t("本页仅管理外部备份与自动检查点", "This pane manages backups & checkpoints", lang),
+                L10n.t("不会删除已有检查点文件", "Existing checkpoint files remain intact", lang)
+            ]
+        case .advancedRuntimes:
+            [
+                L10n.t("9 大运行时底层全局默认开关", "Global defaults across all 9 runtimes", lang)
+            ]
+        case .diagnosticsAI:
+            [
+                L10n.t("清除本机源码仓库路径", "Clear local source repo path", lang),
+                L10n.t("关闭本地只读 MCP 服务", "Disable local read-only MCP server", lang)
+            ]
         }
     }
 }
@@ -107,6 +167,8 @@ public final class AppState {
     public var dxmtInstallState: RuntimeInstallState = .idle
     public var selectedSidebar: SidebarSection = .allGames
     public var selectedSettingsTab: SettingsTab = .general
+    public var isSettingsWindowVisible: Bool = false
+    public var focusSettingsSearchTrigger: Int = 0
     public var searchText: String = ""
     public var selectedGameID: UUID?
     public var inspectingGame: GameEntry?
@@ -192,6 +254,7 @@ public final class AppState {
     private var hasBootstrapped = false
 
     public var openMainWindowAction: (() -> Void)?
+    public var openSettingsAction: ((SettingsTab?, String?) -> Void)?
     public var onSessionsChanged: (() -> Void)?
     public var onPopoverLayoutChanged: (() -> Void)?
     public var onMenuBarPinsChanged: (() -> Void)?
@@ -397,6 +460,29 @@ public final class AppState {
         onMenuBarPinsChanged?()
     }
 
+    public func openSettings(_ tab: SettingsTab? = nil, scrollTo anchor: String? = nil, focusSearch: Bool = false) {
+        if let tab {
+            selectedSettingsTab = tab
+            if tab == .menuBarPopover {
+                syncPopoverStudioFromSettings(force: true)
+            }
+        }
+        if let anchor {
+            pendingSettingsScrollTarget = anchor
+        }
+        if focusSearch {
+            focusSettingsSearchTrigger &+= 1
+        } else {
+            settingsSearchQuery = ""
+        }
+        openSettingsAction?(tab, anchor)
+    }
+
+    public func checkForAppUpdatesInteractive() {
+        openSettings(.updatesAndPermissions, scrollTo: "section-updates")
+        checkForAppUpdate(userInitiated: true)
+    }
+
     public func showMainWindow(section: SidebarSection? = nil) {
         if let section {
             selectedSidebar = section
@@ -422,7 +508,7 @@ public final class AppState {
             base = games.filter(\.isFavorite)
         case .engine(let engine):
             base = games.filter { $0.engine == engine }
-        case .runtimes, .translationOCR, .discover, .settings:
+        case .runtimes, .translationOCR, .discover:
             base = games
         }
 
@@ -1550,7 +1636,7 @@ public final class AppState {
         guard let entry = configUndoManager.undo() else { return }
         applyConfigurationState(entry.before)
         let msg = t("已撤回：\(entry.titleZh)", "Undid: \(entry.titleEn)")
-        if selectedSidebar == .settings {
+        if isSettingsWindowVisible {
             flashSettingsNotice(msg)
         } else {
             showToast(msg)
@@ -1561,7 +1647,7 @@ public final class AppState {
         guard let entry = configUndoManager.redo() else { return }
         applyConfigurationState(entry.after)
         let msg = t("已重做：\(entry.titleZh)", "Redid: \(entry.titleEn)")
-        if selectedSidebar == .settings {
+        if isSettingsWindowVisible {
             flashSettingsNotice(msg)
         } else {
             showToast(msg)
@@ -1616,34 +1702,51 @@ public final class AppState {
         switch tab {
         case .general:
             scope = .general
-            zhLabel = "恢复「常规与生命周期」默认设置"
+            zhLabel = "恢复「通用」默认设置"
             enLabel = "Reset General settings to defaults"
-        case .popoverStudio:
+        case .updatesAndPermissions:
+            scope = .general
+            zhLabel = "恢复「更新与权限」默认设置"
+            enLabel = "Reset Updates & Access to defaults"
+        case .menuBarPopover:
             scope = .appearanceAndPopover
-            zhLabel = "恢复「外观与菜单栏弹窗」默认设置"
-            enLabel = "Reset Appearance & Popover to defaults"
-        case .gameplayBoost:
+            zhLabel = "恢复「菜单栏与弹窗」默认设置"
+            enLabel = "Reset Menu Bar & Popover to defaults"
+        case .gameplayDisplay:
             scope = .gameplayAndBoost
-            zhLabel = "恢复「游戏增强与快捷键」默认设置"
-            enLabel = "Reset Boost & Runtime defaults"
+            zhLabel = "恢复「游玩与画质」默认设置"
+            enLabel = "Reset Gameplay & Display defaults"
+        case .translationOCR:
+            scope = .general
+            zhLabel = "恢复「翻译与 OCR」默认设置"
+            enLabel = "Reset Translation & OCR defaults"
+        case .backupReset:
+            flashSettingsNotice(t("请使用「恢复全部默认设置」或从自动检查点还原", "Use Reset All Settings or restore a checkpoint"))
+            return
         case .advancedRuntimes:
             scope = .advancedRuntime
-            zhLabel = "恢复「高级引擎」全部默认设置"
-            enLabel = "Reset Advanced Engine defaults"
+            zhLabel = "恢复「引擎高级默认」设置"
+            enLabel = "Reset Engine Defaults"
         case .diagnosticsAI:
             scope = .advancedRuntime
-            zhLabel = "恢复「诊断与 AI 助手」默认设置"
+            zhLabel = "恢复「诊断与 AI 工具」默认设置"
             enLabel = "Reset Diagnostics & AI defaults"
         }
         createAutoCheckpoint(reason: zhLabel)
         recordSettingsChange(scope: scope, titleZh: zhLabel, titleEn: enLabel) {
             switch tab {
             case .general:
-                settings.resetGeneralToDefaults(preservingOnboarding: true)
-            case .popoverStudio:
-                settings.resetAppearanceAndPopoverToDefaults()
-            case .gameplayBoost:
-                settings.resetGameplayBoostToDefaults()
+                settings.resetGeneralCoreToDefaults(preservingOnboarding: true)
+            case .updatesAndPermissions:
+                settings.resetUpdatesToDefaults()
+            case .menuBarPopover:
+                settings.resetMenuBarPopoverToDefaults()
+            case .gameplayDisplay:
+                settings.resetGameplayDisplayOnlyToDefaults()
+            case .translationOCR:
+                translationSettings = TranslationSettings()
+            case .backupReset:
+                break
             case .advancedRuntimes:
                 settings.runtimeDefaults = GlobalRuntimeDefaults()
                 settings.flushPersistence()
@@ -1654,7 +1757,7 @@ public final class AppState {
             }
         }
         applyConfigurationState(currentConfigurationState())
-        flashSettingsNotice(t("已恢复本页默认设置 · 可按 ⌘Z 撤回", "Reset tab to defaults · Undo with ⌘Z"))
+        flashSettingsNotice(t("已恢复「\(tab.localizedTitle(lang))」默认设置 · 可按 ⌘Z 撤回", "Reset \(tab.localizedTitle(lang)) to defaults · Undo with ⌘Z"))
     }
 
     public func resetAllSettingsToDefaults() {
@@ -1783,7 +1886,7 @@ public final class AppState {
             "已复制 AI 排障 Prompt（~\(result.estimatedTokens) tokens · 已脱敏）",
             "Copied AI diagnostic prompt (~\(result.estimatedTokens) tokens · redacted)"
         )
-        if selectedSidebar == .settings {
+        if isSettingsWindowVisible {
             flashSettingsNotice(msg)
         } else {
             showToast(msg)
@@ -1922,7 +2025,7 @@ public final class AppState {
                     )
                     try data.write(to: url, options: .atomic)
                     let msg = self.t("已导出配置备份：\(url.lastPathComponent)", "Exported settings backup: \(url.lastPathComponent)")
-                    if self.selectedSidebar == .settings {
+                    if self.isSettingsWindowVisible {
                         self.flashSettingsNotice(msg)
                     } else {
                         self.showToast(msg)
@@ -1972,7 +2075,7 @@ public final class AppState {
                     self.setAppLanguage(self.settings.appLanguage)
                     self.applyAppearanceAndHoverStyle()
                     let msg = importOut.result.summaryText(lang: self.lang)
-                    if self.selectedSidebar == .settings {
+                    if self.isSettingsWindowVisible {
                         self.flashSettingsNotice(msg)
                     } else {
                         self.showToast(msg)

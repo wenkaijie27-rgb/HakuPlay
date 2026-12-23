@@ -401,6 +401,69 @@ public final class AppSettings {
         catalogSources = Self.mergePresets(with: incoming)
     }
 
+    public func resetGeneralCoreToDefaults(preservingOnboarding: Bool = true) {
+        let prevOnboarding = hasCompletedOnboarding
+        appLanguage = .system
+        appAppearanceMode = .system
+        buttonHoverStyle = .appleTVParallax
+        keepResidentInMenuBar = true
+        confirmQuitWithRunningGames = true
+        showAdvancedDeveloperTools = false
+        if preservingOnboarding {
+            hasCompletedOnboarding = prevOnboarding
+        }
+        flushPersistence()
+    }
+
+    public func resetUpdatesToDefaults() {
+        autoCheckAppUpdates = true
+        autoDownloadAppUpdates = true
+        skippedAppUpdateVersion = ""
+        flushPersistence()
+    }
+
+    public func resetMenuBarPopoverToDefaults() {
+        resetPopoverLayout()
+        pinnedMenuBarItems = []
+        showTelemetryInMenuBarOnlyWhenGaming = true
+        flushPersistence()
+    }
+
+    public func resetGameplayDisplayOnlyToDefaults() {
+        defaultGameSpeed = 1.0
+        defaultGameVolume = 1.0
+        defaultStartMuted = false
+        autoSnapshotBeforeTrainer = true
+        enhancementMode = .original
+        enhancementLimit = .window
+        defaultUpscaleFactor = .off1x
+        upscaleStyle = .artworkAndText
+        sessionBarLayout = nil
+        sessionPopupLayout = nil
+        showSessionBarFPS = true
+        showSessionBarMemory = true
+        showSessionBarCPU = false
+        showSessionBarSpeed = true
+        showSessionBarAudio = true
+        showSessionBarUpscale = true
+        showSessionBarLogs = true
+        let base = GlobalRuntimeDefaults()
+        var nextRuntime = runtimeDefaults
+        nextRuntime.wineGraphicsBackend = base.wineGraphicsBackend
+        nextRuntime.winePrefixMode = base.winePrefixMode
+        nextRuntime.wineWindowsVersion = base.wineWindowsVersion
+        nextRuntime.wineMouseWarpOverride = base.wineMouseWarpOverride
+        nextRuntime.wineEnableESync = base.wineEnableESync
+        nextRuntime.wineEnableRetinaMode = base.wineEnableRetinaMode
+        nextRuntime.easyRPGPauseOnFocusLost = base.easyRPGPauseOnFocusLost
+        nextRuntime.easyRPGVSync = base.easyRPGVSync
+        nextRuntime.mkxpZSmoothScaling = base.mkxpZSmoothScaling
+        nextRuntime.mkxpZVSync = base.mkxpZVSync
+        nextRuntime.mkxpZFixedAspectRatio = base.mkxpZFixedAspectRatio
+        runtimeDefaults = nextRuntime
+        flushPersistence()
+    }
+
     public func resetGeneralToDefaults(preservingOnboarding: Bool = true) {
         let prevOnboarding = hasCompletedOnboarding
         appLanguage = .system
