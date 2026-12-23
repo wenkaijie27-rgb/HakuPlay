@@ -2,9 +2,25 @@ import AppKit
 import HakuCore
 import SwiftUI
 
+@MainActor
+private final class LaunchDiagnosticNoticeModel: ObservableObject {
+    @Published var message: String?
+
+    func flash(_ text: String) {
+        message = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if self?.message == text {
+                self?.message = nil
+            }
+        }
+    }
+}
+
 struct LaunchDiagnosticSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var notice = LaunchDiagnosticNoticeModel()
     let report: LaunchDiagnosticReport
 
     var body: some View {
@@ -85,7 +101,7 @@ struct LaunchDiagnosticSheet: View {
                                 Button("Copy") {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(report.evidenceExcerpt, forType: .string)
-                                    appState.showToast("Copied diagnostic log excerpt")
+                                    notice.flash(appState.t("已复制诊断日志", "Copied diagnostic log"))
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
@@ -150,18 +166,29 @@ struct LaunchDiagnosticSheet: View {
                 Button {
                     let matchingSession = appState.diagnosticsStore.listRecentSessions(limit: 20)
                         .first(where: { $0.manifest.gameID == report.game.id })
-                    appState.copyAIDiagnosticPrompt(
+                    let res = appState.buildAIDiagnosticPrompt(
                         template: .guideMe,
                         game: report.game,
                         session: matchingSession,
                         liveLogs: report.evidenceExcerpt,
                         filteredErrors: [report.title, report.explanation]
                     )
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(res.prompt, forType: .string)
+                    notice.flash(appState.t("已复制给 AI (~\(res.estimatedTokens) tokens)", "Copied for AI (~\(res.estimatedTokens) tokens)"))
                 } label: {
                     Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                if let msg = notice.message {
+                    Label(msg, systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.16), in: Capsule())
+                }
                 Spacer(minLength: 0)
             }
             .padding(14)

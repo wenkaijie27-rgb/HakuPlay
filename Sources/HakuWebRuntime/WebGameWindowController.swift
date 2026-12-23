@@ -901,15 +901,35 @@ private struct SpeedControlPopoverView: View {
                     .foregroundStyle(Color.accentColor)
             }
 
-            HStack(spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) {
                 ForEach(presets, id: \.self) { mult in
                     let active = abs(hudState.speedMultiplier - mult) < 0.05
-                    Button(mult == 1.0 ? "1.0x" : String(format: "%.1fx", mult)) {
+                    let label = mult == 1.0 ? "1.0x" : String(format: "%.1fx", mult)
+                    Button {
                         onSpeedChange(mult)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 10))
+                                .foregroundStyle(active ? Color.black : Color.secondary)
+                            Text(label)
+                                .font(.caption.monospacedDigit().weight(active ? .bold : .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(active ? Color.black : Color.primary)
+                        .background(
+                            active ? Color.accentColor : Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(active ? Color.clear : Color.primary.opacity(0.10), lineWidth: 1)
+                        )
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(active ? Color.accentColor : .primary)
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityValue(active ? t("已选中", "Selected") : "")
                 }
             }
 

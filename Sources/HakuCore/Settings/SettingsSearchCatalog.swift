@@ -57,6 +57,35 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
     case localMCPServer
 
     public var id: String { rawValue }
+
+    public var scrollAnchorID: String {
+        switch self {
+        case .appLanguage: "section-language"
+        case .keepResidentInMenuBar: "section-resident"
+        case .autoCheckAppUpdates, .autoDownloadAppUpdates, .persistentSigning, .signingP12Transfer: "section-updates"
+        case .screenRecordingPermission, .accessibilityPermission: "section-permissions"
+        case .settingsBackup, .restoreAllDefaults: "section-backup"
+        case .appearanceMode, .buttonHoverStyle: "section-appearance"
+        case .telemetryOnlyWhenGaming, .popoverStudioJump: "section-popover-studio"
+        case .defaultGameSpeed, .defaultGameVolume, .defaultStartMuted: "section-speed-audio"
+        case .enhancementMode, .enhancementLimit: "section-enhancement"
+        case .autoSnapshotBeforeTrainer: "section-snapshot-safety"
+        case .sessionLayoutJump: "section-session-layout"
+        case .wineGraphicsBackend, .winePrefixMode, .wineWindowsVersion, .wineMouseWarpOverride,
+             .wineEnableESync, .wineEnableRetinaMode, .easyRPGPauseOnFocusLost, .easyRPGVSync,
+             .mkxpZSmoothScaling, .mkxpZVSync, .mkxpZFixedAspectRatio: "section-runtime-defaults"
+        case .liveTranslationFallback, .translationPageJump: "section-translation"
+        case .showAdvancedDeveloperTools: "section-advanced-toggle"
+        case .webMissingImageGuard, .webAudioSiblingFallback: "engine-wkWebView"
+        case .easyRPGDisableAudio: "engine-easyRPG"
+        case .mkxpZFrameSkip, .mkxpZSolidFonts: "engine-mkxpZ"
+        case .kirikiriHighDPI: "engine-kirikiriSDL2"
+        case .onscripterFontOutline: "engine-onscripterYuri"
+        case .nwjsIsolateProfile, .nwjsDisableGPU: "engine-nwjs"
+        case .diagnosticsFolder, .aiPromptStudio, .aiFixPatchImport: "section-ai-studio"
+        case .localMCPServer: "section-local-mcp"
+        }
+    }
 }
 
 public struct SettingsSearchDescriptor: Identifiable, Sendable, Equatable {
@@ -104,7 +133,7 @@ public enum SettingsSearchCatalog {
             titleZh: "启动时自动检查新版本", titleEn: "Auto-Check for Updates",
             subtitleZh: "每 12 小时静默检查 GitHub Releases（含 ETag 缓存）",
             subtitleEn: "Silently check GitHub Releases every 12 hours with ETag cache",
-            keywords: ["update", "github", "release", "check", "etag", "更新", "检查", "版本"],
+            keywords: ["update", "github", "release", "check", "etag", "更新", "检查", "版本", "自动检查更新", "检查更新", "自动更新", "检查新版", "版本更新", "关闭自动更新"],
             isAdvanced: false, targetSection: "general"
         ),
         SettingsSearchDescriptor(
@@ -113,7 +142,7 @@ public enum SettingsSearchCatalog {
             titleZh: "发现新版后自动下载并持久重签", titleEn: "Auto-Download & Re-sign Updates",
             subtitleZh: "后台预备新版并保留本机签名权限",
             subtitleEn: "Stage updates in background and preserve local persistent signature",
-            keywords: ["auto update", "download", "resign", "自动更新", "下载", "重签"],
+            keywords: ["auto update", "download", "resign", "自动更新", "下载", "重签", "自动下载", "自动下载更新", "无缝更新"],
             isAdvanced: false, targetSection: "general"
         ),
         SettingsSearchDescriptor(
@@ -131,7 +160,7 @@ public enum SettingsSearchCatalog {
             titleZh: "签名证书跨机迁移 (.p12)", titleEn: "Signing Identity Transfer (.p12)",
             subtitleZh: "导出或导入加密 .p12 证书让多台 Mac 共享同一签名身份",
             subtitleEn: "Export or import encrypted .p12 cert to share signing identity across Macs",
-            keywords: ["p12", "pkcs12", "export", "import", "certificate", "mac", "证书", "导出", "导入", "换机", "双机"],
+            keywords: ["p12", "pkcs12", "export", "import", "certificate", "mac", "证书", "导出", "导入", "换机", "双机", "证书迁移", "签名证书"],
             isAdvanced: false, targetSection: "general"
         ),
         SettingsSearchDescriptor(
@@ -167,7 +196,7 @@ public enum SettingsSearchCatalog {
             titleZh: "一键恢复默认设置", titleEn: "Reset All Settings to Defaults",
             subtitleZh: "仅重置 App 设置（保留游戏库与存档），且支持 ⌘Z 撤回",
             subtitleEn: "Resets app preferences only (keeps games & saves) and remains undoable with ⌘Z",
-            keywords: ["reset", "default", "factory", "undo", "恢复默认", "重置", "撤回", "撤销"],
+            keywords: ["reset", "default", "factory", "undo", "恢复默认", "重置", "撤回", "撤销", "一键恢复", "重置设置"],
             isAdvanced: false, targetSection: "general"
         ),
         // Appearance & Popover
@@ -214,7 +243,7 @@ public enum SettingsSearchCatalog {
             titleZh: "新游戏默认运行倍速", titleEn: "Default Launch Speed",
             subtitleZh: "0.5x – 5.0x，仅作为新游戏初始值",
             subtitleEn: "0.5x – 5.0x initial speed for newly launched games",
-            keywords: ["speed", "speedhack", "fast", "multiplier", "倍速", "加速", "变速", "速度"],
+            keywords: ["speed", "speedhack", "fast", "multiplier", "倍速", "加速", "变速", "速度", "默认倍速"],
             isAdvanced: false, targetSection: "gameplayBoost"
         ),
         SettingsSearchDescriptor(
@@ -223,7 +252,7 @@ public enum SettingsSearchCatalog {
             titleZh: "新游戏默认音量", titleEn: "Default Launch Volume",
             subtitleZh: "0% – 100%，每个运行中游戏各自独立控制",
             subtitleEn: "0% – 100%, each running game remains independently controlled",
-            keywords: ["volume", "audio", "sound", "音量", "声音", "音频"],
+            keywords: ["volume", "audio", "sound", "音量", "声音", "音频", "默认音量"],
             isAdvanced: false, targetSection: "gameplayBoost"
         ),
         SettingsSearchDescriptor(
@@ -241,7 +270,7 @@ public enum SettingsSearchCatalog {
             titleZh: "默认画面增强模式", titleEn: "Default Image Enhancement Mode",
             subtitleZh: "原画 / 自动增强 (MetalFX/FSR) / 像素画",
             subtitleEn: "Original / Auto Enhance (MetalFX/FSR) / Pixel Art",
-            keywords: ["upscale", "metalfx", "fsr", "pixel", "crisp", "original", "超清", "超分", "画质", "增强", "原画", "像素"],
+            keywords: ["upscale", "metalfx", "fsr", "pixel", "crisp", "original", "超清", "超分", "画质", "增强", "原画", "像素", "画面增强"],
             isAdvanced: false, targetSection: "gameplayBoost"
         ),
         SettingsSearchDescriptor(
@@ -397,7 +426,7 @@ public enum SettingsSearchCatalog {
             titleZh: "显示高级设置与开发者工具", titleEn: "Show Advanced & Developer Tools",
             subtitleZh: "类似 Safari：默认隐藏，开启后显示高级引擎调优、黑匣子诊断与 AI 接口",
             subtitleEn: "Safari-style toggle: reveals advanced engine controls, diagnostics & AI tooling",
-            keywords: ["advanced", "developer", "safari", "debug", "ai", "prompt", "mcp", "cli", "高级", "开发者", "调试", "日志", "诊断"],
+            keywords: ["advanced", "developer", "safari", "debug", "ai", "prompt", "mcp", "cli", "高级", "开发者", "调试", "日志", "诊断", "高级设置", "开发者工具", "本地mcp"],
             isAdvanced: false, targetSection: "general"
         ),
         SettingsSearchDescriptor(

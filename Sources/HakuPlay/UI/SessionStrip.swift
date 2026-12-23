@@ -4,7 +4,7 @@ import SwiftUI
 private final class RowState: ObservableObject {
     @Published var expanded = false
     @Published var confirming = false
-    @Published var widthBucket: Int = 40
+    @Published var widthBucket: Int = 12
 }
 
 struct SessionStrip: View {
@@ -49,6 +49,8 @@ struct SessionStrip: View {
             }
         }
         .padding(.vertical, layout.compact ? 2 : 5).padding(.horizontal, 6)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .background(selected && number > 0 ? Color.accentColor.opacity(0.07) : .clear,
                     in: RoundedRectangle(cornerRadius: 9))
         .onChange(of: session.isRunning) { _, _ in state.expanded = false; state.confirming = false }
@@ -57,13 +59,13 @@ struct SessionStrip: View {
 
     private var visibleItems: [String] {
         let estWidth = state.widthBucket * 24
-        if estWidth >= 640 {
+        if estWidth >= 680 {
             return layout.items
         }
-        if estWidth >= 460 {
+        if estWidth >= 500 {
             return layout.items.filter { !["engine", "duration", "cpu", "memory", "logs"].contains($0) }
         }
-        if estWidth >= 300 {
+        if estWidth >= 340 {
             return layout.items.filter { ["title", "gap", "audio", "display"].contains($0) }
         }
         return layout.items.filter { ["title", "gap"].contains($0) }

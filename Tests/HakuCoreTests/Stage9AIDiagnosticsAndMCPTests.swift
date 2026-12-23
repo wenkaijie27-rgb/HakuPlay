@@ -392,6 +392,66 @@ struct Stage9AIDiagnosticsAndMCPTests {
         let basicMCP = SettingsSearchCatalog.search("MCP", includeAdvanced: false)
         #expect(!basicMCP.contains { $0.id == .localMCPServer })
         #expect(basicMCP.contains { $0.id == .showAdvancedDeveloperTools })
+        // v0.9.3 regression: Chinese compound synonyms & scroll anchors
+        #expect(SettingsSearchCatalog.search("自动检查更新", includeAdvanced: false).contains { $0.id == .autoCheckAppUpdates })
+        #expect(SettingsSearchCatalog.search("检查更新", includeAdvanced: false).contains { $0.id == .autoCheckAppUpdates })
+        #expect(SettingsSearchCatalog.allItems.allSatisfy { !$0.id.scrollAnchorID.isEmpty })
+    }
+
+    @Test("LocalMCPServer.rotateToken invalidates old token and updates config snippet immediately")
+    func testMCPTokenRotation() async throws {
+        let root = try makeTempDir("mcp-rotate")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (game, store, _) = try makeSampleFixture(in: root)
+        let server = LocalMCPServer(
+            appVersion: "0.9.3",
+            diagnosticsStore: store,
+            gamesProvider: { [game] },
+            previewBuilder: { g in
+                ResolvedLaunchPreview(
+                    backend: g.preferredBackend,
+                    scope: .perGameProcess,
+                    commandLineSummary: "WKWebView",
+                    envOverrides: [:],
+                    isolationNote: "Isolated",
+                    concurrencyNotes: []
+                )
+            }
+        )
+        server.start(preferredPort: 0)
+        defer { server.stop() }
+
+        var readyPort: UInt16?
+        for _ in 0..<40 {
+            if server.status.isRunning, let p = server.status.port {
+                readyPort = p
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let port = try #require(readyPort)
+        let url = URL(string: "http://127.0.0.1:\(port)/mcp")!
+
+        let oldToken = server.authToken
+        let newToken = server.rotateToken()
+        #expect(newToken != oldToken)
+        #expect(server.authToken == newToken)
+        #expect(server.clientConfigSnippet().contains(newToken))
+        #expect(!server.clientConfigSnippet().contains(oldToken))
+
+        var oldReq = URLRequest(url: url)
+        oldReq.httpMethod = "POST"
+        oldReq.setValue("Bearer \(oldToken)", forHTTPHeaderField: "Authorization")
+        oldReq.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8)
+        let (_, oldResp) = try await URLSession.shared.data(for: oldReq)
+        #expect((oldResp as? HTTPURLResponse)?.statusCode == 401)
+
+        var newReq = URLRequest(url: url)
+        newReq.httpMethod = "POST"
+        newReq.setValue("Bearer \(newToken)", forHTTPHeaderField: "Authorization")
+        newReq.httpBody = Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8)
+        let (_, newResp) = try await URLSession.shared.data(for: newReq)
+        #expect((newResp as? HTTPURLResponse)?.statusCode == 200)
     }
 
     private func sendRawHTTP(port: UInt16, request: String) async throws -> String {

@@ -47,37 +47,50 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // LocalOCR-style top pill sub-tab switcher + Undo/Redo/Reset chrome
+            // LocalOCR-style top pill sub-tab switcher (scrollable on narrow widths) + pinned Undo/Redo/Reset chrome
             HStack(spacing: 8) {
-                ForEach(SettingsTab.visibleTabs(showAdvanced: appState.settings.showAdvancedDeveloperTools)) { tab in
-                    let isSelected = !isSearching && appState.selectedSettingsTab == tab
-                    Button {
-                        appState.settingsSearchQuery = ""
-                        appState.selectedSettingsTab = tab
-                        if tab == .popoverStudio {
-                            appState.syncPopoverStudioFromSettings(force: true)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(SettingsTab.visibleTabs(showAdvanced: appState.settings.showAdvancedDeveloperTools)) { tab in
+                            let isSelected = !isSearching && appState.selectedSettingsTab == tab
+                            Button {
+                                appState.settingsSearchQuery = ""
+                                appState.selectedSettingsTab = tab
+                                if tab == .popoverStudio {
+                                    appState.syncPopoverStudioFromSettings(force: true)
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 11, weight: .bold))
+                                    }
+                                    Image(systemName: tab.systemImage)
+                                        .font(.system(size: 11))
+                                    Text(tab.localizedTitle(lang))
+                                        .font(.caption.weight(isSelected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 11)
+                                .frame(height: 30)
+                                .foregroundStyle(isSelected ? .black : .primary)
+                                .background(
+                                    isSelected ? Color.accentColor : Color.primary.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(isSelected ? Color.clear : Color.primary.opacity(0.08), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .accessibilityValue(isSelected ? t("已选中", "Selected") : "")
                         }
-                    } label: {
-                        Label(tab.localizedTitle(lang), systemImage: tab.systemImage)
-                            .font(.caption.weight(isSelected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .padding(.horizontal, 12)
-                            .frame(height: 30)
-                            .foregroundStyle(isSelected ? .black : .primary)
-                            .background(
-                                isSelected ? Color.accentColor : Color.primary.opacity(0.06),
-                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(isSelected ? Color.clear : Color.primary.opacity(0.08), lineWidth: 1)
-                            )
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
-
-                Spacer(minLength: 8)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: 4) {
                     Button {
@@ -129,7 +142,7 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     TextField(
-                        t("搜索全部设置（如：语言、签名、p12、权限、备份、恢复默认、倍速、超清、Wine、高级）...", "Search all settings (language, signing, p12, backup, reset, speed, upscale, Wine, advanced)..."),
+                        t("搜索设置（语言、签名、备份、倍速、高级、MCP）...", "Search settings (language, signing, backup, speed, MCP)..."),
                         text: Binding(
                             get: { appState.settingsSearchQuery },
                             set: { appState.settingsSearchQuery = $0 }
@@ -197,58 +210,89 @@ struct SettingsView: View {
             } else {
                 switch appState.selectedSettingsTab {
                 case .general:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            generalSettingsContent
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                generalSettingsContent
+                            }
+                            .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: 860, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
+                        .onAppear { handlePendingScroll(with: proxy) }
+                        .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
+                            handlePendingScroll(with: proxy)
+                        }
                     }
-                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
                 case .popoverStudio:
-                    ScrollView(.vertical) {
-                        popoverStudioContent
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }
-                    .scrollIndicators(.visible)
-                    .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 36)
-                    .mask {
-                        VStack(spacing: 0) {
-                            Rectangle()
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 16)
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical) {
+                            popoverStudioContent
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                        }
+                        .scrollIndicators(.visible)
+                        .macOSScrollGutter(leading: 20, trailing: 22, top: 6, bottom: 36)
+                        .mask {
+                            VStack(spacing: 0) {
+                                Rectangle()
+                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 16)
+                            }
+                        }
+                        .onAppear { handlePendingScroll(with: proxy) }
+                        .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
+                            handlePendingScroll(with: proxy)
                         }
                     }
                 case .gameplayBoost:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            gameplayBoostContent
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                gameplayBoostContent
+                            }
+                            .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: 860, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
+                        .onAppear { handlePendingScroll(with: proxy) }
+                        .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
+                            handlePendingScroll(with: proxy)
+                        }
                     }
-                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 20)
                 case .advancedRuntimes:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            AdvancedRuntimeSettingsView()
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                AdvancedRuntimeSettingsView()
+                            }
+                            .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: 860, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
+                        .onAppear { handlePendingScroll(with: proxy) }
+                        .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
+                            handlePendingScroll(with: proxy)
+                        }
                     }
-                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
                 case .diagnosticsAI:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            DiagnosticsAIView()
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                DiagnosticsAIView()
+                            }
+                            .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: 860, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
+                        .onAppear { handlePendingScroll(with: proxy) }
+                        .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
+                            handlePendingScroll(with: proxy)
+                        }
                     }
-                    .macOSScrollGutter(leading: 20, trailing: 22, top: 10, bottom: 28)
                 }
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         .onChange(of: appState.settings.showAdvancedDeveloperTools) { _, isOn in
             if !isOn && (appState.selectedSettingsTab == .advancedRuntimes || appState.selectedSettingsTab == .diagnosticsAI) {
                 appState.selectedSettingsTab = .general
@@ -329,6 +373,18 @@ struct SettingsView: View {
         }
     }
 
+    private func handlePendingScroll(with proxy: ScrollViewProxy) {
+        guard let target = appState.pendingSettingsScrollTarget, !target.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                proxy.scrollTo(target, anchor: .top)
+            }
+            if appState.pendingSettingsScrollTarget == target {
+                appState.pendingSettingsScrollTarget = nil
+            }
+        }
+    }
+
     // MARK: - Tab 1: General & Lifecycle
 
     private var generalSettingsContent: some View {
@@ -359,6 +415,7 @@ struct SettingsView: View {
                     .frame(width: 190)
                 }
             }
+            .id("section-language")
 
             settingsCard(title: t("后台常驻与窗口生命周期", "Resident & Lifecycle Behavior"), symbol: "menubar.rectangle") {
                 VStack(alignment: .leading, spacing: 12) {
@@ -400,6 +457,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .id("section-resident")
 
             settingsCard(title: t("自动更新与权限持久化", "Auto-Update & Persistent Permissions"), symbol: "arrow.down.app.fill") {
                 VStack(alignment: .leading, spacing: 12) {
@@ -527,6 +585,7 @@ struct SettingsView: View {
                     appUpdateStatusBar
                 }
             }
+            .id("section-updates")
 
             settingsCard(title: t("系统权限清单", "System Permissions Checklist"), symbol: "checkmark.shield.fill") {
                 VStack(alignment: .leading, spacing: 11) {
@@ -612,6 +671,7 @@ struct SettingsView: View {
                     )
                 }
             }
+            .id("section-permissions")
 
             settingsCard(title: t("配置备份与换机迁移", "Settings Backup & Migration"), symbol: "externaldrive.badge.timemachine") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -690,6 +750,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .id("section-backup")
 
             settingsCard(title: t("高级设置与开发者工具 (Safari 模式)", "Advanced & Developer Tools"), symbol: "wrench.and.screwdriver.fill") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -748,6 +809,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .id("section-advanced-toggle")
         }
     }
 
@@ -757,51 +819,87 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             settingsCard(title: t("外观主题与按钮交互动效", "Theme Appearance & Button Hover Effects"), symbol: "paintpalette.fill") {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(t("外观模式", "Appearance Mode"))
                             .font(.callout.weight(.medium))
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { appState.settings.appAppearanceMode },
-                            set: { newMode in
-                                appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换外观模式", titleEn: "Change Appearance Mode") {
-                                    appState.settings.appAppearanceMode = newMode
-                                    appState.applyAppearanceAndHoverStyle()
-                                }
-                            }
-                        )) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 8)], alignment: .leading, spacing: 8) {
                             ForEach(AppAppearanceMode.allCases) { mode in
-                                Label(mode.localizedTitle(lang), systemImage: mode.systemImage).tag(mode)
+                                let isSelected = appState.settings.appAppearanceMode == mode
+                                Button {
+                                    appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换外观模式", titleEn: "Change Appearance Mode") {
+                                        appState.settings.appAppearanceMode = mode
+                                        appState.applyAppearanceAndHoverStyle()
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.caption)
+                                            .foregroundStyle(isSelected ? Color.black : Color.secondary)
+                                        Image(systemName: mode.systemImage)
+                                            .font(.caption2)
+                                        Text(mode.localizedTitle(lang))
+                                            .font(.caption.weight(isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .foregroundStyle(isSelected ? .black : .primary)
+                                    .background(
+                                        isSelected ? Color.accentColor : Color.primary.opacity(0.06),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(isSelected ? Color.clear : Color.primary.opacity(0.10), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                .accessibilityValue(isSelected ? t("已选中", "Selected") : "")
                             }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 290)
                     }
 
                     Divider().opacity(0.25)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(t("按钮悬停动效", "Button Hover Style"))
-                                .font(.callout.weight(.medium))
-                            Spacer()
-                            Picker("", selection: Binding(
-                                get: { appState.settings.buttonHoverStyle },
-                                set: { newStyle in
+                        Text(t("按钮悬停动效", "Button Hover Style"))
+                            .font(.callout.weight(.medium))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], alignment: .leading, spacing: 8) {
+                            ForEach(ButtonHoverStyle.allCases) { style in
+                                let isSelected = appState.settings.buttonHoverStyle == style
+                                Button {
                                     appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换按钮悬停动效", titleEn: "Change Hover Style") {
-                                        appState.settings.buttonHoverStyle = newStyle
+                                        appState.settings.buttonHoverStyle = style
                                         appState.applyAppearanceAndHoverStyle()
                                     }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.caption)
+                                            .foregroundStyle(isSelected ? Color.black : Color.secondary)
+                                        Text(style.localizedTitle(lang))
+                                            .font(.caption.weight(isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .foregroundStyle(isSelected ? .black : .primary)
+                                    .background(
+                                        isSelected ? Color.accentColor : Color.primary.opacity(0.06),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(isSelected ? Color.clear : Color.primary.opacity(0.10), lineWidth: 1)
+                                    )
                                 }
-                            )) {
-                                ForEach(ButtonHoverStyle.allCases) { style in
-                                    Text(style.localizedTitle(lang)).tag(style)
-                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                .accessibilityValue(isSelected ? t("已选中", "Selected") : "")
                             }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 340)
                         }
 
                         Text("\(appState.settings.buttonHoverStyle.localizedDescription(lang)) · \(t("仅应用于独立动作按钮磁贴，多按钮游戏卡片与列表保持沉稳静止。", "Applied only to single-action button tiles; multi-control cards and game lists stay steady."))")
@@ -871,6 +969,8 @@ struct SettingsView: View {
                     }
                 }
             }
+            .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
+            .id("section-appearance")
 
             // Top Presets & Dimensions Card
             VStack(alignment: .leading, spacing: 8) {
@@ -886,7 +986,7 @@ struct SettingsView: View {
                                 appState.syncPopoverStudioFromSettings(force: true)
                             }
                             appState.notifyPopoverLayoutChanged()
-                            noticeModel.flashNotice(t("已套用「\(preset.localizedTitle(lang))」并同步菜单栏 ✓", "Synced \"\(preset.localizedTitle(lang))\" to Menu Bar ✓"))
+                            noticeModel.flashNotice(t("已套用「\(preset.localizedTitle(lang))」并同步菜单栏", "Synced \"\(preset.localizedTitle(lang))\" to Menu Bar"))
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -900,7 +1000,7 @@ struct SettingsView: View {
                             appState.syncPopoverStudioFromSettings(force: true)
                         }
                         appState.notifyPopoverLayoutChanged()
-                        noticeModel.flashNotice(t("已恢复默认弹窗布局与尺寸 ✓", "Restored default layout ✓"))
+                        noticeModel.flashNotice(t("已恢复默认弹窗布局与尺寸", "Restored default layout"))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -919,7 +1019,7 @@ struct SettingsView: View {
                         appState.settings.popoverCustomHeight = 0
                         appState.syncPopoverStudioFromSettings(force: true)
                         appState.notifyPopoverLayoutChanged()
-                        noticeModel.flashNotice(t("已切回自动弹窗尺寸 ✓", "Reset to auto dimensions ✓"))
+                        noticeModel.flashNotice(t("已切回自动弹窗尺寸", "Reset to auto dimensions"))
                     }
                     .controlSize(.mini)
 
@@ -936,6 +1036,7 @@ struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
+            .id("section-popover-studio")
 
             // Split Workspace: WYSIWYG Live Popover Stage + Component Library
             HStack(alignment: .top, spacing: 14) {
@@ -959,7 +1060,7 @@ struct SettingsView: View {
                             appState.settings.popoverCustomWidth = w
                             appState.settings.popoverCustomHeight = h
                             appState.notifyPopoverLayoutChanged()
-                            noticeModel.flashNotice(t("已更新弹窗尺寸 \(Int(w))×\(Int(h)) ✓", "Saved size \(Int(w))×\(Int(h)) ✓"))
+                            noticeModel.flashNotice(t("已更新弹窗尺寸 \(Int(w))×\(Int(h))", "Saved size \(Int(w))×\(Int(h))"))
                         }
                     ) {
                         StatusPopoverView(
@@ -1019,7 +1120,7 @@ struct SettingsView: View {
             appState.settings.popoverCustomHeight = h
             appState.syncPopoverStudioFromSettings(force: true)
             appState.notifyPopoverLayoutChanged()
-            noticeModel.flashNotice(t("已切换尺寸 \(Int(w))×\(Int(h)) ✓", "Set size \(Int(w))×\(Int(h)) ✓"))
+            noticeModel.flashNotice(t("已切换尺寸 \(Int(w))×\(Int(h))", "Set size \(Int(w))×\(Int(h))"))
         }
         .controlSize(.mini)
     }
@@ -1062,7 +1163,7 @@ struct SettingsView: View {
                     noticeModel.flashNotice(
                         isPinned
                             ? t("已取消固定「\(pinID.localizedTitle(lang))」", "Unpinned \(pinID.localizedTitle(lang))")
-                            : t("已固定「\(pinID.localizedTitle(lang))」到顶部菜单栏 ✓", "Pinned \(pinID.localizedTitle(lang)) to Menu Bar ✓")
+                            : t("已固定「\(pinID.localizedTitle(lang))」到顶部菜单栏", "Pinned \(pinID.localizedTitle(lang)) to Menu Bar")
                     )
                 } label: {
                     Image(systemName: isPinned ? "pin.fill" : "pin")
@@ -1117,7 +1218,7 @@ struct SettingsView: View {
                     if let pinnedItems = result.pinnedItems, let targetPin = result.pinnedTarget {
                         appState.settings.pinnedMenuBarItems = pinnedItems
                         appState.notifyMenuBarPinsChanged()
-                        noticeModel.flashNotice(t("已固定「\(targetPin.localizedTitle(lang))」到顶部菜单栏 ✓", "Pinned \(targetPin.localizedTitle(lang)) to Menu Bar ✓"))
+                        noticeModel.flashNotice(t("已固定「\(targetPin.localizedTitle(lang))」到顶部菜单栏", "Pinned \(targetPin.localizedTitle(lang)) to Menu Bar"))
                     } else {
                         appState.settings.popoverWidgets = result.widgets
                         appState.syncPopoverStudioFromSettings(force: true)
@@ -1319,17 +1420,38 @@ struct SettingsView: View {
                             .foregroundStyle(Color.accentColor)
                     }
 
-                    HStack(spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], alignment: .leading, spacing: 8) {
                         ForEach(presets, id: \.self) { mult in
                             let selected = abs(appState.settings.defaultGameSpeed - mult) < 0.05
-                            Button(mult == 1.0 ? "1.0x" : String(format: "%.1fx", mult)) {
-                                appState.applyLiveWebBoost(speed: mult)
+                            let label = mult == 1.0 ? "1.0x" : String(format: "%.1fx", mult)
+                            Button {
+                                appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认倍速", titleEn: "Change Default Speed") {
+                                    appState.applyLiveWebBoost(speed: mult)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(selected ? Color.black : Color.secondary)
+                                    Text(label)
+                                        .font(.caption.monospacedDigit().weight(selected ? .bold : .medium))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .foregroundStyle(selected ? Color.black : Color.primary)
+                                .background(
+                                    selected ? Color.accentColor : Color.primary.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(selected ? Color.clear : Color.primary.opacity(0.10), lineWidth: 1)
+                                )
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .tint(selected ? Color.accentColor : .primary)
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityValue(selected ? t("已选中", "Selected") : "")
                         }
-                        Spacer()
                     }
 
                     Slider(
@@ -1385,6 +1507,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .id("section-speed-audio")
 
             settingsCard(title: t("画面增强", "Image enhancement"), symbol: "sparkles") {
                 VStack(alignment: .leading, spacing: 12) {
@@ -1444,6 +1567,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .id("section-enhancement")
 
             settingsCard(title: t("运行组件默认兼容设置 (Runtime Component Defaults)", "Runtime Component Defaults"), symbol: "slider.horizontal.below.rectangle") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1455,9 +1579,10 @@ struct SettingsView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(t("默认图形后端", "Default Graphics"))
-                        Spacer()
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.wineGraphicsBackend },
                             set: { val in
@@ -1469,12 +1594,15 @@ struct SettingsView: View {
                             ForEach(WineGraphicsBackend.allCases) { opt in
                                 Text(opt.localizedDisplayName(lang)).tag(opt)
                             }
-                        }.labelsHidden().fixedSize()
+                        }
+                        .labelsHidden()
+                        .frame(minWidth: 120, maxWidth: 250, alignment: .trailing)
                     }
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(t("默认容器模式", "Default Container"))
-                        Spacer()
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.winePrefixMode },
                             set: { val in
@@ -1486,12 +1614,15 @@ struct SettingsView: View {
                             ForEach(WinePrefixMode.allCases) { opt in
                                 Text(opt.localizedDisplayName(lang)).tag(opt)
                             }
-                        }.labelsHidden().fixedSize()
+                        }
+                        .labelsHidden()
+                        .frame(minWidth: 120, maxWidth: 250, alignment: .trailing)
                     }
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(t("默认 Windows 版本", "Default Windows Version"))
-                        Spacer()
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.wineWindowsVersion },
                             set: { val in
@@ -1503,12 +1634,15 @@ struct SettingsView: View {
                             ForEach(WineWindowsVersion.allCases) { ver in
                                 Text(ver.localizedDisplayName(lang)).tag(ver)
                             }
-                        }.labelsHidden().fixedSize()
+                        }
+                        .labelsHidden()
+                        .frame(minWidth: 120, maxWidth: 250, alignment: .trailing)
                     }
 
-                    HStack {
-                        Text(t("默认指针回中 (MouseWarpOverride)", "Default Mouse Warp"))
-                        Spacer()
+                    HStack(spacing: 8) {
+                        Text(t("默认指针回中 (MouseWarp)", "Default Mouse Warp"))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         Picker("", selection: Binding(
                             get: { appState.settings.runtimeDefaults.wineMouseWarpOverride },
                             set: { val in
@@ -1520,12 +1654,14 @@ struct SettingsView: View {
                             ForEach([WineMouseWarpOverride.disable, .force], id: \.self) { warp in
                                 Text(warp.localizedTitle(lang)).tag(warp)
                             }
-                        }.labelsHidden().fixedSize()
+                        }
+                        .labelsHidden()
+                        .frame(minWidth: 120, maxWidth: 250, alignment: .trailing)
                     }
 
-                    HStack(spacing: 16) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
-                            Text(t("默认 ESync", "Default ESync")).font(.callout)
+                            Text(t("默认 ESync", "Default ESync")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.wineEnableESync },
                                 set: { val in
@@ -1536,7 +1672,7 @@ struct SettingsView: View {
                             ))
                         }
                         HStack(spacing: 8) {
-                            Text(t("默认 Retina HiDPI", "Default Retina")).font(.callout)
+                            Text(t("默认 Retina HiDPI", "Default Retina")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.wineEnableRetinaMode },
                                 set: { val in
@@ -1554,9 +1690,9 @@ struct SettingsView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    HStack(spacing: 16) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
-                            Text(t("EasyRPG 失焦暂停", "EasyRPG Pause Unfocused")).font(.callout)
+                            Text(t("EasyRPG 失焦暂停", "EasyRPG Pause")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost },
                                 set: { val in
@@ -1567,7 +1703,7 @@ struct SettingsView: View {
                             ))
                         }
                         HStack(spacing: 8) {
-                            Text(t("EasyRPG VSync", "EasyRPG VSync")).font(.callout)
+                            Text(t("EasyRPG VSync", "EasyRPG VSync")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.easyRPGVSync },
                                 set: { val in
@@ -1577,11 +1713,8 @@ struct SettingsView: View {
                                 }
                             ))
                         }
-                    }
-
-                    HStack(spacing: 16) {
                         HStack(spacing: 8) {
-                            Text(t("mkxp-z 平滑采样", "mkxp-z Smooth")).font(.callout)
+                            Text(t("mkxp-z 平滑采样", "mkxp-z Smooth")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.mkxpZSmoothScaling },
                                 set: { val in
@@ -1592,7 +1725,7 @@ struct SettingsView: View {
                             ))
                         }
                         HStack(spacing: 8) {
-                            Text(t("mkxp-z VSync", "mkxp-z VSync")).font(.callout)
+                            Text(t("mkxp-z VSync", "mkxp-z VSync")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.mkxpZVSync },
                                 set: { val in
@@ -1603,7 +1736,7 @@ struct SettingsView: View {
                             ))
                         }
                         HStack(spacing: 8) {
-                            Text(t("mkxp-z 锁比例", "mkxp-z Aspect")).font(.callout)
+                            Text(t("mkxp-z 锁比例", "mkxp-z Aspect")).font(.callout).lineLimit(1)
                             HakuToggleSwitch(isOn: Binding(
                                 get: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio },
                                 set: { val in
@@ -1616,10 +1749,12 @@ struct SettingsView: View {
                     }
                 }
             }
+            .id("section-runtime-defaults")
 
             settingsCard(title: t("游戏控制布局", "Game control layouts"), symbol: "rectangle.grid.2x2") {
                 SessionLayoutEditor(appState: appState)
             }
+            .id("section-session-layout")
 
             settingsCard(title: t("存档快照安全保护", "Save Snapshot Safety"), symbol: "clock.arrow.circlepath") {
                 HStack {
@@ -1641,6 +1776,7 @@ struct SettingsView: View {
                     ))
                 }
             }
+            .id("section-snapshot-safety")
 
             settingsCard(title: t("全局快捷键与翻译中心", "Global Shortcuts & Translation"), symbol: "keyboard") {
                 VStack(alignment: .leading, spacing: 10) {

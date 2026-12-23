@@ -42,10 +42,38 @@ struct SessionLayoutEditor: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker(t("编辑区域","Edit"), selection: $draft.popup) {
-                Text(t("主窗口底栏","Window bar")).tag(false)
-                Text(t("弹窗 · 运行中游戏","Popup · Active games")).tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
+            HStack(spacing: 8) {
+                ForEach([(false, t("主窗口底栏", "Window bar")), (true, t("弹窗 · 运行中游戏", "Popup · Active games"))], id: \.0) { option in
+                    let isSelected = draft.popup == option.0
+                    Button {
+                        draft.popup = option.0
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.caption)
+                                .foregroundStyle(isSelected ? Color.black : Color.secondary)
+                            Text(option.1)
+                                .font(.caption.weight(isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(isSelected ? .black : .primary)
+                        .background(
+                            isSelected ? Color.accentColor : Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(isSelected ? Color.clear : Color.primary.opacity(0.10), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityValue(isSelected ? t("已选中", "Selected") : "")
+                }
+                Spacer(minLength: 0)
+            }
             HStack {
                 Menu(t("预设","Presets")) {
                     Button(t("精简","Minimal")) { apply(.minimal) }
@@ -67,7 +95,8 @@ struct SessionLayoutEditor: View {
                     SessionStrip(appState:appState,session:demo,layout:layout,number:n+1,selected:n==0,preview:true)
                 }
             }.allowsHitTesting(false).accessibilityHidden(true)
-                .padding(6).frame(maxWidth:popup ? 420 : .infinity)
+                .padding(6).frame(minWidth: 0, maxWidth: popup ? 420 : .infinity)
+                .clipped()
                 .background(.quaternary.opacity(0.6),in:RoundedRectangle(cornerRadius:12))
             Text(t("显示顺序 · 弹性间距分隔左右两组。空间不足时从「…」访问全部控制。","Order · Spacer separates groups. All controls remain under …"))
                 .font(.caption).foregroundStyle(.secondary)

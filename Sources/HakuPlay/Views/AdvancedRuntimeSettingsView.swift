@@ -148,6 +148,21 @@ struct AdvancedRuntimeSettingsView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
+            .id("engine-\(ui.selected.rawValue)")
+        }
+        .onAppear {
+            applyPendingEngineSelection()
+        }
+        .onChange(of: appState.selectedAdvancedEngineID) { _, _ in
+            applyPendingEngineSelection()
+        }
+    }
+
+    private func applyPendingEngineSelection() {
+        if let raw = appState.selectedAdvancedEngineID,
+           let matched = AdvancedEngineSelection(rawValue: raw) {
+            ui.selected = matched
+            appState.selectedAdvancedEngineID = nil
         }
     }
 

@@ -1,18 +1,18 @@
-# Playfolio v0.9.2 Computer-Use 像素级 QA 验收 Prompt
+# Playfolio v0.9.3 Computer-Use 像素级 QA 验收 Prompt
 
-你可以把下方代码块完整复制给具备 Computer Use（桌面操控与视觉审阅）能力的 Gemini，对最新签名版 Playfolio **`0.9.2 (build 27)`**（若旧版 PID `14928` 已退出请测 `/Users/wenkaijie/HY/dist/Playfolio.app`，否则请测 `/Users/wenkaijie/HY/dist/latest/Playfolio.app`）执行全链路像素级端到端验收。
+你可以把下方代码块完整复制给具备 Computer Use（桌面操控与视觉审阅）能力的 Gemini，对最新签名版 Playfolio **`0.9.3 (build 28)`**（`/Users/wenkaijie/HY/dist/Playfolio.app`）执行全链路像素级端到端验收。
 
 > **安全边界提示**：请仅在内置 Demo、临时 JSON/ZIP 文件与新建测试配置上执行写操作；不要删除或修改用户已有真实游戏目录、正式存档或默认 Wine 前缀。
 
 ---
 
 ```markdown
-你现在是一名资深 macOS 产品体验设计师兼 QA 测试工程师，拥有当前 Mac 桌面的 Computer Use 操作权限。请对本地应用 **Playfolio v0.9.2 (build 27)**（优先打开 `/Users/wenkaijie/HY/dist/Playfolio.app`；若该位置仍为旧 build，请打开 `/Users/wenkaijie/HY/dist/latest/Playfolio.app`）进行一次全面、真实、像素级严格的端到端桌面实测与视觉体验审阅。
+你现在是一名资深 macOS 产品体验设计师兼 QA 测试工程师，拥有当前 Mac 桌面的 Computer Use 操作权限。请对本地应用 **Playfolio v0.9.3 (build 28)**（位于 `/Users/wenkaijie/HY/dist/Playfolio.app`）进行一次全面、真实、像素级严格的端到端桌面实测与视觉体验审阅。
 
 请严格按以下 9 个场景逐步操作、截图并记录实测证据（不要跳过，不要脑补；若沙盒禁止点击顶部 macOS 系统菜单栏，请在报告中明确注明边界）：
 
 ### 场景 1：视觉层级、双语一致性、极窄/宽屏排版与可见选中态
-1. 启动 Playfolio，核对侧边栏品牌区显示 **Playfolio** 与 **Classic V7** 图标，版本在设置页与运行时管理页均准确显示为 **`v0.9.2`**（Build `27`）。
+1. 启动 Playfolio，核对侧边栏品牌区显示 **Playfolio** 与 **Classic V7** 图标，版本在设置页与运行时管理页均准确显示为 **`v0.9.3`**（Build `28`）。
 2. 检查 **设置与弹窗 (`⌘,`)**：
    - 默认外观为 **跟随系统**；依次切换 **浅色模式 / 深色模式 / 跟随系统**，确认玻璃层次、文字对比度、左侧菜单栏实时预览卡片在两种模式下均清晰无发灰发虚。
    - **重要**：逐一检查所有单选按钮、标签页、下拉菜单与选项列表，确认每个选中项均具有**可见勾选标记或单选态**（`✓` / `checkmark.circle.fill` / `circle`），绝不只靠颜色区分。
@@ -34,7 +34,7 @@
    - 先临时修改一项设置（如外观模式），确认重置后生效，再立即按 **`⌘Z`**，验证能够完整撤回恢复刚才的设置！
 
 ### 场景 3：持久代码签名、`.p12` 证书跨机迁移与抗限流更新
-1. 在 **常规与生命周期** 核对 **`Playfolio v0.9.2`** 与绿色 **`持久签名已启用 ✓`** 徽章（或外机签名提示）。
+1. 在 **常规与生命周期** 核对 **`Playfolio v0.9.3`** 与绿色 **`持久签名已启用 ✓`** 徽章（或外机签名提示）。
 2. 打开 **导出 .p12...** 与 **导入 .p12...** 弹出 Sheet，核对密码输入框、中文说明与取消关闭干脆（零卡死、零双层 modal 闪屏）。
 3. 点击 **立即检查更新**，确认无崩溃、无卡死，且即便遇到 GitHub API 限流（403/429）也能通过 ETag/网页跳转回退给出友好提示。
 4. 检查 **自动检查点** 菜单可列出本地保存的检查点列表（若有重置/导入操作会自动留存），检查 **导出备份...** 默认不勾选包含 API Key。

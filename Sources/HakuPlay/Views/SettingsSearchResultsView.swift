@@ -86,8 +86,7 @@ struct SettingsSearchResultsView: View {
                     appState.recordSettingsChange(
                         scope: .general,
                         titleZh: "显示高级设置与开发者工具",
-                        titleEn: "Show Advanced & Developer Tools"
-                    ) {
+                        titleEn: "Show Advanced & Developer Tools", notifyInline: true) {
                         appState.settings.showAdvancedDeveloperTools = true
                     }
                 }
@@ -98,7 +97,7 @@ struct SettingsSearchResultsView: View {
             }
 
             Button {
-                jumpTo(section: item.targetSection)
+                jumpTo(item: item)
             } label: {
                 Image(systemName: "arrow.up.right.square")
                     .font(.callout)
@@ -125,7 +124,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(AppLanguage.allCases) { option in
                     let active = appState.settings.appLanguage == option
                     Button((active ? "✓  " : "    ") + option.displayName) {
-                        appState.recordSettingsChange(scope: .general, titleZh: "切换界面语言", titleEn: "Change Language") {
+                        appState.recordSettingsChange(scope: .general, titleZh: "切换界面语言", titleEn: "Change Language", notifyInline: true) {
                             appState.setAppLanguage(option)
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -139,7 +138,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.keepResidentInMenuBar },
                 set: { val in
-                    appState.recordSettingsChange(scope: .general, titleZh: "切换菜单栏常驻", titleEn: "Toggle Menu Bar Resident") {
+                    appState.recordSettingsChange(scope: .general, titleZh: "切换菜单栏常驻", titleEn: "Toggle Menu Bar Resident", notifyInline: true) {
                         appState.settings.keepResidentInMenuBar = val
                     }
                 }
@@ -149,7 +148,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.autoCheckAppUpdates },
                 set: { val in
-                    appState.recordSettingsChange(scope: .general, titleZh: "切换自动检查更新", titleEn: "Toggle Auto-Check Updates") {
+                    appState.recordSettingsChange(scope: .general, titleZh: "切换自动检查更新", titleEn: "Toggle Auto-Check Updates", notifyInline: true) {
                         appState.settings.autoCheckAppUpdates = val
                     }
                 }
@@ -160,7 +159,7 @@ struct SettingsSearchResultsView: View {
                 isOn: Binding(
                     get: { appState.settings.autoDownloadAppUpdates },
                     set: { val in
-                        appState.recordSettingsChange(scope: .general, titleZh: "切换自动下载更新", titleEn: "Toggle Auto-Download Updates") {
+                        appState.recordSettingsChange(scope: .general, titleZh: "切换自动下载更新", titleEn: "Toggle Auto-Download Updates", notifyInline: true) {
                             appState.settings.autoDownloadAppUpdates = val
                         }
                     }
@@ -227,7 +226,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(AppAppearanceMode.allCases) { mode in
                     let active = appState.settings.appAppearanceMode == mode
                     Button((active ? "✓  " : "    ") + mode.localizedTitle(lang)) {
-                        appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换外观模式", titleEn: "Change Appearance") {
+                        appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换外观模式", titleEn: "Change Appearance", notifyInline: true) {
                             appState.settings.appAppearanceMode = mode
                             appState.applyAppearanceAndHoverStyle()
                         }
@@ -243,7 +242,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(ButtonHoverStyle.allCases) { style in
                     let active = appState.settings.buttonHoverStyle == style
                     Button((active ? "✓  " : "    ") + style.localizedTitle(lang)) {
-                        appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换按钮动效", titleEn: "Change Hover Style") {
+                        appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换按钮动效", titleEn: "Change Hover Style", notifyInline: true) {
                             appState.settings.buttonHoverStyle = style
                             appState.applyAppearanceAndHoverStyle()
                         }
@@ -258,7 +257,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.showTelemetryInMenuBarOnlyWhenGaming },
                 set: { val in
-                    appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换菜单栏指标显示策略", titleEn: "Toggle Gaming-Only Telemetry") {
+                    appState.recordSettingsChange(scope: .appearanceAndPopover, titleZh: "切换菜单栏指标显示策略", titleEn: "Toggle Gaming-Only Telemetry", notifyInline: true) {
                         appState.settings.showTelemetryInMenuBarOnlyWhenGaming = val
                         appState.notifyMenuBarPinsChanged()
                     }
@@ -267,7 +266,7 @@ struct SettingsSearchResultsView: View {
 
         case .popoverStudioJump, .sessionLayoutJump, .translationPageJump:
             Button(t("打开配置", "Open")) {
-                jumpTo(section: SettingsSearchCatalog.allItems.first(where: { $0.id == id })?.targetSection ?? "general")
+                jumpTo(item: SettingsSearchCatalog.allItems.first(where: { $0.id == id }))
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -281,7 +280,7 @@ struct SettingsSearchResultsView: View {
                     value: Binding(
                         get: { appState.settings.defaultGameSpeed },
                         set: { val in
-                            appState.recordSettingsChange(scope: .gameplayAndBoost, coalesceKey: "defaultSpeed", titleZh: "调整默认倍速", titleEn: "Adjust Default Speed") {
+                            appState.recordSettingsChange(scope: .gameplayAndBoost, coalesceKey: "defaultSpeed", titleZh: "调整默认倍速", titleEn: "Adjust Default Speed", notifyInline: true) {
                                 appState.applyLiveWebBoost(speed: val)
                             }
                         }
@@ -301,7 +300,7 @@ struct SettingsSearchResultsView: View {
                     value: Binding(
                         get: { appState.settings.defaultGameVolume },
                         set: { val in
-                            appState.recordSettingsChange(scope: .gameplayAndBoost, coalesceKey: "defaultVolume", titleZh: "调整默认音量", titleEn: "Adjust Default Volume") {
+                            appState.recordSettingsChange(scope: .gameplayAndBoost, coalesceKey: "defaultVolume", titleZh: "调整默认音量", titleEn: "Adjust Default Volume", notifyInline: true) {
                                 appState.applyLiveWebBoost(volume: val)
                             }
                         }
@@ -316,7 +315,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.defaultStartMuted },
                 set: { val in
-                    appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认静音", titleEn: "Toggle Default Mute") {
+                    appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认静音", titleEn: "Toggle Default Mute", notifyInline: true) {
                         appState.applyLiveWebBoost(muted: val)
                     }
                 }
@@ -328,7 +327,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(EnhancementMode.allCases) { mode in
                     let active = current == mode
                     Button((active ? "✓  " : "    ") + mode.title(lang)) {
-                        appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认画面增强", titleEn: "Change Enhancement Mode") {
+                        appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换默认画面增强", titleEn: "Change Enhancement Mode", notifyInline: true) {
                             appState.settings.enhancementMode = mode
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -343,7 +342,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(EnhancementLimit.allCases, id: \.self) { lim in
                     let active = appState.settings.enhancementLimit == lim
                     Button((active ? "✓  " : "    ") + lim.title(lang)) {
-                        appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "调整增强处理上限", titleEn: "Change Enhancement Limit") {
+                        appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "调整增强处理上限", titleEn: "Change Enhancement Limit", notifyInline: true) {
                             appState.settings.enhancementLimit = lim
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -357,7 +356,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.autoSnapshotBeforeTrainer },
                 set: { val in
-                    appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换修改器自动快照", titleEn: "Toggle Auto-Snapshot") {
+                    appState.recordSettingsChange(scope: .gameplayAndBoost, titleZh: "切换修改器自动快照", titleEn: "Toggle Auto-Snapshot", notifyInline: true) {
                         appState.settings.autoSnapshotBeforeTrainer = val
                     }
                 }
@@ -368,7 +367,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(WineGraphicsBackend.allCases) { opt in
                     let active = appState.settings.runtimeDefaults.wineGraphicsBackend == opt
                     Button((active ? "✓  " : "    ") + opt.localizedDisplayName(lang)) {
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 图形后端", titleEn: "Change Default Wine Graphics") {
+                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 图形后端", titleEn: "Change Default Wine Graphics", notifyInline: true) {
                             appState.settings.runtimeDefaults.wineGraphicsBackend = opt
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -383,7 +382,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(WinePrefixMode.allCases) { opt in
                     let active = appState.settings.runtimeDefaults.winePrefixMode == opt
                     Button((active ? "✓  " : "    ") + opt.localizedDisplayName(lang)) {
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 容器模式", titleEn: "Change Default Wine Prefix") {
+                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 容器模式", titleEn: "Change Default Wine Prefix", notifyInline: true) {
                             appState.settings.runtimeDefaults.winePrefixMode = opt
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -398,7 +397,7 @@ struct SettingsSearchResultsView: View {
                 ForEach(WineWindowsVersion.allCases) { ver in
                     let active = appState.settings.runtimeDefaults.wineWindowsVersion == ver
                     Button((active ? "✓  " : "    ") + ver.localizedDisplayName(lang)) {
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Windows 版本", titleEn: "Change Default Windows Version") {
+                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Windows 版本", titleEn: "Change Default Windows Version", notifyInline: true) {
                             appState.settings.runtimeDefaults.wineWindowsVersion = ver
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -413,7 +412,7 @@ struct SettingsSearchResultsView: View {
                 ForEach([WineMouseWarpOverride.disable, .force], id: \.self) { warp in
                     let active = appState.settings.runtimeDefaults.wineMouseWarpOverride == warp
                     Button((active ? "✓  " : "    ") + warp.localizedTitle(lang)) {
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认指针回中", titleEn: "Change Default Mouse Warp") {
+                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认指针回中", titleEn: "Change Default Mouse Warp", notifyInline: true) {
                             appState.settings.runtimeDefaults.wineMouseWarpOverride = warp
                         }
                     }.accessibilityAddTraits(active ? .isSelected : [])
@@ -427,7 +426,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.wineEnableESync },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 ESync", titleEn: "Toggle Default ESync") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 ESync", titleEn: "Toggle Default ESync", notifyInline: true) {
                         appState.settings.runtimeDefaults.wineEnableESync = val
                     }
                 }
@@ -437,7 +436,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.wineEnableRetinaMode },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 Retina HiDPI", titleEn: "Toggle Default Retina") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 Retina HiDPI", titleEn: "Toggle Default Retina", notifyInline: true) {
                         appState.settings.runtimeDefaults.wineEnableRetinaMode = val
                     }
                 }
@@ -447,7 +446,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 失焦暂停", titleEn: "Toggle EasyRPG Pause Unfocused") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 失焦暂停", titleEn: "Toggle EasyRPG Pause Unfocused", notifyInline: true) {
                         appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost = val
                     }
                 }
@@ -457,7 +456,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.easyRPGVSync },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG VSync", titleEn: "Toggle EasyRPG VSync") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG VSync", titleEn: "Toggle EasyRPG VSync", notifyInline: true) {
                         appState.settings.runtimeDefaults.easyRPGVSync = val
                     }
                 }
@@ -467,7 +466,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.mkxpZSmoothScaling },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 平滑采样", titleEn: "Toggle mkxp-z Smooth") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 平滑采样", titleEn: "Toggle mkxp-z Smooth", notifyInline: true) {
                         appState.settings.runtimeDefaults.mkxpZSmoothScaling = val
                     }
                 }
@@ -477,7 +476,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.mkxpZVSync },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z VSync", titleEn: "Toggle mkxp-z VSync") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z VSync", titleEn: "Toggle mkxp-z VSync", notifyInline: true) {
                         appState.settings.runtimeDefaults.mkxpZVSync = val
                     }
                 }
@@ -487,7 +486,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 锁比例", titleEn: "Toggle mkxp-z Aspect Ratio") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 锁比例", titleEn: "Toggle mkxp-z Aspect Ratio", notifyInline: true) {
                         appState.settings.runtimeDefaults.mkxpZFixedAspectRatio = val
                     }
                 }
@@ -497,7 +496,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.translationSettings.enableLiveFallback },
                 set: { val in
-                    appState.recordSettingsChange(scope: .translationAndOCR, titleZh: "切换实时 AI 翻译回退", titleEn: "Toggle Live Translation Fallback") {
+                    appState.recordSettingsChange(scope: .translationAndOCR, titleZh: "切换实时 AI 翻译回退", titleEn: "Toggle Live Translation Fallback", notifyInline: true) {
                         appState.translationSettings.enableLiveFallback = val
                     }
                 }
@@ -507,7 +506,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.showAdvancedDeveloperTools },
                 set: { val in
-                    appState.recordSettingsChange(scope: .general, titleZh: "显示高级设置与开发者工具", titleEn: "Show Advanced & Developer Tools") {
+                    appState.recordSettingsChange(scope: .general, titleZh: "显示高级设置与开发者工具", titleEn: "Show Advanced & Developer Tools", notifyInline: true) {
                         appState.settings.showAdvancedDeveloperTools = val
                     }
                 }
@@ -524,7 +523,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.webEnableMissingImageGuard },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 WebRuntime 缺失图守卫", titleEn: "Toggle Missing-Image Guard") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 WebRuntime 缺失图守卫", titleEn: "Toggle Missing-Image Guard", notifyInline: true) {
                         appState.settings.runtimeDefaults.webEnableMissingImageGuard = val
                     }
                 }
@@ -534,7 +533,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.webEnableAudioSiblingFallback },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 WebRuntime 音频回退", titleEn: "Toggle Audio Fallback") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 WebRuntime 音频回退", titleEn: "Toggle Audio Fallback", notifyInline: true) {
                         appState.settings.runtimeDefaults.webEnableAudioSiblingFallback = val
                     }
                 }
@@ -544,7 +543,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.easyRPGDisableAudio },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 禁用音频", titleEn: "Toggle EasyRPG No-Audio") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 禁用音频", titleEn: "Toggle EasyRPG No-Audio", notifyInline: true) {
                         appState.settings.runtimeDefaults.easyRPGDisableAudio = val
                     }
                 }
@@ -554,7 +553,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.mkxpZFrameSkip },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 跳帧", titleEn: "Toggle mkxp-z Frame Skip") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 跳帧", titleEn: "Toggle mkxp-z Frame Skip", notifyInline: true) {
                         appState.settings.runtimeDefaults.mkxpZFrameSkip = val
                     }
                 }
@@ -564,7 +563,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.mkxpZSolidFonts },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 实心字体", titleEn: "Toggle mkxp-z Solid Fonts") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 实心字体", titleEn: "Toggle mkxp-z Solid Fonts", notifyInline: true) {
                         appState.settings.runtimeDefaults.mkxpZSolidFonts = val
                     }
                 }
@@ -574,7 +573,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.kirikiriHighDPI },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 KirikiriSDL2 HiDPI", titleEn: "Toggle KirikiriSDL2 HiDPI") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 KirikiriSDL2 HiDPI", titleEn: "Toggle KirikiriSDL2 HiDPI", notifyInline: true) {
                         appState.settings.runtimeDefaults.kirikiriHighDPI = val
                     }
                 }
@@ -584,7 +583,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.onscripterRenderFontOutline },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 ONScripter 字体描边", titleEn: "Toggle ONScripter Outline") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 ONScripter 字体描边", titleEn: "Toggle ONScripter Outline", notifyInline: true) {
                         appState.settings.runtimeDefaults.onscripterRenderFontOutline = val
                     }
                 }
@@ -594,7 +593,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.nwjsIsolateUserDataDir },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 NW.js Profile 隔离", titleEn: "Toggle NW.js Isolation") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 NW.js Profile 隔离", titleEn: "Toggle NW.js Isolation", notifyInline: true) {
                         appState.settings.runtimeDefaults.nwjsIsolateUserDataDir = val
                     }
                 }
@@ -604,7 +603,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.runtimeDefaults.nwjsDisableGPU },
                 set: { val in
-                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 NW.js 禁用 GPU", titleEn: "Toggle NW.js Disable GPU") {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 NW.js 禁用 GPU", titleEn: "Toggle NW.js Disable GPU", notifyInline: true) {
                         appState.settings.runtimeDefaults.nwjsDisableGPU = val
                     }
                 }
@@ -619,7 +618,7 @@ struct SettingsSearchResultsView: View {
 
         case .aiFixPatchImport:
             Button(t("前往导入...", "Open Studio...")) {
-                jumpTo(section: "diagnosticsAI")
+                jumpTo(item: SettingsSearchCatalog.allItems.first(where: { $0.id == .aiFixPatchImport }))
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -628,7 +627,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.enableLocalMCPServer },
                 set: { val in
-                    appState.recordSettingsChange(scope: .general, titleZh: "切换本地 MCP 调试服务", titleEn: "Toggle Local MCP Server") {
+                    appState.recordSettingsChange(scope: .general, titleZh: "切换本地 MCP 调试服务", titleEn: "Toggle Local MCP Server", notifyInline: true) {
                         appState.settings.enableLocalMCPServer = val
                     }
                     appState.syncLocalMCPServerState()
@@ -637,11 +636,17 @@ struct SettingsSearchResultsView: View {
         }
     }
 
-    private func jumpTo(section: String) {
+    private func jumpTo(item: SettingsSearchDescriptor?) {
+        guard let item else { return }
         appState.settingsSearchQuery = ""
-        if section == "translationOCR" {
+        if item.targetSection == "translationOCR" {
             appState.selectedSidebar = .translationOCR
-        } else if let tab = SettingsTab(rawValue: section) {
+        } else if let tab = SettingsTab(rawValue: item.targetSection) {
+            let anchor = item.id.scrollAnchorID
+            if tab == .advancedRuntimes && anchor.hasPrefix("engine-") {
+                appState.selectedAdvancedEngineID = String(anchor.dropFirst("engine-".count))
+            }
+            appState.pendingSettingsScrollTarget = anchor
             appState.selectedSettingsTab = tab
             if tab == .popoverStudio {
                 appState.syncPopoverStudioFromSettings(force: true)

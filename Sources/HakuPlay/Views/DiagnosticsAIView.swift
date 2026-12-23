@@ -281,6 +281,7 @@ struct DiagnosticsAIView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
+            .id("section-ai-studio")
 
             // Card 2: Opt-in Local Read-Only MCP Server & CLI Reference
             VStack(alignment: .leading, spacing: 12) {
@@ -345,7 +346,7 @@ struct DiagnosticsAIView: View {
                             .controlSize(.mini)
                             Button(t("复制令牌", "Copy Token")) {
                                 NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(appState.localMCPServer.authToken, forType: .string)
+                                NSPasteboard.general.setString(appState.localMCPAuthToken, forType: .string)
                                 appState.flashSettingsNotice(t("已复制 MCP Bearer Token", "Copied MCP bearer token"))
                             }
                             .buttonStyle(.bordered)
@@ -365,7 +366,7 @@ struct DiagnosticsAIView: View {
                         }
 
                         if vm.showingTokenPlaintext {
-                            Text("Bearer \(appState.localMCPServer.authToken)")
+                            Text("Bearer \(appState.localMCPAuthToken)")
                                 .font(.system(size: 11, design: .monospaced))
                                 .textSelection(.enabled)
                                 .padding(6)
@@ -428,6 +429,7 @@ struct DiagnosticsAIView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
+            .id("section-local-mcp")
         }
         .onAppear {
             appState.refreshDiagnosticSessions()

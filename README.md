@@ -9,12 +9,12 @@
 
 ## 下载安装与旧版升级
 
-以下为 `v0.9.2` 双架构正式发布产物，请前往 [GitHub Releases](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 下载（校验和见随附 `SHA256SUMS.txt`）：
+以下为 `v0.9.3` 双架构正式发布产物，请前往 [GitHub Releases](https://github.com/wenkaijie27-rgb/HakuPlay/releases) 下载（校验和见随附 `SHA256SUMS.txt`）：
 
 | 应用 | 平台要求 | 安装包 |
 |---|---|---|
-| **Playfolio** | Apple Silicon，macOS 27+ | `Playfolio-0.9.2-arm64-macOS27.dmg` / `.zip` |
-| **Playfolio Lite** | Intel (`x86_64`)，macOS 26+ | `Playfolio-Lite-0.9.2-x86_64-macOS26.dmg` / `.zip` |
+| **Playfolio** | Apple Silicon，macOS 27+ | `Playfolio-0.9.3-arm64-macOS27.dmg` / `.zip` |
+| **Playfolio Lite** | Intel (`x86_64`)，macOS 26+ | `Playfolio-Lite-0.9.3-x86_64-macOS26.dmg` / `.zip` |
 
 升级说明：
 - 升级前请保存游戏进度并退出运行中的游戏与旧版应用；在原设备、同一 macOS 用户下直接替换或打开新版即可。
@@ -22,7 +22,7 @@
 - **保留原有标识**：标准版与 Lite 版各自沿用原有 Bundle ID、设置域与本地持久签名身份（`HakuPlay Local Dev`）。首次从 ad-hoc 公开包覆盖安装时，macOS 可能需重新确认屏幕录制/辅助功能权限。
 - **配置备份 vs 存档备份**：JSON 设置备份迁移选项与游戏兼容配方（默认剥离 API Key）；游戏存档请使用新增的 **`.playfolio-save.zip` 便携存档归档**（或单独备份数据目录）。
 
-## 核心特性（`v0.9.2`）
+## 核心特性（`v0.9.3`）
 
 ### 0. Phase 13.4–14D 全新能力
 - **HakuWebRuntime 系统性兼容大修**：同源 `haku-game://game/__haku_shim__.js` 彻底消除 `"Script error."` 匿名脱敏、修复 MV/MZ 启动期 `$gameParty === null` 崩溃、支持 `/save/` 虚拟路径、`.ogg`↔`.m4a` 双向音频回退、大文件分块编解码与无 `runModal()` `WKUIDelegate`；消除 Intel 主线程布局风暴并停止向 NW.js 注入伴生 dylib。

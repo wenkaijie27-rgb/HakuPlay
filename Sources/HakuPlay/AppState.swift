@@ -155,7 +155,10 @@ public final class AppState {
     public var recentCheckpoints: [SettingsCheckpointInfo] = []
     public var recentDiagnosticSessions: [StoredDiagnosticSession] = []
     public var settingsSearchQuery: String = ""
+    public var pendingSettingsScrollTarget: String?
+    public var selectedAdvancedEngineID: String?
     public var localMCPStatus: LocalMCPStatus = LocalMCPStatus()
+    public var localMCPAuthToken: String = ""
     public var pendingMCPFixProposal: AIFixPatchPreview?
     public let localMCPServer: LocalMCPServer
     private let mcpSnapshotBox = MCPReadSnapshotBox()
@@ -222,6 +225,7 @@ public final class AppState {
                 snapBox.snapshotPreview(for: game, saveManager: saveMgr, launcher: localLauncher)
             }
         )
+        self.localMCPAuthToken = self.localMCPServer.authToken
         if let data = UserDefaults.standard.data(forKey: Self.translationSettingsDefaultsKey),
            let decoded = try? JSONDecoder().decode(TranslationSettings.self, from: data) {
             self.translationSettings = decoded
@@ -1462,7 +1466,7 @@ public final class AppState {
                 guard let self else { return }
                 self.localSigningManager.exportSigningIdentityP12(to: url, passphrase: passphrase, language: self.lang) { success in
                     if success {
-                        self.flashSettingsNotice(self.t("已导出 .p12 签名证书 ✓", "Exported .p12 signing cert ✓"))
+                        self.flashSettingsNotice(self.t("已导出 .p12 签名证书", "Exported .p12 signing cert"))
                     }
                 }
             }
@@ -1481,7 +1485,7 @@ public final class AppState {
                 guard let self else { return }
                 self.localSigningManager.importSigningIdentityP12(from: url, passphrase: passphrase, language: self.lang) { success in
                     if success {
-                        self.flashSettingsNotice(self.t("已导入 .p12 并重签 ✓", "Imported .p12 & re-signed ✓"))
+                        self.flashSettingsNotice(self.t("已导入 .p12 并重签", "Imported .p12 & re-signed"))
                     }
                 }
             }
@@ -1523,6 +1527,7 @@ public final class AppState {
         coalesceKey: String? = nil,
         titleZh: String,
         titleEn: String,
+        notifyInline: Bool = false,
         mutate: () -> Void
     ) {
         let before = currentConfigurationState()
@@ -1536,6 +1541,9 @@ public final class AppState {
             before: before,
             after: after
         )
+        if notifyInline && before != after {
+            flashSettingsNotice(t("已更新：\(titleZh) · 可按 ⌘Z 撤回", "Updated: \(titleEn) · Undo with ⌘Z"))
+        }
     }
 
     public func undoConfigurationChange() {
@@ -1710,12 +1718,14 @@ public final class AppState {
             localMCPServer.stop()
         }
         localMCPStatus = localMCPServer.status
+        localMCPAuthToken = localMCPServer.authToken
     }
 
     @discardableResult
     public func rotateLocalMCPToken() -> String {
         let token = localMCPServer.rotateToken()
-        flashSettingsNotice(t("已重置 MCP 访问令牌 ✓", "Rotated MCP bearer token ✓"))
+        localMCPAuthToken = token
+        flashSettingsNotice(t("已重置 MCP 访问令牌", "Rotated MCP bearer token"))
         return token
     }
 

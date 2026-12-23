@@ -2,14 +2,30 @@ import AppKit
 import HakuCore
 import SwiftUI
 
+@MainActor
+private final class SheetNoticeModel: ObservableObject {
+    @Published var message: String?
+
+    func flash(_ text: String) {
+        message = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if self?.message == text {
+                self?.message = nil
+            }
+        }
+    }
+}
+
 struct LogViewerSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var notice = SheetNoticeModel()
     let session: RunningSession
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(session.game.displayTitle) — \(appState.t("运行输出日志", "Runtime Output"))")
                         .font(.headline)
@@ -18,15 +34,27 @@ struct LogViewerSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if let msg = notice.message {
+                    Label(msg, systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.green.opacity(0.16), in: Capsule())
+                        .transition(.opacity)
+                }
                 Button {
                     let matchingSession = appState.diagnosticsStore.listRecentSessions(limit: 20)
                         .first(where: { $0.manifest.gameID == session.game.id })
-                    appState.copyAIDiagnosticPrompt(
+                    let res = appState.buildAIDiagnosticPrompt(
                         template: .guideMe,
                         game: session.game,
                         session: matchingSession,
                         liveLogs: session.logs
                     )
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(res.prompt, forType: .string)
+                    notice.flash(appState.t("已复制给 AI (~\(res.estimatedTokens) tokens)", "Copied for AI (~\(res.estimatedTokens) tokens)"))
                 } label: {
                     Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
                 }
@@ -35,7 +63,7 @@ struct LogViewerSheet: View {
                 Button(appState.t("复制", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(session.logs, forType: .string)
-                    appState.showToast(appState.t("已复制运行日志", "Copied runtime logs"))
+                    notice.flash(appState.t("已复制运行日志", "Copied runtime logs"))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -63,10 +91,11 @@ struct LogViewerSheet: View {
 struct InstallLogSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var notice = SheetNoticeModel()
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(appState.t("运行时安装日志", "Runtime Installer Log"))
                         .font(.headline)
@@ -77,6 +106,15 @@ struct InstallLogSheet: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
+                if let msg = notice.message {
+                    Label(msg, systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.green.opacity(0.16), in: Capsule())
+                        .transition(.opacity)
+                }
                 Button(appState.t("刷新", "Refresh")) {
                     appState.reloadInstallLog()
                 }
@@ -84,19 +122,23 @@ struct InstallLogSheet: View {
                 .controlSize(.small)
 
                 Button {
-                    appState.copyAIDiagnosticPrompt(
+                    let res = appState.buildAIDiagnosticPrompt(
                         template: .guideMe,
                         liveLogs: appState.installLogText
                     )
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(res.prompt, forType: .string)
+                    notice.flash(appState.t("已复制给 AI (~\(res.estimatedTokens) tokens)", "Copied for AI (~\(res.estimatedTokens) tokens)"))
                 } label: {
                     Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+
                 Button(appState.t("复制", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(appState.installLogText, forType: .string)
-                    appState.showToast(appState.t("已复制安装日志", "Copied installer log"))
+                    notice.flash(appState.t("已复制安装日志", "Copied installer log"))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -123,7 +165,7 @@ struct InstallLogSheet: View {
                     .padding(14)
             }
         }
-        .frame(width: 720, height: 440)
+        .frame(width: 760, height: 440)
         .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
     }
 }

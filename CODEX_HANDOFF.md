@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-23 06:09 PST · 完成 Gemini `v0.9.2` QA 全部 4 项 P1 与 4 项 P2 整改（`0.9.3 build 28`），准备提交、直出更新 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app` 并发布 GitHub Release `v0.9.3`。** 根治 `840×580` 极窄窗口下「游戏增强与快捷键」横向溢出（[ContentView.swift](Sources/HakuPlay/Views/ContentView.swift)、[SessionStrip.swift](Sources/HakuPlay/UI/SessionStrip.swift)、[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 顶栏可横滚标签固定右侧 Undo/Redo/Reset、运行组件 Picker 限宽与 `LazyVGrid` 换行）；修复本地 MCP「重置令牌」后界面未刷新（`AppState.localMCPAuthToken`）；为设置顶栏 5 标签、外观模式、按钮悬停动效、默认/游戏内倍速预设及 `SessionLayoutEditor` 补齐可见 `checkmark.circle.fill` 勾选态；补齐搜索跳转 `ScrollViewReader` 自动滚动（含 `engine-*` 切换）、中文复合词同义词（`自动检查更新` 等）、搜索原地修改绿色提示条、弹窗内原生绿色复制反馈（[LogViewerSheet.swift](Sources/HakuPlay/Views/LogViewerSheet.swift)、[LaunchDiagnosticSheet.swift](Sources/HakuPlay/Views/LaunchDiagnosticSheet.swift)）、去重提示条 `✓`、缩短窄窗搜索占位符及统一外观卡 `maxWidth: 860`。新增回归单测，**22 个套件共 141 项测试全部通过（`4.630s`）**。
+
 **2026-12-22 16:01 PST · Phase 14D 完成并已正式发布 `Playfolio v0.9.2 (build 27)` 至 GitHub Releases（标签 `v0.9.2` 固定于 `8db2d0a`）。** 已完成诊断与 AI 排障工作台 [DiagnosticsAIView.swift](Sources/HakuPlay/Views/DiagnosticsAIView.swift)、3 套 Prompt 模板与诊断 `.zip` 导出 [AIDiagnosticPromptBuilder.swift](Sources/HakuCore/Diagnostics/AIDiagnosticPromptBuilder.swift)、安全白名单 `playfolio-fix.json` Diff/撤回 [AIFixPatchCodec.swift](Sources/HakuCore/Diagnostics/AIFixPatchCodec.swift)、无界面只读 `--cli` [PlayfolioCLIRunner.swift](Sources/HakuCore/Diagnostics/PlayfolioCLIRunner.swift)、默认关闭的仅 `127.0.0.1` + Bearer 鉴权本地 MCP Server [LocalMCPServer.swift](Sources/HakuCore/Diagnostics/LocalMCPServer.swift)，以及 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 9 大像素级验收场景。**22 个套件共 140 项单测全部通过**；双架构持久签名包（`PlayfolioGitCommit = 8db2d0ac301b`，通用 `libHakuCompanion.dylib: x86_64 arm64`，`codesign --verify --deep --strict` 全过）位于 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, `23M`）与 [dist/latest/Playfolio.app](dist/latest/Playfolio.app)（`arm64`, `22M`；本机 `dist/Playfolio.app` PID `14928` 运行中未覆盖）。`--cli schema overrides` 与 `--cli diagnose latest --json` 冒烟实测通过。GitHub Release 已发布：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.2 （含双架构 `.dmg`/`.zip` 与 `SHA256SUMS.txt`）。
 
 **2026-12-22 15:56 PST · 完成 Phase 14D（`0.9.2 build 27`）：诊断与 AI 排障工作台、`playfolio-fix.json` 安全补丁 Diff/撤回、无界面只读 `--cli`、默认关闭的可选本地 MCP Server，准备提交构建并发布 GitHub `v0.9.2`。** 新增 [AIDiagnosticPromptBuilder.swift](Sources/HakuCore/Diagnostics/AIDiagnosticPromptBuilder.swift)（3 套精调 Prompt 模板、连续重复日志折叠与关键词优先截断、commit 固定 GitHub 源码链接、脱敏校验与诊断 `.zip` 导出）、[AIFixPatchCodec.swift](Sources/HakuCore/Diagnostics/AIFixPatchCodec.swift)（从大模型完整回复提取 ```` ```json ````、严格白名单审计并拦截危险字段 `dllOverrides`/`customArguments`/`executablePath`/`customUserScript`/`DYLD_INSERT_LIBRARIES` 等、生成 Diff 与机器可读 Schema）、[PlayfolioCLIRunner.swift](Sources/HakuCore/Diagnostics/PlayfolioCLIRunner.swift)（`diagnose latest`/`list-games`/`inspect-game`/`schema overrides`/`validate-patch`）及 [LocalMCPServer.swift](Sources/HakuCore/Diagnostics/LocalMCPServer.swift)（仅绑 `127.0.0.1`、Bearer Token 常量时间鉴权、Host DNS-Rebinding 防护、只读诊断工具与只入队待审批的 `propose_fix_patch`）。升级 [AppConfigurationUndoManager.swift](Sources/HakuCore/Settings/AppConfigurationUndoManager.swift)（可选 `gameEntrySnapshots` 支持 `⌘Z` 撤回 AI 修复补丁）、[HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift)（`PlayfolioEntryPoint` 在启动 GUI 前分流 `--cli` 并退出时停 MCP）、[AppState.swift](Sources/HakuPlay/AppState.swift)（`MCPReadSnapshotBox` 线程安全只读快照、`.diagnosticsAI` 标签页、补丁应用与检查点），新建 Safari 门控 [DiagnosticsAIView.swift](Sources/HakuPlay/Views/DiagnosticsAIView.swift)，并在 [LaunchDiagnosticSheet.swift](Sources/HakuPlay/Views/LaunchDiagnosticSheet.swift) / [LogViewerSheet.swift](Sources/HakuPlay/Views/LogViewerSheet.swift) 增加「复制给 AI 排障」按钮；更新 [SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift) / [SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift) 索引与原地操作；`Info.plist` / `Info-Lite.plist` 升至 **`0.9.2 / 27`**；加固 [package-release.sh](scripts/package-release.sh) 使用 `dist/.release-apps` 临时暂存避免覆盖运行中 `dist/Playfolio.app`。**22 个套件共 140 项单测全部通过（`1.623s`）**。下一步：提交 `main`、构建双架构包（含 `--cli` 实测）、发布 GitHub Release `v0.9.2` 并输出 Gemini Computer Use QA Prompt。
@@ -56,6 +58,36 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-23 06:09 PST · Gemini `v0.9.2` QA 全项整改与 `v0.9.3 (build 28)` 发布准备
+
+- **需求与接手基线**：用户回传 Gemini 对 `v0.9.2 (build 27)`（`8.6/10`，零 P0）的实测报告，要求修复全部 P1/P2 问题并发布至 GitHub。接手基线为 `main` 分支 `cadcd41`（未跟踪 `docs/F1*`、`docs/G*`、`scripts/qa/` 保留不动）。
+- **实际变更（文件与符号）**：
+  1. **P1-1 极窄窗口 `~840×580` 横向溢出修复**：
+     - [ContentView.swift](Sources/HakuPlay/Views/ContentView.swift)：右侧详情区 `VStack` 增加 `.frame(minWidth: 0, maxWidth: .infinity).clipped()`。
+     - [SessionStrip.swift](Sources/HakuPlay/UI/SessionStrip.swift)：初始 `widthBucket` 由 `40` 调为 `12`、收紧 `visibleItems` 分档阈值并增加 `.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()`。
+     - [SessionLayoutEditor.swift](Sources/HakuPlay/UI/SessionLayoutEditor.swift)：预览框加 `minWidth: 0` 与 `.clipped()`；分段切换改为带 `checkmark.circle.fill` / `circle` 的胶囊单选按钮。
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：根 `VStack` 加 `minWidth: 0`；顶部 5 标签包裹 `ScrollView(.horizontal)` 且右侧 `↶`/`↷`/`↻` 固定不裁切；`Runtime Component Defaults` 去除 Picker `.fixedSize()` 改为 `frame(minWidth: 120, maxWidth: 250)`，开关组改为 `LazyVGrid` 自适应换行；默认倍速预设改为 `LazyVGrid` 自适应换行。
+  2. **P1-2 MCP「重置令牌」响应式刷新 & P2-4a 去重 `✓`**：
+     - [AppState.swift](Sources/HakuPlay/AppState.swift)：新增 `localMCPAuthToken: String` 在 `init()`、`syncLocalMCPServerState()` 与 `rotateLocalMCPToken()` 同步更新；移除 `flashSettingsNotice(...)` 文案末尾重复的 `" ✓"`。
+     - [DiagnosticsAIView.swift](Sources/HakuPlay/Views/DiagnosticsAIView.swift)：令牌展示与复制按钮改读 `appState.localMCPAuthToken`。
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：移除全部 `noticeModel.flashNotice(...)` 末尾重复 `" ✓"`。
+  3. **P1-3 分段/标签/预设补齐可见勾选态（`✓`）**：
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)：顶栏 5 主标签选中态显示 `checkmark.circle.fill`；外观模式与按钮悬停动效改用带 `checkmark.circle.fill`/`circle` + `.accessibilityValue` 的自适应胶囊单选按钮；默认倍速预设显示勾选态并接入 `recordSettingsChange`（支持 `⌘Z`）。
+     - [WebGameWindowController.swift](Sources/HakuWebRuntime/WebGameWindowController.swift)：`SpeedControlPopoverView` 预设按钮改用自适应 `LazyVGrid` 并显示 `checkmark.circle.fill`/`circle` 与无障碍选中态。
+  4. **P2-1 / P2-2 / P2-3 / P2-4b–d 体验打磨**：
+     - [SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift)：新增 `SettingsSearchItemID.scrollAnchorID` 映射全部卡片锚点，并补齐 `"自动检查更新"` / `"检查更新"` / `"默认倍速"` / `"画面增强"` / `"证书迁移"` 等中文复合词同义词。
+     - [AppState.swift](Sources/HakuPlay/AppState.swift) & [SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift)：`recordSettingsChange` 增加 `notifyInline: Bool = false`，搜索结果全部 37 处原地修改传 `notifyInline: true`；`jumpTo(item:)` 写入 `pendingSettingsScrollTarget`（高级引擎同步设置 `selectedAdvancedEngineID`）。
+     - [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)、[AdvancedRuntimeSettingsView.swift](Sources/HakuPlay/Views/AdvancedRuntimeSettingsView.swift) & [DiagnosticsAIView.swift](Sources/HakuPlay/Views/DiagnosticsAIView.swift)：接入 `ScrollViewReader` 自动滚动并挂载全量 `.id(...)`；缩短窄窗英文搜索占位符；外观主题顶部卡片对齐 `maxWidth: 860`。
+     - [LogViewerSheet.swift](Sources/HakuPlay/Views/LogViewerSheet.swift) & [LaunchDiagnosticSheet.swift](Sources/HakuPlay/Views/LaunchDiagnosticSheet.swift)：新增弹窗内 `SheetNoticeModel` / `LaunchDiagnosticNoticeModel`，复制成功直接在弹窗顶/底栏亮色展示绿色确认胶囊。
+  5. **版本、测试与文档**：
+     - [Info.plist](Resources/Info.plist) / [Info-Lite.plist](Resources/Info-Lite.plist)：`0.9.2 / 27 → 0.9.3 / 28`。
+     - [Stage9AIDiagnosticsAndMCPTests.swift](Tests/HakuCoreTests/Stage9AIDiagnosticsAndMCPTests.swift)：新增 `testMCPTokenRotation` 与中文同义词/`scrollAnchorID` 回归断言。
+     - 更新 [PROGRESS.md](PROGRESS.md)、[README.md](README.md) 与 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md)。
+- **验证及结果（提交前实测）**：
+  - 静态检查：`! grep -rn '@State\b' Sources/`、`! grep -rn 'runModal()' Sources/`、`git diff --check` 全过。
+  - 单元测试：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` 通过——**22 个套件共 141 项测试全部通过**（`4.630s`）。
+- **待办（本轮后续步骤）**：提交 `main` → 直出构建签名版 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app` + `--cli` 实测 → 打包 `dist/release/` → 推送 `origin main` 与 `v0.9.3` → `gh release create v0.9.3` 并补录发布结果。
 
 ### 2026-12-22 15:56 PST · Phase 14D 诊断与 AI 排障工作台、`playfolio-fix.json`、只读 `--cli` 与可选本地 MCP Server（`0.9.2 build 27`）
 
