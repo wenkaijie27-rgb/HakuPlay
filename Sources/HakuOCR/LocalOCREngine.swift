@@ -27,6 +27,7 @@ public struct OCRResult: Sendable, Hashable {
 }
 
 public enum OCRLanguagePreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case auto
     case japanese
     case english
     case korean
@@ -37,6 +38,18 @@ public enum OCRLanguagePreset: String, CaseIterable, Identifiable, Codable, Send
 
     public var displayName: String {
         switch self {
+        case .auto: return "Auto (Multi-Language)"
+        case .japanese: return "Japanese (日本語)"
+        case .english: return "English"
+        case .korean: return "Korean (한국어)"
+        case .simplifiedChinese: return "Chinese (简体)"
+        case .traditionalChinese: return "Chinese (繁體)"
+        }
+    }
+
+    public func localizedDisplayName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .auto: return L10n.t("自动识别 (多语种)", "Auto (Multi-Language)", lang)
         case .japanese: return "Japanese (日本語)"
         case .english: return "English"
         case .korean: return "Korean (한국어)"
@@ -47,6 +60,7 @@ public enum OCRLanguagePreset: String, CaseIterable, Identifiable, Codable, Send
 
     public func shortLabel(_ lang: AppLanguage) -> String {
         switch self {
+        case .auto: return L10n.t("自动", "Auto", lang)
         case .japanese: return L10n.t("日", "JA", lang)
         case .english: return L10n.t("英", "EN", lang)
         case .korean: return L10n.t("韩", "KO", lang)
@@ -57,6 +71,7 @@ public enum OCRLanguagePreset: String, CaseIterable, Identifiable, Codable, Send
 
     public var recognitionLanguages: [String] {
         switch self {
+        case .auto: return ["ja-JP", "en-US", "zh-Hans", "zh-Hant", "ko-KR"]
         case .japanese: return ["ja-JP", "en-US"]
         case .english: return ["en-US"]
         case .korean: return ["ko-KR", "en-US"]
@@ -67,6 +82,7 @@ public enum OCRLanguagePreset: String, CaseIterable, Identifiable, Codable, Send
 
     public var translationSourceLanguage: TranslationLanguageCode {
         switch self {
+        case .auto: return .auto
         case .japanese: return .japanese
         case .english: return .english
         case .korean: return .korean
@@ -81,15 +97,17 @@ public struct LocalOCREngine: Sendable {
 
     public func recognizeText(
         in image: CGImage,
-        preset: OCRLanguagePreset = .japanese
+        preset: OCRLanguagePreset = .auto
     ) async throws -> OCRResult {
         let start = CFAbsoluteTimeGetCurrent()
+        let isAuto = (preset == .auto)
         let languages = preset.recognitionLanguages
 
         return try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
+            request.automaticallyDetectsLanguage = isAuto
             request.recognitionLanguages = languages
 
             let handler = VNImageRequestHandler(cgImage: image, options: [:])

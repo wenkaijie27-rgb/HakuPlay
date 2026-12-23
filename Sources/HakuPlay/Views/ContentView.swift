@@ -22,22 +22,6 @@ struct ContentView: View {
 
         NavigationSplitView {
             List(selection: selectionBinding) {
-                Section {
-                    HStack(spacing: 10) {
-                        PlayfolioIcon(size: 36)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(PlayfolioBrand.name)
-                                .font(.headline.weight(.bold))
-                            Text(appState.hardwareProfile.editionLabel)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 4, trailing: 6))
-                }
-
                 Section(appState.t("游戏库", "LIBRARY")) {
                     sidebarRow(
                         section: .allGames,
@@ -90,17 +74,34 @@ struct ContentView: View {
                     .tag(SidebarSection.runtimes)
 
                     sidebarRow(
-                        section: .translationOCR,
-                        title: appState.t("翻译与 OCR", "Translation & OCR"),
-                        symbol: "text.viewfinder",
+                        section: .aiStudio,
+                        title: appState.t("AI 与翻译工作台", "AI & Translation"),
+                        symbol: "sparkles",
                         badge: nil
                     )
-                    .tag(SidebarSection.translationOCR)
+                    .tag(SidebarSection.aiStudio)
                 }
             }
             .listStyle(.sidebar)
             .scrollEdgeEffectStyle(.soft, for: .all)
             .navigationSplitViewColumnWidth(min: 204, ideal: 224, max: 260)
+            .safeAreaInset(edge: .top, spacing: 4) {
+                HStack(spacing: 10) {
+                    PlayfolioIcon(size: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(PlayfolioBrand.name)
+                            .font(.headline.weight(.bold))
+                        Text(appState.hardwareProfile.editionLabel)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+            }
             .safeAreaInset(edge: .bottom, spacing: 6) {
                 VStack(spacing: 6) {
                     Divider()
@@ -177,8 +178,8 @@ struct ContentView: View {
                     DiscoverGamesView()
                 case .runtimes:
                     RuntimeManagerView()
-                case .translationOCR:
-                    TranslationSettingsView()
+                case .aiStudio:
+                    AITranslationStudioView()
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -215,7 +216,7 @@ struct ContentView: View {
                                 .labelStyle(.titleAndIcon)
                         }
                         .buttonStyle(.glassProminent)
-                        .help(appState.t("切换 Apple Vision 悬浮翻译取景框 (⇧⌘T)", "Toggle floating Vision OCR translation overlay (⇧⌘T)"))
+                        .help(appState.t("切换游戏侧边实时翻译窗 (⇧⌘T)", "Toggle game-bound live translator (⇧⌘T)"))
                     } else {
                         Button {
                             appState.toggleOCROverlay()
@@ -224,7 +225,7 @@ struct ContentView: View {
                                 .labelStyle(.titleAndIcon)
                         }
                         .buttonStyle(.glass)
-                        .help(appState.t("切换 Apple Vision 悬浮翻译取景框 (⇧⌘T)", "Toggle floating Vision OCR translation overlay (⇧⌘T)"))
+                        .help(appState.t("切换游戏侧边实时翻译窗 (⇧⌘T)", "Toggle game-bound live translator (⇧⌘T)"))
                     }
                 }
             }
@@ -332,7 +333,7 @@ struct ContentView: View {
         switch appState.selectedSidebar {
         case .allGames, .favorites, .engine, .discover:
             return true
-        case .runtimes, .translationOCR:
+        case .runtimes, .aiStudio:
             return false
         }
     }
@@ -354,7 +355,7 @@ struct ContentView: View {
         case .discover: return appState.t("发现 / 下载", "Discover")
         case .engine(let e): return e.displayName
         case .runtimes: return appState.t("运行时管理", "Runtime Manager")
-        case .translationOCR: return appState.t("翻译与 OCR", "Translation & OCR")
+        case .aiStudio: return appState.t("AI 与翻译工作台", "AI & Translation")
         }
     }
 
@@ -375,10 +376,10 @@ struct ContentView: View {
                 "开源运行时安装、版本巡检与进程沙盒",
                 "Open-source runtime governance & isolated processes"
             )
-        case .translationOCR:
+        case .aiStudio:
             return appState.t(
-                "Local OCR 悬浮翻译、MTool 词典与备选接口",
-                "Local OCR overlay, MTool dictionaries & fallback API"
+                "侧边实时翻译、MTool 词典、大模型排障与原生汉化",
+                "Live translator, MTool dictionaries, AI diagnostics & localization"
             )
         }
     }

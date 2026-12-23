@@ -1,6 +1,8 @@
 import Foundation
+import CoreGraphics
 import Testing
 @testable import HakuCore
+@testable import HakuOCR
 
 private final class MockGoogleURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var requestCount = 0
@@ -60,9 +62,9 @@ struct Stage11OnlineTranslationTests {
         let legacyJSON = #"{"endpointURL":"http://127.0.0.1:11434/v1/chat/completions","apiKey":"","modelName":"qwen2.5:7b","targetLanguage":"Simplified Chinese","enableLiveFallback":false}"#
         let decoded = try JSONDecoder().decode(TranslationSettings.self, from: Data(legacyJSON.utf8))
         #expect(decoded.engine == .appleNative)
-        #expect(decoded.sourceLanguage == .japanese)
+        #expect(decoded.sourceLanguage == .auto)
         #expect(decoded.targetLanguageCode == .zhHans)
-        #expect(decoded.autoFallbackToGoogleIfAppleUnavailable == true)
+        #expect(decoded.autoFallbackToGoogleIfAppleUnavailable == false)
         #expect(decoded.enableLiveOCRTranslation == true)
         #expect(decoded.googleAPIKey.isEmpty)
 
@@ -152,5 +154,57 @@ struct Stage11OnlineTranslationTests {
 
         let liveHits = SettingsSearchCatalog.search("实时翻译", includeAdvanced: false).map(\.id)
         #expect(liveHits.contains(.onlineTranslationEngine))
+    }
+
+    @Test("TranslationLanguageCode provides synced sample sentences matching each language")
+    func sampleSentencesMatchLanguages() {
+        #expect(AppleNativeTranslator.detectSourceLanguage(for: TranslationLanguageCode.japanese.sampleSentence) == .japanese)
+        #expect(AppleNativeTranslator.detectSourceLanguage(for: TranslationLanguageCode.english.sampleSentence) == .english)
+        #expect(AppleNativeTranslator.detectSourceLanguage(for: TranslationLanguageCode.korean.sampleSentence) == .korean)
+        #expect(AppleNativeTranslator.detectSourceLanguage(for: TranslationLanguageCode.zhHans.sampleSentence) == .zhHans)
+        #expect(!TranslationLanguageCode.zhHant.sampleSentence.isEmpty)
+        #expect(!TranslationLanguageCode.auto.sampleSentence.isEmpty)
+    }
+
+    @Test("CaptureRegionPreset scales proportionally across resized window resolutions")
+    func captureRegionProportionalScaling() {
+        let norm = CaptureRegionPreset.dialogueBottom.normalizedRect
+        let r1 = CaptureRegionPreset.cropPixelRect(imageWidth: 1000, imageHeight: 800, normalizedRect: norm)
+        let r2 = CaptureRegionPreset.cropPixelRect(imageWidth: 2000, imageHeight: 1600, normalizedRect: norm)
+        #expect(r1.minX == 30 && r1.minY == 496 && r1.width == 940 && r1.height == 288)
+        #expect(r2.minX == r1.minX * 2)
+        #expect(r2.minY == r1.minY * 2)
+        #expect(r2.width == r1.width * 2)
+        #expect(r2.height == r1.height * 2)
+
+        // Clamps out-of-bounds normalized input safely
+        let clamped = CaptureRegionPreset.cropPixelRect(
+            imageWidth: 500,
+            imageHeight: 400,
+            normalizedRect: CGRect(x: 0.9, y: 0.9, width: 0.5, height: 0.5)
+        )
+        #expect(clamped.maxX <= 500 && clamped.maxY <= 400 && clamped.width >= 1 && clamped.height >= 1)
+    }
+
+    @Test("OCRLanguagePreset defaults to multi-language auto mode")
+    func ocrPresetAutoDefault() {
+        #expect(OCRLanguagePreset.allCases.first == .auto)
+        #expect(OCRLanguagePreset.auto.translationSourceLanguage == .auto)
+        #expect(OCRLanguagePreset.auto.recognitionLanguages.contains("ja-JP"))
+        #expect(OCRLanguagePreset.auto.recognitionLanguages.contains("zh-Hans"))
+        #expect(OCRLanguagePreset.auto.recognitionLanguages.contains("en-US"))
+        #expect(OCRLanguagePreset.auto.recognitionLanguages.contains("ko-KR"))
+    }
+
+    @Test("AppUpdateManager atomic swap script falls back to ditto across volumes")
+    func updaterScriptDittoFallback() {
+        let script = AppUpdateManager.makeAtomicSwapAndRelaunchScript(
+            oldPID: 12345,
+            stagedAppPath: "/tmp/stage/Playfolio.app",
+            targetAppPath: "/Applications/Playfolio.app",
+            stagingDirPath: "/tmp/stage",
+            needsAdmin: false
+        )
+        #expect(script.contains("mv '/tmp/stage/Playfolio.app' '/Applications/Playfolio.app' || /usr/bin/ditto '/tmp/stage/Playfolio.app' '/Applications/Playfolio.app'"))
     }
 }

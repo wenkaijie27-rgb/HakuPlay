@@ -212,8 +212,8 @@ struct PlayfolioApp: App {
                 }
                 .keyboardShortcut("3", modifiers: [.command])
 
-                Button(t("翻译与 OCR", "Translation & OCR")) {
-                    appState.showMainWindow(section: .translationOCR)
+                Button(t("AI 与翻译工作台", "AI & Translation")) {
+                    appState.showMainWindow(section: .aiStudio)
                 }
                 .keyboardShortcut("4", modifiers: [.command])
 

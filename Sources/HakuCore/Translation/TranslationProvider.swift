@@ -120,6 +120,21 @@ public enum TranslationLanguageCode: String, Codable, CaseIterable, Identifiable
         case .zhHant: return L10n.t("繁中", "繁", lang)
         }
     }
+
+    public var sampleSentence: String {
+        switch self {
+        case .auto, .japanese:
+            return "ようこそ、冒険者さん！ここはプレイフォリオのテスト村です。"
+        case .english:
+            return "Welcome, adventurer! This is the Playfolio test village."
+        case .korean:
+            return "모험가님 환영합니다! 여기는 플레이폴리오 테스트 마을입니다."
+        case .zhHans:
+            return "欢迎来到 Playfolio 测试村庄，冒险者！"
+        case .zhHant:
+            return "歡迎來到 Playfolio 測試村莊，冒險者！"
+        }
+    }
 }
 
 public enum AppleTranslationAvailability: Sendable, Equatable {
@@ -170,9 +185,9 @@ public struct TranslationSettings: Codable, Sendable, Hashable {
         targetLanguage: String = "Simplified Chinese",
         enableLiveFallback: Bool = false,
         engine: OnlineTranslationEngine = .appleNative,
-        sourceLanguage: TranslationLanguageCode = .japanese,
+        sourceLanguage: TranslationLanguageCode = .auto,
         targetLanguageCode: TranslationLanguageCode = .zhHans,
-        autoFallbackToGoogleIfAppleUnavailable: Bool = true,
+        autoFallbackToGoogleIfAppleUnavailable: Bool = false,
         enableLiveOCRTranslation: Bool = true,
         googleAPIKey: String = ""
     ) {
@@ -197,9 +212,9 @@ public struct TranslationSettings: Codable, Sendable, Hashable {
         self.targetLanguage = try c.decodeIfPresent(String.self, forKey: .targetLanguage) ?? "Simplified Chinese"
         self.enableLiveFallback = try c.decodeIfPresent(Bool.self, forKey: .enableLiveFallback) ?? false
         self.engine = try c.decodeIfPresent(OnlineTranslationEngine.self, forKey: .engine) ?? .appleNative
-        self.sourceLanguage = try c.decodeIfPresent(TranslationLanguageCode.self, forKey: .sourceLanguage) ?? .japanese
+        self.sourceLanguage = try c.decodeIfPresent(TranslationLanguageCode.self, forKey: .sourceLanguage) ?? .auto
         self.targetLanguageCode = try c.decodeIfPresent(TranslationLanguageCode.self, forKey: .targetLanguageCode) ?? .zhHans
-        self.autoFallbackToGoogleIfAppleUnavailable = try c.decodeIfPresent(Bool.self, forKey: .autoFallbackToGoogleIfAppleUnavailable) ?? true
+        self.autoFallbackToGoogleIfAppleUnavailable = try c.decodeIfPresent(Bool.self, forKey: .autoFallbackToGoogleIfAppleUnavailable) ?? false
         self.enableLiveOCRTranslation = try c.decodeIfPresent(Bool.self, forKey: .enableLiveOCRTranslation) ?? true
         self.googleAPIKey = try c.decodeIfPresent(String.self, forKey: .googleAPIKey) ?? ""
     }

@@ -404,7 +404,7 @@ public enum SettingsSearchCatalog {
         // Translation & OCR
         SettingsSearchDescriptor(
             id: .onlineTranslationEngine,
-            categoryZh: "翻译与 OCR", categoryEn: "Translation & OCR",
+            categoryZh: "在线翻译", categoryEn: "Online Translation",
             titleZh: "在线实时翻译引擎", titleEn: "Online Live Translation Engine",
             subtitleZh: "Apple 原生翻译（系统语言包）/ Google 在线（0 MB）/ 自定义接口",
             subtitleEn: "Apple Native (system packs) / Google Online (0 MB) / Custom API",
@@ -413,7 +413,7 @@ public enum SettingsSearchCatalog {
         ),
         SettingsSearchDescriptor(
             id: .liveTranslationFallback,
-            categoryZh: "翻译与 OCR", categoryEn: "Translation & OCR",
+            categoryZh: "在线翻译", categoryEn: "Online Translation",
             titleZh: "OCR 识别后自动实时翻译", titleEn: "Auto-Translate After OCR Scan",
             subtitleZh: "使用 Apple 原生 / Google 在线或自定义接口实时翻译游戏画面文字",
             subtitleEn: "Translates captured game dialogue via Apple Native, Google, or Custom API",
@@ -422,20 +422,20 @@ public enum SettingsSearchCatalog {
         ),
         SettingsSearchDescriptor(
             id: .translationPageJump,
-            categoryZh: "翻译与 OCR", categoryEn: "Translation & OCR",
-            titleZh: "翻译 API 与 OCR 详细设置", titleEn: "Translation API & OCR Settings",
-            subtitleZh: "配置接口地址、模型名、API Key 与词典合并",
-            subtitleEn: "Configure endpoint URL, model, API key, and dictionary merge",
+            categoryZh: "在线翻译", categoryEn: "Online Translation",
+            titleZh: "在线翻译引擎与接口设置", titleEn: "Online Translation & API Settings",
+            subtitleZh: "配置 Apple 系统语言包、Google Key 与可选自定义接口；词典与实时翻译窗位于主窗口「AI 与翻译工作台」",
+            subtitleEn: "Configure Apple packs, Google key & optional custom API. MTool dictionaries live in AI & Translation Studio",
             keywords: ["endpoint", "openai", "ollama", "ocr", "mtool", "dict", "接口", "词典"],
             isAdvanced: false, targetSection: "translationOCR"
         ),
-        // Advanced & Developer Tools (opt-in)
+        // Advanced & Developer Tools
         SettingsSearchDescriptor(
             id: .showAdvancedDeveloperTools,
             categoryZh: "通用", categoryEn: "General",
-            titleZh: "显示高级选项与诊断工具", titleEn: "Show Advanced & Diagnostic Tools",
-            subtitleZh: "默认隐藏；开启后在侧栏显示引擎高级默认与诊断工具",
-            subtitleEn: "Hidden by default; reveals Engine Defaults and Diagnostics & AI in the sidebar",
+            titleZh: "显示额外底层技术参数", titleEn: "Show Extra Technical Details",
+            subtitleZh: "控制界面内额外的底层调试字段；高级与诊断分页常驻侧栏",
+            subtitleEn: "Shows extra low-level debug fields; Advanced & MCP tabs stay visible in sidebar",
             keywords: ["advanced", "developer", "debug", "ai", "prompt", "mcp", "cli", "高级", "开发者", "调试", "日志", "诊断", "高级设置", "开发者工具", "本地mcp"],
             isAdvanced: false, targetSection: "general"
         ),

@@ -11,7 +11,31 @@ public enum SidebarSection: Hashable {
     case discover
     case engine(GameEngine)
     case runtimes
-    case translationOCR
+    case aiStudio
+}
+
+public enum AIStudioTab: String, CaseIterable, Identifiable, Sendable {
+    case liveTranslation
+    case diagnosticsLLM
+    case nativeLocalization
+
+    public var id: String { rawValue }
+
+    public func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .liveTranslation: L10n.t("实时翻译与词典", "Live Translation & MTool", lang)
+        case .diagnosticsLLM: L10n.t("大模型排障与调试", "AI Diagnostics & LLM", lang)
+        case .nativeLocalization: L10n.t("原生游戏汉化", "Native Localization", lang)
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .liveTranslation: "text.viewfinder"
+        case .diagnosticsLLM: "wand.and.stars"
+        case .nativeLocalization: "doc.text.magnifyingglass"
+        }
+    }
 }
 
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
@@ -31,9 +55,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     public static let advancedTabs: [SettingsTab] = [.advancedRuntimes, .diagnosticsAI]
 
     public static func visibleTabs(showAdvanced: Bool) -> [SettingsTab] {
-        showAdvanced
-            ? foundationTabs + experienceTabs + advancedTabs
-            : foundationTabs + experienceTabs
+        foundationTabs + experienceTabs + advancedTabs
     }
 
     public func localizedTitle(_ lang: AppLanguage) -> String {
@@ -42,10 +64,10 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .updatesAndPermissions: L10n.t("更新与权限", "Updates & Access", lang)
         case .menuBarPopover: L10n.t("菜单栏与弹窗", "Menu Bar & Popover", lang)
         case .gameplayDisplay: L10n.t("游玩与画质", "Gameplay & Display", lang)
-        case .translationOCR: L10n.t("翻译与 OCR", "Translation & OCR", lang)
+        case .translationOCR: L10n.t("在线翻译", "Online Translation", lang)
         case .backupReset: L10n.t("备份与恢复", "Backup & Reset", lang)
         case .advancedRuntimes: L10n.t("引擎高级默认", "Engine Defaults", lang)
-        case .diagnosticsAI: L10n.t("诊断与 AI 工具", "Diagnostics & AI", lang)
+        case .diagnosticsAI: L10n.t("开发者与 MCP", "Developer & MCP", lang)
         }
     }
 
@@ -55,10 +77,10 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .updatesAndPermissions: "arrow.down.app.fill"
         case .menuBarPopover: "menubar.rectangle"
         case .gameplayDisplay: "gamecontroller.fill"
-        case .translationOCR: "text.viewfinder"
+        case .translationOCR: "globe"
         case .backupReset: "externaldrive.badge.timemachine"
         case .advancedRuntimes: "cpu.fill"
-        case .diagnosticsAI: "wand.and.stars"
+        case .diagnosticsAI: "terminal.fill"
         }
     }
 
@@ -166,6 +188,7 @@ public final class AppState {
     public var microWineStatus: MicroWineStatus = MicroWineStatus()
     public var dxmtInstallState: RuntimeInstallState = .idle
     public var selectedSidebar: SidebarSection = .allGames
+    public var selectedAIStudioTab: AIStudioTab = .liveTranslation
     public var selectedSettingsTab: SettingsTab = .general
     public var isSettingsWindowVisible: Bool = false
     public var focusSettingsSearchTrigger: Int = 0
@@ -481,6 +504,25 @@ public final class AppState {
         openSettingsAction?(tab, anchor)
     }
 
+    public func openAIStudio(_ tab: AIStudioTab = .liveTranslation) {
+        selectedAIStudioTab = tab
+        showMainWindow(section: .aiStudio)
+    }
+
+    public func activeGameWindowHints() -> (pids: Set<pid_t>, webWindowNumbers: Set<Int>) {
+        var pids: Set<pid_t> = []
+        for session in activeSessions where session.isRunning {
+            if let pid = session.processIdentifier, pid > 0 {
+                pids.insert(pid)
+            }
+            if let gamePID = session.controlChannel?.readTelemetry().gamePID, gamePID > 0 {
+                pids.insert(gamePID)
+            }
+        }
+        let webWinNums = Set(webControllers.values.compactMap { $0.window?.windowNumber })
+        return (pids, webWinNums)
+    }
+
     public func checkForAppUpdatesInteractive() {
         openSettings(.updatesAndPermissions, scrollTo: "section-updates")
         checkForAppUpdate(userInitiated: true)
@@ -511,7 +553,7 @@ public final class AppState {
             base = games.filter(\.isFavorite)
         case .engine(let engine):
             base = games.filter { $0.engine == engine }
-        case .runtimes, .translationOCR, .discover:
+        case .runtimes, .aiStudio, .discover:
             base = games
         }
 
@@ -1470,7 +1512,10 @@ public final class AppState {
             ocrController = OCROverlayWindowController(
                 mtoolDictionary: sharedMToolDictionary,
                 translationSettings: translationSettings,
-                language: settings.appLanguage
+                language: settings.appLanguage,
+                activeGameWindowHintsProvider: { [weak self] in
+                    self?.activeGameWindowHints() ?? ([], [])
+                }
             )
             ocrController?.onVisibilityChanged = { [weak self] visible in
                 self?.isOCROverlayVisible = visible
@@ -1775,6 +1820,7 @@ public final class AppState {
             titleEn: "Reset all settings to defaults"
         ) {
             settings.resetAllToDefaults(preservingOnboarding: true)
+            translationSettings = TranslationSettings()
         }
         applyConfigurationState(currentConfigurationState())
         flashSettingsNotice(t("已恢复全部默认设置（游戏与存档已保留）· 可按 ⌘Z 撤回", "All settings reset (games & saves kept) · Undo with ⌘Z"))
@@ -1821,7 +1867,7 @@ public final class AppState {
 
     public func syncLocalMCPServerState() {
         syncMCPReadSnapshot()
-        let shouldRun = settings.showAdvancedDeveloperTools && settings.enableLocalMCPServer
+        let shouldRun = settings.enableLocalMCPServer
         if shouldRun {
             localMCPServer.start()
         } else {

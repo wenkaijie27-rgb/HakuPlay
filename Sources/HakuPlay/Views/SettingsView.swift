@@ -69,12 +69,10 @@ struct SettingsView: View {
                     }
                 }
 
-                if appState.settings.showAdvancedDeveloperTools {
-                    Section(t("高级", "Advanced")) {
-                        ForEach(SettingsTab.advancedTabs) { tab in
-                            settingsSidebarRow(tab)
-                                .tag(tab)
-                        }
+                Section(t("高级", "Advanced")) {
+                    ForEach(SettingsTab.advancedTabs) { tab in
+                        settingsSidebarRow(tab)
+                            .tag(tab)
                     }
                 }
             }
@@ -140,6 +138,7 @@ struct SettingsView: View {
                         noticeModel.showingResetChoiceSheet = true
                     } label: {
                         Label(t("恢复默认...", "Reset..."), systemImage: "arrow.counterclockwise")
+                            .labelStyle(.titleAndIcon)
                     }
                     .help(t("恢复当前页或全部默认设置（可 ⌘Z 撤回）", "Reset current pane or all settings (undoable with ⌘Z)"))
                 }
@@ -157,10 +156,7 @@ struct SettingsView: View {
         .onChange(of: appState.focusSettingsSearchTrigger) { _, _ in
             noticeModel.isSearchPresented = true
         }
-        .onChange(of: appState.settings.showAdvancedDeveloperTools) { _, isOn in
-            if !isOn && SettingsTab.advancedTabs.contains(appState.selectedSettingsTab) {
-                appState.selectedSettingsTab = .general
-            }
+        .onChange(of: appState.settings.showAdvancedDeveloperTools) { _, _ in
             appState.syncLocalMCPServerState()
         }
         .onAppear {
@@ -305,6 +301,19 @@ struct SettingsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text(t("大模型排障与 MCP 接口", "AI Diagnostics & MCP"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button {
+                                appState.openAIStudio(.diagnosticsLLM)
+                            } label: {
+                                Label(t("在主窗口打开 AI 与翻译工作台", "Open in AI & Translation Studio"), systemImage: "arrow.up.right.square")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                         DiagnosticsAIView()
                         Divider().opacity(0.3)
                         paneResetFooterBar(for: .diagnosticsAI)
@@ -525,15 +534,15 @@ struct SettingsView: View {
                 HakuToggleSwitch(isOn: Binding(
                     get: { appState.settings.showAdvancedDeveloperTools },
                     set: { val in
-                        appState.recordSettingsChange(scope: .general, titleZh: "切换高级选项与诊断工具", titleEn: "Toggle Advanced & Diagnostic Tools") {
+                        appState.recordSettingsChange(scope: .general, titleZh: "切换底层技术参数显示", titleEn: "Toggle Extra Technical Details") {
                             appState.settings.showAdvancedDeveloperTools = val
                         }
                     }
                 ))
             } label: {
                 SettingRowLabel(
-                    t("显示高级选项与诊断工具", "Show Advanced & Diagnostic Tools"),
-                    hint: t("默认隐藏以保持界面简洁；开启后在左侧边栏显示「引擎高级默认」与「诊断与 AI 工具」。", "Hidden by default for a focused experience. Reveals Engine Defaults and Diagnostics & AI in the sidebar.")
+                    t("显示额外底层技术参数", "Show Extra Technical Details"),
+                    hint: t("「引擎高级默认」与「开发者与 MCP」已常驻侧栏；此开关仅控制界面内额外的底层调试字段显示。", "Engine Defaults and Developer & MCP are always visible in the sidebar. This toggle only reveals extra low-level debug fields.")
                 )
             }
             .id("section-advanced-toggle")

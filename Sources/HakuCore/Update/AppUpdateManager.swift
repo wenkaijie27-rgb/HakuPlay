@@ -181,7 +181,7 @@ public final class AppUpdateManager {
 
     public nonisolated static func bundleVersion() -> String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.7.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.9.5"
     }
 
     public nonisolated static func bundleRepositorySlug() -> String {
@@ -333,19 +333,26 @@ public final class AppUpdateManager {
                     .path
                 let ensureScript = LocalSigningManager.makeEnsureSigningIdentityScript(keychainPath: keychainPath)
                 let ensureRes = try await Self.runTool(executable: "/bin/bash", arguments: ["-c", ensureScript])
-                if ensureRes.code == 0,
-                   let identityHash = LocalSigningManager.extractIdentityHash(from: ensureRes.output) {
-                    let signScript = LocalSigningManager.makeSignAppBundleScript(
-                        appBundlePath: stagedAppURL.path,
-                        identityHash: identityHash,
-                        keychainPath: keychainPath
-                    )
-                    let signRes = try await Self.runTool(executable: "/bin/bash", arguments: ["-c", signScript])
-                    if signRes.code != 0 {
-                        throw NSError(domain: "HakuPlayUpdate", code: 5, userInfo: [
-                            NSLocalizedDescriptionKey: L10n.t("新版应用持久签名失败：\(signRes.output)", "Failed to re-sign staged update with persistent certificate: \(signRes.output)", lang),
-                        ])
-                    }
+                guard ensureRes.code == 0,
+                      let identityHash = LocalSigningManager.extractIdentityHash(from: ensureRes.output) else {
+                    throw NSError(domain: "HakuPlayUpdate", code: 5, userInfo: [
+                        NSLocalizedDescriptionKey: L10n.t(
+                            "无法获取本机持久签名证书，为避免更新后重置系统权限已中止安装。请确认登录钥匙串已解锁。",
+                            "Could not access persistent local signing identity. Aborted update to avoid resetting macOS permissions; verify your login keychain is unlocked.",
+                            lang
+                        ),
+                    ])
+                }
+                let signScript = LocalSigningManager.makeSignAppBundleScript(
+                    appBundlePath: stagedAppURL.path,
+                    identityHash: identityHash,
+                    keychainPath: keychainPath
+                )
+                let signRes = try await Self.runTool(executable: "/bin/bash", arguments: ["-c", signScript])
+                if signRes.code != 0 {
+                    throw NSError(domain: "HakuPlayUpdate", code: 5, userInfo: [
+                        NSLocalizedDescriptionKey: L10n.t("新版应用持久签名失败：\(signRes.output)", "Failed to re-sign staged update with persistent certificate: \(signRes.output)", lang),
+                    ])
                 }
 
                 self.state = .readyToRestart(release, stagedAppPath: stagedAppURL.path)
@@ -616,14 +623,16 @@ public final class AppUpdateManager {
         repositorySlug: String
     ) async throws -> AppReleaseInfo {
         let webURL = URL(string: "https://github.com/\(repositorySlug)/releases/latest")!
-        var req = URLRequest(url: webURL, timeoutInterval: 15)
-        req.httpMethod = "HEAD"
-        req.setValue("Playfolio-Updater", forHTTPHeaderField: "User-Agent")
-        let (_, response) = try await URLSession.shared.data(for: req)
-        if let finalURL = response.url,
-           let tagName = parseTagFromRedirectURL(finalURL),
-           let info = synthesizeFallbackRelease(tagName: tagName, edition: edition, repositorySlug: repositorySlug) {
-            return info
+        for method in ["HEAD", "GET"] {
+            var req = URLRequest(url: webURL, timeoutInterval: 15)
+            req.httpMethod = method
+            req.setValue("Playfolio-Updater", forHTTPHeaderField: "User-Agent")
+            if let (_, response) = try? await URLSession.shared.data(for: req),
+               let finalURL = response.url,
+               let tagName = parseTagFromRedirectURL(finalURL),
+               let info = synthesizeFallbackRelease(tagName: tagName, edition: edition, repositorySlug: repositorySlug) {
+                return info
+            }
         }
         throw NSError(domain: "HakuPlayUpdate", code: 403, userInfo: [
             NSLocalizedDescriptionKey: "GitHub API HTTP 403",
@@ -691,10 +700,11 @@ public final class AppUpdateManager {
             if [ -e '\(escTarget)' ]; then
               mv '\(escTarget)' "$BACKUP"
             fi
-            if mv '\(escStaged)' '\(escTarget)'; then
+            if mv '\(escStaged)' '\(escTarget)' || /usr/bin/ditto '\(escStaged)' '\(escTarget)'; then
               /usr/bin/xattr -cr '\(escTarget)' 2>/dev/null || true
               rm -rf "$BACKUP"
             else
+              rm -rf '\(escTarget)'
               [ -e "$BACKUP" ] && mv "$BACKUP" '\(escTarget)'
               open -n '\(escTarget)' || true
               exit 1

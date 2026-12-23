@@ -5,7 +5,7 @@ import SwiftUI
 
 @MainActor
 private final class TranslationTestModel: ObservableObject {
-    @Published var testInput = "ようこそ、冒険者さん！ここはプレイフォリオのテスト村です。"
+    @Published var testInput = TranslationLanguageCode.auto.sampleSentence
     @Published var testOutput = ""
     @Published var testMeta = ""
     @Published var isTesting = false
@@ -15,29 +15,15 @@ private final class TranslationTestModel: ObservableObject {
     @Published var isPreparingApplePack = false
     @Published var applePackHint = ""
     @Published var appleSetupConfig: TranslationSession.Configuration?
+    @Published var appleTestConfig: TranslationSession.Configuration?
+    @Published var pendingAppleTestText: String?
+    @Published var pendingAppleTestStart: CFAbsoluteTime = 0
     @Published var showCustomAPIDisclosure = false
-}
-
-@MainActor
-private final class CommunityFeedViewModel: ObservableObject {
-    @Published var newName = ""
-    @Published var newKind: CommunityFeedKind = .mtoolDictionary
-    @Published var newURL = ""
-    @Published var isLoading = false
-    @Published var errorMessage = ""
-    @Published var statusMessage = ""
-    @Published var pendingDictSource: CommunityFeedSource?
-    @Published var pendingDictEntries: [String: String] = [:]
-    @Published var pendingDictPreview: MToolMergePreview?
-    @Published var dictMergeStrategy: MToolMergeStrategy = .fillMissingOnly
-    @Published var pendingRecipePreview: CommunityRecipeFeedPreview?
-    @Published var overwriteExistingRecipeOverrides = false
 }
 
 struct TranslationSettingsView: View {
     @Environment(AppState.self) private var appState
     @StateObject private var testModel = TranslationTestModel()
-    @StateObject private var feedModel = CommunityFeedViewModel()
     var embeddedInSettings: Bool = false
 
     var body: some View {
@@ -62,7 +48,7 @@ struct TranslationSettingsView: View {
             // Section 1: Online Real-Time Translation (Apple Native / Google Online / Optional Custom API)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
-                    Label(appState.t("在线实时翻译", "Online Live Translation"), systemImage: "globe")
+                    Label(appState.t("在线实时翻译引擎", "Online Live Translation Engine"), systemImage: "globe")
                         .font(.headline)
                     InfoHintButton(
                         title: appState.t("零模型内置说明", "No Bundled Models"),
@@ -93,6 +79,8 @@ struct TranslationSettingsView: View {
                             if eng == .customOpenAI {
                                 testModel.showCustomAPIDisclosure = true
                             }
+                            testModel.testError = ""
+                            testModel.applePackHint = ""
                             refreshAppleAvailability()
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
@@ -140,6 +128,8 @@ struct TranslationSettingsView: View {
                             get: { appState.translationSettings.sourceLanguage },
                             set: { val in
                                 appState.translationSettings.sourceLanguage = val
+                                syncSampleSentence(for: val)
+                                testModel.testError = ""
                                 refreshAppleAvailability()
                             }
                         )) {
@@ -164,6 +154,7 @@ struct TranslationSettingsView: View {
                             set: { val in
                                 appState.translationSettings.targetLanguageCode = val
                                 appState.translationSettings.targetLanguage = val.englishPromptName
+                                testModel.testError = ""
                                 refreshAppleAvailability()
                             }
                         )) {
@@ -185,8 +176,8 @@ struct TranslationSettingsView: View {
                 if appState.translationSettings.engine == .appleNative {
                     HStack {
                         SettingRowLabel(
-                            appState.t("系统语言包未就绪时自动回退 Google 在线", "Auto-fallback to Google if Apple pack missing"),
-                            hint: appState.t("在未启用系统翻译语言包时无缝使用 Google 在线翻译，不中断游戏体验。", "Seamlessly falls back to Google Translate when the macOS language pack isn't enabled yet.")
+                            appState.t("语言包未就绪时允许回退至 Google 在线", "Fallback to Google if Apple pack is unavailable"),
+                            hint: appState.t("默认关闭，避免在网络限流时意外弹出 HTTP 429；需要时可手动开启。", "Off by default to avoid unexpected Google HTTP 429 errors when Apple Native is selected.")
                         )
                         .font(.caption)
                         Spacer()
@@ -198,7 +189,7 @@ struct TranslationSettingsView: View {
                     HStack(spacing: 10) {
                         SettingRowLabel(
                             appState.t("Google Cloud Key（可选）", "Google Cloud Key (Optional)"),
-                            hint: appState.t("留空即使用免密钥在线翻译，零配置开箱即用；填写个人官方 API Key 后切换至 Google Cloud v2 接口。", "Leave blank for zero-config online translation. Providing a key switches to Google Cloud Translation v2.")
+                            hint: appState.t("留空即使用免密钥在线翻译；填写个人官方 API Key 后切换至 Google Cloud v2 接口（可彻底避免共享 IP 429 限流）。", "Leave blank for zero-config online translation. Providing a personal key switches to Google Cloud Translation v2.")
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -257,6 +248,7 @@ struct TranslationSettingsView: View {
             )
             .onAppear {
                 testModel.showCustomAPIDisclosure = (appState.translationSettings.engine == .customOpenAI)
+                syncSampleSentence(for: appState.translationSettings.sourceLanguage, forceIfEmpty: true)
                 refreshAppleAvailability()
             }
             .onChange(of: appState.translationAvailabilityRefreshTick) { _, _ in
@@ -269,8 +261,8 @@ struct TranslationSettingsView: View {
                         testModel.isPreparingApplePack = false
                         testModel.appleSetupConfig = nil
                         testModel.applePackHint = appState.t(
-                            "系统语言包检查完成；如仍提示未安装，请打开「系统设置 ↗」手动下载。",
-                            "System language pack check completed. If still unavailable, open System Settings ↗ to download."
+                            "系统语言包检查完成；现在可直接点击「测试翻译」离线翻译。",
+                            "System language pack is ready; click Test to translate offline."
                         )
                         refreshAppleAvailability()
                     }
@@ -286,47 +278,49 @@ struct TranslationSettingsView: View {
                     }
                 }
             }
-
-            // Section 2: Local OCR Overlay & MTool Dictionary
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Label(appState.t("Local OCR 悬浮翻译窗 (⇧⌘T)", "Local OCR Floating Overlay (⇧⌘T)"), systemImage: "text.viewfinder")
-                        .font(.headline)
-                    InfoHintButton(
-                        title: appState.t("使用说明", "Usage"),
-                        message: appState.t("将透明半透视取景框拖至任意游戏窗口上方，任意界面按 ⇧⌘T 唤出或收起；浮窗内可直接切换源/目标语言、翻译引擎与字幕条形态。", "Drag the translucent viewfinder over any game window. Press ⇧⌘T anytime to toggle. Switch languages, engine, or compact subtitle mode right inside the overlay.")
-                    )
-                }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        ocrOverlayButton
-                        loadMToolButton
-                        mergeMToolButton
-                        exportMToolButton
+            .translationTask(testModel.appleTestConfig) { session in
+                let text = await MainActor.run { testModel.pendingAppleTestText }
+                guard let text, !text.isEmpty else {
+                    await MainActor.run {
+                        testModel.isTesting = false
+                        testModel.appleTestConfig = nil
+                        testModel.pendingAppleTestText = nil
                     }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            ocrOverlayButton
-                            loadMToolButton
-                        }
-                        HStack(spacing: 10) {
-                            mergeMToolButton
-                            exportMToolButton
+                    return
+                }
+                let startTime = await MainActor.run { testModel.pendingAppleTestStart }
+                do {
+                    let response = try await session.translate(text)
+                    let elapsedMs = max(1, Int(((CFAbsoluteTimeGetCurrent() - startTime) * 1000).rounded()))
+                    await MainActor.run {
+                        testModel.testOutput = response.targetText
+                        testModel.testMeta = "\(OnlineTranslationEngine.appleNative.localizedShortBadge(lang)) · \(elapsedMs) ms"
+                        testModel.applePackHint = ""
+                        testModel.testError = ""
+                        testModel.isTesting = false
+                        testModel.pendingAppleTestText = nil
+                        testModel.appleTestConfig = nil
+                        refreshAppleAvailability()
+                    }
+                } catch {
+                    await MainActor.run {
+                        testModel.pendingAppleTestText = nil
+                        testModel.appleTestConfig = nil
+                        refreshAppleAvailability()
+                        if appState.translationSettings.autoFallbackToGoogleIfAppleUnavailable {
+                            runGoogleFallbackTest(input: text, reason: error.localizedDescription)
+                        } else {
+                            testModel.isTesting = false
+                            testModel.testError = appState.t(
+                                "Apple 原生翻译未能完成。请点击「启用系统语言包」或「系统设置 ↗」下载对应语言包后重试。",
+                                "Apple Native translation could not complete. Click Enable Pack or System Settings ↗ to download the language pack."
+                            )
                         }
                     }
                 }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
 
-            // Section 3: Collapsible Custom OpenAI-Compatible API
+            // Section 2: Collapsible Custom OpenAI-Compatible API
             VStack(alignment: .leading, spacing: 8) {
                 DisclosureGroup(
                     isExpanded: Binding(
@@ -382,377 +376,29 @@ struct TranslationSettingsView: View {
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
 
-            // Section 4: BYOS Community MTool Dictionary & Compatibility Recipe Subscriptions
-            communityFeedsSection
-        }
-    }
-
-    private var communityFeedsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(
-                appState.t("社区 MTool 词典与兼容配方订阅 (BYOS 只读预览)", "Community MTool Dictionaries & Recipes (BYOS Read-Only Preview)"),
-                systemImage: "tray.and.arrow.down.fill"
-            )
-            .font(.headline)
-
-            Text(appState.t(
-                "默认不内置任何第三方订阅地址。添加自选 https:// 或本地 JSON 源后，拉取仅做只读预览与冲突安全合并；兼容配方永远忽略 DLL 覆盖、自定义参数、环境变量与路径字段。",
-                "No third-party feed URLs are bundled by default. Added https:// or local JSON feeds are fetched read-only for preview and conflict-safe merge. Unsafe fields (DLL overrides, args, env, paths) are always ignored."
-            ))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    TextField(appState.t("订阅名称（如 个人词典补丁）", "Feed name..."), text: $feedModel.newName)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 220)
-                    Picker("", selection: $feedModel.newKind) {
-                        ForEach(CommunityFeedKind.allCases) { kind in
-                            Text(kind.localizedTitle(appState.lang)).tag(kind)
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
+            // Quick link to Main Window AI & Translation Studio
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Color.accentColor)
+                Text(appState.t(
+                    "实时翻译窗、MTool 词典、社区订阅源与大模型排障工作台位于主窗口。",
+                    "Side-by-side live translator, MTool dictionaries, BYOS feeds & AI diagnostics live in the Main Window."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    appState.openAIStudio(.liveTranslation)
+                } label: {
+                    Label(appState.t("打开 AI 与翻译工作台", "Open AI & Translation Studio"), systemImage: "arrow.up.right.square")
                 }
-                HStack(spacing: 8) {
-                    TextField("https://example.com/feed.json", text: $feedModel.newURL)
-                        .textFieldStyle(.roundedBorder)
-                    Button(appState.t("选择本地 JSON...", "Local JSON...")) {
-                        appState.pickLocalCommunityFeedFile { url in
-                            feedModel.newURL = url.absoluteString
-                            if feedModel.newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                feedModel.newName = url.deletingPathExtension().lastPathComponent
-                            }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    Button(appState.t("添加源", "Add Feed")) {
-                        let rawURL = feedModel.newURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !rawURL.isEmpty else { return }
-                        let rawName = feedModel.newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let finalName = rawName.isEmpty ? (URL(string: rawURL)?.lastPathComponent ?? "Custom Feed") : rawName
-                        appState.settings.communityFeeds.append(
-                            CommunityFeedSource(name: finalName, kind: feedModel.newKind, urlString: rawURL)
-                        )
-                        feedModel.newName = ""
-                        feedModel.newURL = ""
-                        feedModel.errorMessage = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(feedModel.newURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-
-            if appState.settings.communityFeeds.isEmpty {
-                Text(appState.t("尚未添加任何订阅源。", "No community feeds configured yet."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 4)
-            } else {
-                Divider().opacity(0.35)
-                ForEach(appState.settings.communityFeeds) { source in
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(source.name)
-                                    .font(.callout.weight(.medium))
-                                Text(source.kind.localizedTitle(appState.lang))
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1.5)
-                                    .background(Color.accentColor.opacity(0.14), in: Capsule())
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            Text(source.urlString)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                        Button(feedModel.isLoading ? appState.t("读取中...", "Loading...") : appState.t("拉取并预览", "Fetch & Preview")) {
-                            previewFeed(source)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(feedModel.isLoading)
-
-                        Button(role: .destructive) {
-                            appState.settings.communityFeeds.removeAll { $0.id == source.id }
-                        } label: {
-                            Image(systemName: "trash")
-                                .foregroundStyle(.red)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(appState.t("移除订阅源", "Remove feed"))
-                    }
-                }
-            }
-
-            if !feedModel.errorMessage.isEmpty {
-                Text(feedModel.errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-            if !feedModel.statusMessage.isEmpty {
-                Text(feedModel.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.green)
-            }
-
-            if let dictPreview = feedModel.pendingDictPreview, let dictSource = feedModel.pendingDictSource {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(appState.t(
-                        "词典合并预览：\(dictSource.name)（新增 \(dictPreview.newKeysCount) · 冲突 \(dictPreview.conflictKeysCount) · 相同 \(dictPreview.identicalKeysCount)）",
-                        "Dictionary preview: \(dictSource.name) (+\(dictPreview.newKeysCount) new · \(dictPreview.conflictKeysCount) conflicts · \(dictPreview.identicalKeysCount) identical)"
-                    ))
-                    .font(.caption.weight(.semibold))
-
-                    if !dictPreview.sampleConflicts.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(appState.t("冲突示例（最多显示 5 条）：", "Sample conflicts (up to 5):"))
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.orange)
-                            ForEach(dictPreview.sampleConflicts) { sample in
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(sample.key).font(.caption2.monospaced().bold())
-                                    Text(appState.t("本地：\(sample.localValue)", "Local: \(sample.localValue)"))
-                                        .font(.caption2).foregroundStyle(.secondary)
-                                    Text(appState.t("订阅：\(sample.incomingValue)", "Feed: \(sample.incomingValue)"))
-                                        .font(.caption2).foregroundStyle(.blue)
-                                }
-                            }
-                        }
-                        .padding(8)
-                        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    ForEach(MToolMergeStrategy.allCases) { strat in
-                        let chosen = feedModel.dictMergeStrategy == strat
-                        Button {
-                            feedModel.dictMergeStrategy = strat
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(chosen ? Color.accentColor : .secondary)
-                                Text(strat.localizedTitle(appState.lang)).font(.caption)
-                                Spacer()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                        .accessibilityValue(chosen ? appState.t("已选中", "Selected") : "")
-                    }
-
-                    HStack(spacing: 8) {
-                        Button(appState.t("确认合并", "Confirm Merge")) {
-                            let entries = feedModel.pendingDictEntries
-                            let strat = feedModel.dictMergeStrategy
-                            Task {
-                                let res = await appState.commitCommunityDictionaryMerge(entries, strategy: strat)
-                                feedModel.statusMessage = appState.t(
-                                    "已合并完成：新增 \(res.addedCount)，覆盖 \(res.overwrittenCount)，跳过冲突 \(res.skippedConflictCount)。",
-                                    "Merge complete: +\(res.addedCount) added, \(res.overwrittenCount) updated, \(res.skippedConflictCount) skipped."
-                                )
-                                feedModel.pendingDictPreview = nil
-                                feedModel.pendingDictEntries = [:]
-                                feedModel.pendingDictSource = nil
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-
-                        Button(appState.t("取消", "Cancel")) {
-                            feedModel.pendingDictPreview = nil
-                            feedModel.pendingDictEntries = [:]
-                            feedModel.pendingDictSource = nil
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                }
-                .padding(12)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-            }
-
-            if let recipePreview = feedModel.pendingRecipePreview {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(appState.t(
-                            "兼容配方预览：\(recipePreview.feedName)（共 \(recipePreview.totalRecipes) 条，匹配本机 \(recipePreview.matchedGames.count) 款）",
-                            "Recipe preview: \(recipePreview.feedName) (\(recipePreview.totalRecipes) recipes, \(recipePreview.matchedGames.count) matched)"
-                        ))
-                        .font(.caption.weight(.semibold))
-                        Spacer()
-                        Button(appState.t("关闭预览", "Close")) {
-                            feedModel.pendingRecipePreview = nil
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-
-                    if !recipePreview.ignoredUnsafeFields.isEmpty {
-                        Label(
-                            appState.t(
-                                "已自动忽略不安全字段：\(recipePreview.ignoredUnsafeFields.joined(separator: ", "))",
-                                "Ignored unsafe fields: \(recipePreview.ignoredUnsafeFields.joined(separator: ", "))"
-                            ),
-                            systemImage: "shield.lefthalf.filled"
-                        )
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                    }
-
-                    HStack(spacing: 12) {
-                        Button {
-                            feedModel.overwriteExistingRecipeOverrides = false
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: !feedModel.overwriteExistingRecipeOverrides ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(!feedModel.overwriteExistingRecipeOverrides ? Color.accentColor : .secondary)
-                                Text(appState.t("仅补充未覆盖项（安全默认）", "Fill unset fields only"))
-                                    .font(.caption2)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(!feedModel.overwriteExistingRecipeOverrides ? .isSelected : [])
-
-                        Button {
-                            feedModel.overwriteExistingRecipeOverrides = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: feedModel.overwriteExistingRecipeOverrides ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(feedModel.overwriteExistingRecipeOverrides ? Color.accentColor : .secondary)
-                                Text(appState.t("覆盖已有兼容设置", "Overwrite existing"))
-                                    .font(.caption2)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(feedModel.overwriteExistingRecipeOverrides ? .isSelected : [])
-                    }
-
-                    if recipePreview.matchedGames.isEmpty {
-                        Text(appState.t("本机游戏库中没有与订阅配方标题及引擎均唯一匹配的游戏。", "No unique title+engine matches found in your library."))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(recipePreview.matchedGames) { match in
-                            HStack(alignment: .top, spacing: 8) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(match.gameTitle).font(.caption.weight(.semibold))
-                                    Text(match.proposedChanges.isEmpty
-                                         ? appState.t("当前配置已与配方一致", "Already matches recipe")
-                                         : match.proposedChanges.joined(separator: " · "))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                    if !match.conflictsWithExistingOverrides.isEmpty {
-                                        Text(appState.t("与本地覆盖冲突：\(match.conflictsWithExistingOverrides.joined(separator: ", "))",
-                                                        "Conflicts with local overrides: \(match.conflictsWithExistingOverrides.joined(separator: ", "))"))
-                                            .font(.caption2)
-                                            .foregroundStyle(.orange)
-                                    }
-                                }
-                                Spacer()
-                                Button(appState.t("应用", "Apply")) {
-                                    let overwrite = feedModel.overwriteExistingRecipeOverrides
-                                    Task {
-                                        _ = await appState.applyCommunityRecipe(match.recipe, toGameID: match.gameID, overwriteExisting: overwrite)
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
-                                .disabled(match.proposedChanges.isEmpty)
-                            }
-                            .padding(8)
-                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                }
-                .padding(12)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private func previewFeed(_ source: CommunityFeedSource) {
-        feedModel.isLoading = true
-        feedModel.errorMessage = ""
-        feedModel.statusMessage = ""
-        feedModel.pendingDictPreview = nil
-        feedModel.pendingRecipePreview = nil
-        Task {
-            defer { feedModel.isLoading = false }
-            do {
-                switch source.kind {
-                case .mtoolDictionary:
-                    let res = try await appState.communityFeedManager.fetchAndPreviewDictionary(
-                        from: source,
-                        against: appState.sharedMToolDictionary
-                    )
-                    feedModel.pendingDictSource = source
-                    feedModel.pendingDictEntries = res.entries
-                    feedModel.pendingDictPreview = res.preview
-                case .compatibilityRecipes:
-                    let preview = try await appState.communityFeedManager.fetchAndPreviewRecipes(
-                        from: source,
-                        matching: appState.games
-                    )
-                    feedModel.pendingRecipePreview = preview
-                }
-            } catch {
-                feedModel.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private var ocrOverlayButton: some View {
-        Button {
-            appState.toggleOCROverlay()
-        } label: {
-            Label(
-                appState.isOCROverlayVisible
-                    ? appState.t("关闭 OCR 浮窗 (⇧⌘T)", "Close OCR Overlay (⇧⌘T)")
-                    : appState.t("打开 OCR 浮窗 (⇧⌘T)", "Open OCR Overlay (⇧⌘T)"),
-                systemImage: appState.isOCROverlayVisible ? "checkmark.circle.fill" : "text.viewfinder"
-            )
-        }
-        .buttonStyle(.bordered)
-        .tint(appState.isOCROverlayVisible ? .accentColor : .primary)
-        .lineLimit(1)
-    }
-
-    private var loadMToolButton: some View {
-        Button(appState.t("加载全局 MTool JSON...", "Load Shared MTool JSON...")) {
-            appState.loadSharedMToolDictionary()
-        }
-        .buttonStyle(.bordered)
-        .lineLimit(1)
-    }
-
-    private var mergeMToolButton: some View {
-        Button(appState.t("合并补丁 JSON...", "Merge Patch JSON...")) {
-            appState.mergeSharedMToolDictionary()
-        }
-        .buttonStyle(.bordered)
-        .lineLimit(1)
-    }
-
-    private var exportMToolButton: some View {
-        Button(appState.t("导出全局 JSON...", "Export Shared JSON...")) {
-            appState.exportSharedMToolDictionary()
-        }
-        .buttonStyle(.bordered)
-        .lineLimit(1)
     }
 
     @ViewBuilder
@@ -776,12 +422,15 @@ struct TranslationSettingsView: View {
                 .controlSize(.mini)
 
                 Button {
-                    let src = appState.translationSettings.sourceLanguage == .auto ? .japanese : appState.translationSettings.sourceLanguage
+                    let src = resolvedConcreteSource(for: testModel.testInput)
                     guard let srcLocale = src.localeLanguage,
                           let dstLocale = appState.translationSettings.targetLanguageCode.localeLanguage else { return }
                     testModel.isPreparingApplePack = true
                     testModel.testError = ""
-                    testModel.applePackHint = appState.t("正在请求 macOS 系统翻译语言包下载...", "Requesting macOS language pack download...")
+                    testModel.applePackHint = appState.t(
+                        "正在呼出 macOS 系统语言包下载确认框（若未弹出，请点击「系统设置 ↗」手动下载）。",
+                        "Requesting macOS language pack prompt (or click System Settings ↗ to install manually)."
+                    )
                     var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
                     cfg.invalidate()
                     testModel.appleSetupConfig = cfg
@@ -806,6 +455,23 @@ struct TranslationSettingsView: View {
         }
     }
 
+    private func syncSampleSentence(for code: TranslationLanguageCode, forceIfEmpty: Bool = false) {
+        let trimmed = testModel.testInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let knownSamples = Set(TranslationLanguageCode.allCases.map(\.sampleSentence))
+        if (forceIfEmpty && trimmed.isEmpty) || trimmed.isEmpty || knownSamples.contains(trimmed) {
+            testModel.testInput = code.sampleSentence
+        }
+    }
+
+    private func resolvedConcreteSource(for text: String) -> TranslationLanguageCode {
+        let configured = appState.translationSettings.sourceLanguage
+        if configured != .auto {
+            return configured
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? .japanese : AppleNativeTranslator.detectSourceLanguage(for: trimmed)
+    }
+
     private func refreshAppleAvailability() {
         let src = appState.translationSettings.sourceLanguage
         let dst = appState.translationSettings.targetLanguageCode
@@ -820,12 +486,41 @@ struct TranslationSettingsView: View {
     }
 
     private func runTest() {
+        let input = testModel.testInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return }
+
         testModel.isTesting = true
         testModel.testError = ""
         testModel.testOutput = ""
         testModel.testMeta = ""
+
+        if appState.translationSettings.engine == .appleNative {
+            let src = resolvedConcreteSource(for: input)
+            let dst = appState.translationSettings.targetLanguageCode
+            if src == dst {
+                testModel.isTesting = false
+                testModel.testOutput = input
+                testModel.testMeta = appState.t("源与目标语言相同", "Same language")
+                return
+            }
+            guard let srcLocale = src.localeLanguage, let dstLocale = dst.localeLanguage else {
+                testModel.isTesting = false
+                testModel.testError = HakuCore.TranslationError.unsupportedLanguagePair(source: src.rawValue, target: dst.rawValue).localizedMessage(appState.lang)
+                return
+            }
+            testModel.pendingAppleTestText = input
+            testModel.pendingAppleTestStart = CFAbsoluteTimeGetCurrent()
+            testModel.applePackHint = appState.t(
+                "正在通过 Apple 原生翻译会话处理（如首次使用该语言包，系统将提示下载）...",
+                "Running Apple Native translation session (macOS may prompt to download the pack on first use)..."
+            )
+            var cfg = TranslationSession.Configuration(source: srcLocale, target: dstLocale)
+            cfg.invalidate()
+            testModel.appleTestConfig = cfg
+            return
+        }
+
         let settings = appState.translationSettings
-        let input = testModel.testInput
         let lang = appState.lang
         Task {
             defer { testModel.isTesting = false }
@@ -842,6 +537,31 @@ struct TranslationSettingsView: View {
                     testModel.testError = txErr.localizedMessage(lang)
                 } else {
                     testModel.testError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func runGoogleFallbackTest(input: String, reason: String) {
+        let lang = appState.lang
+        var fallbackSettings = appState.translationSettings
+        fallbackSettings.engine = .googleTranslate
+        Task {
+            defer { testModel.isTesting = false }
+            do {
+                let orchestrator = UnifiedOnlineTranslator(settings: fallbackSettings)
+                let result = try await orchestrator.translate(input, context: "Game dialogue")
+                testModel.testOutput = result.text
+                testModel.testMeta = "\(OnlineTranslationEngine.googleTranslate.localizedShortBadge(lang)) · \(result.elapsedMs) ms" + L10n.t(" · 回退", " · Fallback", lang)
+                testModel.applePackHint = appState.t(
+                    "Apple 语言包尚未就绪，已按你的设置回退至 Google 在线。",
+                    "Apple language pack unavailable; fell back to Google per your setting."
+                )
+            } catch {
+                if let txErr = error as? HakuCore.TranslationError {
+                    testModel.testError = txErr.localizedMessage(lang)
+                } else {
+                    testModel.testError = "\(reason) · \(error.localizedDescription)"
                 }
             }
         }

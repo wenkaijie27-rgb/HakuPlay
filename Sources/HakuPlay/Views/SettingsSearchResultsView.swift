@@ -52,7 +52,7 @@ struct SettingsSearchResultsView: View {
 
     @ViewBuilder
     private func resultRow(for item: SettingsSearchDescriptor) -> some View {
-        let lockedByAdvancedToggle = item.isAdvanced && !appState.settings.showAdvancedDeveloperTools
+        let lockedByAdvancedToggle = false
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
