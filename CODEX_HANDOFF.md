@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-24 08:41 PST · 完成 Phase 15C.1：整合 `MAC_APP_CHANGE_GATE.md` + `APP_PROFILE.md`、彻底分离主窗口/设置/开发者职责、重构按游戏分类日志与三重自动清理策略、全新 3 步「AI 排障助手」（`0.9.6 build 35`，已本地提交，未推送 GitHub / 未发 Release）。** **26 个套件共 167 项单测全部通过（`0.978s`）**；5 项静态红线全过（零 `@State`、零 `runModal()`、零 `"Safari"`、零 `DiagnosticsAIView`、零过时设置路径）。**打包状态**：因本机 `dist/Playfolio.app`（PID `96480`）正在运行，依 [APP_PROFILE.md](APP_PROFILE.md) 禁止覆盖运行中的 `.app` 纪律，暂未重编覆盖 `dist/` 双包；请先退出运行中的 Playfolio 后再重建并执行 `lsregister -f`。
+
 **2026-12-24 06:21 PST · 完成 Phase 15C 原生游戏汉化工坊（`0.9.6 build 34`，本地提交，未推送 GitHub / 未发 Release）：落地上下文保留 `.playfolio-tl.md` 导出、自动术语表与分卷、专属大模型提示词、控制符完整性校验及 APFS CoW 无损副本回导（默认托管至 `TranslatedGames/`），首批覆盖 RPG Maker MV/MZ、Ren'Py、TyranoScript、ONScripter 与 HTML5/JSON 语言包。** 已严格对照 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 完成 10 维核查：同步更新顶部菜单栏（`工具 → 原生游戏汉化工坊...`）、`OnboardingView`、主窗口工作台 Tab 3、`AppState`（`registerTranslatedGameClone` / `revealTranslatedGamesFolder`）与 `SaveManager.translatedGamesRootURL`；切换游戏/目标语言立即清空旧扫描与校验态；原游戏目录全程只读永不修改。**25 个套件共 163 项单测全部通过（`1.880s`）**；零 `@State`、零 `runModal()`、零 `"Safari"`。下一步将重建规范路径双架构持久签名包并执行 `lsregister -f`；用户验收 15C 后进入 **Phase 15D**（RGSS Ruby Marshal / EasyRPG `.po` / 未加密 KiriKiri XP3）。
 
 **2026-12-24 05:22 PST · 完成 Phase 15B.3：正式落盘 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 并接入 [AGENTS.md](AGENTS.md)；按方案 A 重构为无边框单层 `NSGlassEffectView` 实时翻译浮窗（零双重描边、零交通灯）、取消全部盲切预设改为「默认全窗 + 游戏窗上直接框选（带高亮确认与缩放同步）」、目标窗口选即切焦并共进退、补齐刷新按钮与防陈旧译文状态机、迁移旧版 `autoFallbackToGoogleIfAppleUnavailable` 并加固 Google 冷却/POST 与同语种跳过（`0.9.5 build 33`，本地提交，未推送 GitHub / 未发 Release）。** **24 个套件共 158 项单测全部通过（`1.702s`）**；零 `@State`、零 `runModal()`、零 `"Safari"`、零 `CaptureRegionPreset`。将重建并验证规范路径 [dist/Playfolio.app](dist/Playfolio.app) 与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)，随后 `lsregister -f` 重新注册。
@@ -74,6 +76,36 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-24 08:41 PST · Phase 15C.1：Gate 2.0 整合 + 主窗/设置/开发者彻底分离 + 按游戏日志与三重清理 + 全新 AI 排障助手（`0.9.6 build 35`，本地提交，未推送 GitHub）
+
+- **用户需求与已确认决策**：① 同意将 [MAC_APP_CHANGE_GATE.md](MAC_APP_CHANGE_GATE.md) 接入 [AGENTS.md](AGENTS.md) 并把原清单收敛为 [APP_PROFILE.md](APP_PROFILE.md)；② 诊断日志自动清理默认值：**每款游戏 10 条 / 14 天过期 / 单条上限 5 MB**（均在设置中可调）；③ AI 排障助手新增全部 **8 个常见现象快捷标签** + 自由描述输入框。
+- **实际变更（文件与符号）**：
+  - 规范整合：新建 [APP_PROFILE.md](APP_PROFILE.md)，更新 [AGENTS.md](AGENTS.md)，将 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 改为兼容指引。
+  - [GameEngine.swift](Sources/HakuCore/Models/GameEngine.swift)：新增 `RuntimeBackend.localizedUserFacingName(_:)`（彻底消除 UI 中的 `wkWebView`/`microWine` 原始枚举名）。
+  - [SessionDiagnosticsStore.swift](Sources/HakuCore/Diagnostics/SessionDiagnosticsStore.swift)：新增 `DiagnosticRetentionPolicy`、`DiagnosticSessionOutcome`（正确区分 `手动停止` 与 `异常退出`）、`DiagnosticStorageStats`；改用按游戏子目录 `games/<slug>-<id>/<stamp>-<sid>/<slug>_<stamp>.log` 存放并兼容读取旧版 `sessions/`；落地三重清理（按游戏独立配额且优先保留异常退出、按天过期、单文件超限保留首尾并标记截断）；新增 `sessions(forGameID:)`、`readErrors(for:)`、`updateRetentionPolicy`、`pruneNow`、`deleteSession`、`clearAllSessions`、`storageStats`。
+  - [AIDiagnosticPromptBuilder.swift](Sources/HakuCore/Diagnostics/AIDiagnosticPromptBuilder.swift)：新增 8 枚举 `DiagnosticSymptom`、`AIDiagnosticContext.userSymptoms` / `userDescription`；全部 3 套 Prompt 模板将脱敏后的用户反馈置顶于日志与环境之前，并修正全部过时 UI 指引路径。
+  - [AppSettings.swift](Sources/HakuCore/Settings/AppSettings.swift)、[SettingsBackupCodec.swift](Sources/HakuCore/Settings/SettingsBackupCodec.swift)、[SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift)、[SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift)：新增持久化/备份/搜索/重置同步字段 `diagnosticLogMaxSessionsPerGame` / `diagnosticLogMaxAgeDays` / `diagnosticLogMaxSizeMB`；将 11 项运行组件默认参数搜索目标迁至 `advancedRuntimes`、`.showAdvancedDeveloperTools` 迁至 `diagnosticsAI`；移除死代码 `lockedByAdvancedToggle`；`resetGameplayDisplayOnlyToDefaults()` 不再触碰 `runtimeDefaults`，新增 `resetDeveloperAndLogsToDefaults()`。
+  - 删除旧重复视图 `Sources/HakuPlay/Views/DiagnosticsAIView.swift`。
+  - 新建 [AITroubleshooterView.swift](Sources/HakuPlay/Views/AITroubleshooterView.swift)（仅主窗口，零开发者配置）：去重游戏选择器、仅限该游戏的带时间戳运行日志选择器、状态摘要条、查看原文/Finder/删除单条日志、8 症状标签（可见 `checkmark.circle.fill`）+ 自由描述框、3 套 Prompt 模板与安全补丁 Diff 导入（`allowFallbackToLatestSession: false` 防串日志）。
+  - 新建 [DeveloperAndLogsSettingsView.swift](Sources/HakuPlay/Views/DeveloperAndLogsSettingsView.swift)（仅设置页，零 Prompt Studio 重复）：日志占用与路径、保留条数/过期天数/单文件上限、清理过期/清空全部（带确认弹窗）、本地只读 MCP、单游戏自定义环境变量/UserJS 开关、本地源码仓库路径、`--cli` 命令与「打开 AI 排障助手 ↗」链接。
+  - [AppState.swift](Sources/HakuPlay/AppState.swift)、[AITranslationStudioView.swift](Sources/HakuPlay/Views/AITranslationStudioView.swift)、[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)、[RuntimeManagerView.swift](Sources/HakuPlay/Views/RuntimeManagerView.swift)、[HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift)、[LaunchDiagnosticSheet.swift](Sources/HakuPlay/Views/LaunchDiagnosticSheet.swift)、[LogViewerSheet.swift](Sources/HakuPlay/Views/LogViewerSheet.swift)：完成主窗/设置/运行时管理彻底解耦（`SettingsView` 删除 212 行重复代码）、顶部 `工具` 菜单新增 `AI 排障助手...`、报错/日志弹窗新增直达 `在 AI 排障助手中打开`、`applyConfigurationState` 同步清理策略。
+  - [Info.plist](Resources/Info.plist)、[Info-Lite.plist](Resources/Info-Lite.plist)：升至 `0.9.6 / 35`。
+  - 新增 [Stage13DiagnosticsAndSeparationTests.swift](Tests/HakuCoreTests/Stage13DiagnosticsAndSeparationTests.swift)，更新 [Stage10SettingsRedesignTests.swift](Tests/HakuCoreTests/Stage10SettingsRedesignTests.swift)、[Stage7FoundationAndUndoTests.swift](Tests/HakuCoreTests/Stage7FoundationAndUndoTests.swift)、[Stage9AIDiagnosticsAndMCPTests.swift](Tests/HakuCoreTests/Stage9AIDiagnosticsAndMCPTests.swift)。
+- **`MAC_APP_CHANGE_GATE.md` 第五节核对记录**：
+  - 类型：新增功能（3 步 AI 排障助手与按游戏日志管理）、新增/移动设置项、改名/拆分/删除页面、修缺陷
+  - 自己补上的配套：顶部 `工具 → AI 排障助手...` 入口、报错/日志弹窗一键跳转、历史日志预览弹窗、单条/全部清理确认弹窗、设置搜索中英文关键词与原地调整、备份与 Undo/Redo 联动、无障碍名称与 `✓` 选中态、`allowFallbackToLatestSession: false` 防串日志
+  - 没做到或拿不准的：因 `dist/Playfolio.app`（PID `96480`）正在运行，未覆盖构建 `dist/` 双包；真机界面截图与 Intel 实机未验
+  - A1 通过 — 证据：[HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift) `工具 → AI 排障助手...`
+  - A3 通过 — 证据：[SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift) `.diagnosticLogRetention`、`Stage13DiagnosticsAndSeparationTests`
+  - C2/C3/C4 通过 — 证据：[AITroubleshooterView.swift](Sources/HakuPlay/Views/AITroubleshooterView.swift) 刷新/查看/删除、`allowFallbackToLatestSession: false` 切换游戏清空 `selectedSessionID`
+  - C7 通过 — 证据：删除单条日志与清空全部日志均有 `confirmationDialog` 且保护运行中会话
+  - D1/D4/D5 通过 — 证据：删除 `DiagnosticsAIView.swift`，`SettingsView.swift` 移除 212 行重复，备份与 `applyConfigurationState` 联动 `syncDiagnosticRetentionPolicy()`；`Stage10`/`Stage13` 测试全过
+  - E3/E6/H1–H3 通过 — 证据：全部 8 症状芯片、游戏/日志菜单、模板胶囊均含 `checkmark.circle.fill`/`✓` 与 `.accessibilityAddTraits(.isSelected)`；无 `wkWebView`/`microWine` 裸枚举展示；双语齐全
+  - I1/I2/I6 通过 — 证据：日志读写与清理均在 `SessionDiagnosticsStore.ioQueue` 异步执行；MCP 保持默认关闭且仅绑 `127.0.0.1`
+  - J1 通过 — 证据：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` **26 suites / 167 tests PASSED (`0.978s`)**；静态检查全过
+  - J2/J3 未验证 — 原因：本机 `dist/Playfolio.app`（PID `96480`）运行中未覆盖构建；无 Intel 真机；打算：用户退出旧进程后重建双架构持久签名包并核验
+- **回退方法**：`git revert <commit>`（不会影响用户游戏、存档与已存日志）。
 
 ### 2026-12-24 06:21 PST · Phase 15C：原生游戏汉化工坊（`0.9.6 build 34`，本地提交，未推送 GitHub）
 

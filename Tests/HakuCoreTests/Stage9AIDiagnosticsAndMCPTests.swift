@@ -391,7 +391,8 @@ struct Stage9AIDiagnosticsAndMCPTests {
         #expect(SettingsSearchCatalog.search("提示词", includeAdvanced: true).contains { $0.id == .aiPromptStudio })
         let basicMCP = SettingsSearchCatalog.search("MCP", includeAdvanced: false)
         #expect(!basicMCP.contains { $0.id == .localMCPServer })
-        #expect(basicMCP.contains { $0.id == .showAdvancedDeveloperTools })
+        // In Phase 15C.1, showAdvancedDeveloperTools moved to Developer & Logs (no longer gates MCP/Engine tabs)
+        #expect(SettingsSearchCatalog.search("环境变量", includeAdvanced: true).contains { $0.id == .showAdvancedDeveloperTools })
         // v0.9.3 regression: Chinese compound synonyms & scroll anchors
         #expect(SettingsSearchCatalog.search("自动检查更新", includeAdvanced: false).contains { $0.id == .autoCheckAppUpdates })
         #expect(SettingsSearchCatalog.search("检查更新", includeAdvanced: false).contains { $0.id == .autoCheckAppUpdates })

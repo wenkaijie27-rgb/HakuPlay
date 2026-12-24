@@ -42,6 +42,9 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
     public var showAdvancedDeveloperTools: Bool?
     public var localSourceRepoPath: String?
     public var enableLocalMCPServer: Bool?
+    public var diagnosticLogMaxSessionsPerGame: Int?
+    public var diagnosticLogMaxAgeDays: Int?
+    public var diagnosticLogMaxSizeMB: Int?
 
     public init(
         appLanguage: AppLanguage,
@@ -80,7 +83,10 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         runtimeDefaults: GlobalRuntimeDefaults? = nil,
         showAdvancedDeveloperTools: Bool? = nil,
         localSourceRepoPath: String? = nil,
-        enableLocalMCPServer: Bool? = nil
+        enableLocalMCPServer: Bool? = nil,
+        diagnosticLogMaxSessionsPerGame: Int? = nil,
+        diagnosticLogMaxAgeDays: Int? = nil,
+        diagnosticLogMaxSizeMB: Int? = nil
     ) {
         self.appLanguage = appLanguage
         self.appAppearanceMode = appAppearanceMode
@@ -122,6 +128,9 @@ public struct HakuPlaySettingsSnapshot: Codable, Equatable, Sendable {
         self.showAdvancedDeveloperTools = showAdvancedDeveloperTools
         self.localSourceRepoPath = localSourceRepoPath
         self.enableLocalMCPServer = enableLocalMCPServer
+        self.diagnosticLogMaxSessionsPerGame = diagnosticLogMaxSessionsPerGame
+        self.diagnosticLogMaxAgeDays = diagnosticLogMaxAgeDays
+        self.diagnosticLogMaxSizeMB = diagnosticLogMaxSizeMB
     }
 }
 
@@ -370,7 +379,10 @@ extension AppSettings {
             runtimeDefaults: runtimeDefaults,
             showAdvancedDeveloperTools: showAdvancedDeveloperTools,
             localSourceRepoPath: localSourceRepoPath.isEmpty ? nil : localSourceRepoPath,
-            enableLocalMCPServer: enableLocalMCPServer
+            enableLocalMCPServer: enableLocalMCPServer,
+            diagnosticLogMaxSessionsPerGame: diagnosticLogMaxSessionsPerGame,
+            diagnosticLogMaxAgeDays: diagnosticLogMaxAgeDays,
+            diagnosticLogMaxSizeMB: diagnosticLogMaxSizeMB
         )
     }
 
@@ -434,6 +446,15 @@ extension AppSettings {
         }
         if let mcp = snapshot.enableLocalMCPServer {
             enableLocalMCPServer = mcp
+        }
+        if let maxPerGame = snapshot.diagnosticLogMaxSessionsPerGame {
+            diagnosticLogMaxSessionsPerGame = maxPerGame
+        }
+        if let maxAge = snapshot.diagnosticLogMaxAgeDays {
+            diagnosticLogMaxAgeDays = maxAge
+        }
+        if let maxMB = snapshot.diagnosticLogMaxSizeMB {
+            diagnosticLogMaxSizeMB = maxMB
         }
         applyCatalogSources(snapshot.catalogSources)
     }

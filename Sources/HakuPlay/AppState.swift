@@ -24,7 +24,7 @@ public enum AIStudioTab: String, CaseIterable, Identifiable, Sendable {
     public func localizedTitle(_ lang: AppLanguage) -> String {
         switch self {
         case .liveTranslation: L10n.t("实时翻译与词典", "Live Translation & MTool", lang)
-        case .diagnosticsLLM: L10n.t("大模型排障与调试", "AI Diagnostics & LLM", lang)
+        case .diagnosticsLLM: L10n.t("AI 排障助手", "AI Troubleshooter", lang)
         case .nativeLocalization: L10n.t("原生游戏汉化", "Native Localization", lang)
         }
     }
@@ -67,7 +67,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .translationOCR: L10n.t("在线翻译", "Online Translation", lang)
         case .backupReset: L10n.t("备份与恢复", "Backup & Reset", lang)
         case .advancedRuntimes: L10n.t("引擎高级默认", "Engine Defaults", lang)
-        case .diagnosticsAI: L10n.t("开发者与 MCP", "Developer & MCP", lang)
+        case .diagnosticsAI: L10n.t("开发者与日志", "Developer & Logs", lang)
         }
     }
 
@@ -80,7 +80,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .translationOCR: "globe"
         case .backupReset: "externaldrive.badge.timemachine"
         case .advancedRuntimes: "cpu.fill"
-        case .diagnosticsAI: "terminal.fill"
+        case .diagnosticsAI: "wrench.and.screwdriver.fill"
         }
     }
 
@@ -90,8 +90,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
             [
                 L10n.t("界面语言（恢复跟随系统）", "Interface language (System)", lang),
                 L10n.t("外观模式与按钮悬停动效", "Appearance mode & hover style", lang),
-                L10n.t("关闭主窗后台常驻与退出确认", "Menu bar resident & quit confirmation", lang),
-                L10n.t("隐藏高级选项与诊断工具", "Hide Advanced & Diagnostic tools", lang)
+                L10n.t("关闭主窗后台常驻与退出确认", "Menu bar resident & quit confirmation", lang)
             ]
         case .updatesAndPermissions:
             [
@@ -108,7 +107,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
                 L10n.t("新游戏默认倍速、音量与静音", "Default launch speed, volume & mute", lang),
                 L10n.t("修改器前自动存档快照开关", "Auto-snapshot before Trainer edits", lang),
                 L10n.t("默认画面增强模式与上限", "Default enhancement mode & limit", lang),
-                L10n.t("游戏控制栏与运行组件默认参数", "Session bar layout & runtime defaults", lang)
+                L10n.t("游戏控制栏与运行态弹层布局", "Session bar & popup layout", lang)
             ]
         case .translationOCR:
             [
@@ -126,6 +125,8 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
             ]
         case .diagnosticsAI:
             [
+                L10n.t("诊断日志保留策略（10 条 / 14 天 / 5 MB）", "Log retention policy (10 runs / 14d / 5 MB)", lang),
+                L10n.t("隐藏单游戏配置中的自定义环境变量与注入脚本", "Hide custom env & UserJS in Game Config", lang),
                 L10n.t("清除本机源码仓库路径", "Clear local source repo path", lang),
                 L10n.t("关闭本地只读 MCP 服务", "Disable local read-only MCP server", lang)
             ]
@@ -240,6 +241,9 @@ public final class AppState {
     public let configUndoManager = AppConfigurationUndoManager()
     public var recentCheckpoints: [SettingsCheckpointInfo] = []
     public var recentDiagnosticSessions: [StoredDiagnosticSession] = []
+    public var diagnosticStorageStats: DiagnosticStorageStats = DiagnosticStorageStats()
+    public var pendingTroubleshooterGameID: UUID?
+    public var pendingTroubleshooterSessionID: UUID?
     public var settingsSearchQuery: String = ""
     public var pendingSettingsScrollTarget: String?
     public var selectedAdvancedEngineID: String?
@@ -294,7 +298,12 @@ public final class AppState {
     public init() {
         let saveMgr = SaveManager()
         let hw = HardwareProfile.current()
-        let diagStore = SessionDiagnosticsStore(rootURL: saveMgr.diagnosticsRootURL)
+        let initialPolicy = DiagnosticRetentionPolicy(
+            maxSessionsPerGame: settings.diagnosticLogMaxSessionsPerGame,
+            maxAgeDays: settings.diagnosticLogMaxAgeDays,
+            maxLogSizeMB: settings.diagnosticLogMaxSizeMB
+        )
+        let diagStore = SessionDiagnosticsStore(rootURL: saveMgr.diagnosticsRootURL, policy: initialPolicy)
         let localLauncher = RuntimeLauncher()
         let snapBox = self.mcpSnapshotBox
         let updateMgr = AppUpdateManager()
@@ -507,6 +516,14 @@ public final class AppState {
 
     public func openAIStudio(_ tab: AIStudioTab = .liveTranslation) {
         selectedAIStudioTab = tab
+        showMainWindow(section: .aiStudio)
+    }
+
+    public func openAITroubleshooter(gameID: UUID? = nil, sessionID: UUID? = nil) {
+        pendingTroubleshooterGameID = gameID
+        pendingTroubleshooterSessionID = sessionID
+        selectedAIStudioTab = .diagnosticsLLM
+        refreshDiagnosticSessions()
         showMainWindow(section: .aiStudio)
     }
 
@@ -1655,6 +1672,7 @@ public final class AppState {
         ocrController?.updateLanguage(settings.appLanguage)
         applyAppearanceAndHoverStyle()
         syncPopoverStudioFromSettings(force: true)
+        syncDiagnosticRetentionPolicy()
         syncMCPReadSnapshot()
         syncLocalMCPServerState()
         notifyPopoverLayoutChanged()
@@ -1782,8 +1800,8 @@ public final class AppState {
             enLabel = "Reset Engine Defaults"
         case .diagnosticsAI:
             scope = .advancedRuntime
-            zhLabel = "恢复「诊断与 AI 工具」默认设置"
-            enLabel = "Reset Diagnostics & AI defaults"
+            zhLabel = "恢复「开发者与日志」默认设置"
+            enLabel = "Reset Developer & Logs defaults"
         }
         createAutoCheckpoint(reason: zhLabel)
         recordSettingsChange(scope: scope, titleZh: zhLabel, titleEn: enLabel) {
@@ -1804,9 +1822,7 @@ public final class AppState {
                 settings.runtimeDefaults = GlobalRuntimeDefaults()
                 settings.flushPersistence()
             case .diagnosticsAI:
-                settings.localSourceRepoPath = ""
-                settings.enableLocalMCPServer = false
-                settings.flushPersistence()
+                settings.resetDeveloperAndLogsToDefaults()
             }
         }
         applyConfigurationState(currentConfigurationState())
@@ -1915,7 +1931,47 @@ public final class AppState {
     }
 
     public func refreshDiagnosticSessions() {
-        recentDiagnosticSessions = diagnosticsStore.listRecentSessions(limit: 30)
+        recentDiagnosticSessions = diagnosticsStore.listRecentSessions(limit: 200)
+        diagnosticStorageStats = diagnosticsStore.storageStats()
+    }
+
+    public func syncDiagnosticRetentionPolicy() {
+        let policy = DiagnosticRetentionPolicy(
+            maxSessionsPerGame: settings.diagnosticLogMaxSessionsPerGame,
+            maxAgeDays: settings.diagnosticLogMaxAgeDays,
+            maxLogSizeMB: settings.diagnosticLogMaxSizeMB
+        )
+        diagnosticsStore.updateRetentionPolicy(policy, pruneImmediately: true)
+        refreshDiagnosticSessions()
+    }
+
+    public func deleteDiagnosticSession(_ session: StoredDiagnosticSession) {
+        if diagnosticsStore.deleteSession(session) {
+            refreshDiagnosticSessions()
+            showToast(t("已删除该条运行日志", "Deleted diagnostic log"))
+        } else {
+            showToast(t("运行中的会话日志无法删除", "Cannot delete an active session log"))
+        }
+    }
+
+    public func pruneExpiredDiagnosticLogs() {
+        let policy = DiagnosticRetentionPolicy(
+            maxSessionsPerGame: settings.diagnosticLogMaxSessionsPerGame,
+            maxAgeDays: settings.diagnosticLogMaxAgeDays,
+            maxLogSizeMB: settings.diagnosticLogMaxSizeMB
+        )
+        diagnosticsStore.updateRetentionPolicy(policy, pruneImmediately: false)
+        let removed = diagnosticsStore.pruneNow()
+        refreshDiagnosticSessions()
+        flashSettingsNotice(removed > 0
+            ? t("已清理 \(removed) 条过期或超额日志", "Cleaned up \(removed) expired or excess log(s)")
+            : t("当前没有需要清理的旧日志", "No old logs need cleanup"))
+    }
+
+    public func clearAllDiagnosticLogs() {
+        let removed = diagnosticsStore.clearAllSessions()
+        refreshDiagnosticSessions()
+        flashSettingsNotice(t("已清空 \(removed) 条历史日志（运行中游戏不受影响）", "Cleared \(removed) archived log(s) (active games untouched)"))
     }
 
     public func syncLocalMCPServerState() {
@@ -1943,12 +1999,15 @@ public final class AppState {
         game: GameEntry? = nil,
         session: StoredDiagnosticSession? = nil,
         liveLogs: String? = nil,
-        filteredErrors: [String] = []
+        filteredErrors: [String] = [],
+        userSymptoms: [DiagnosticSymptom] = [],
+        userDescription: String = "",
+        allowFallbackToLatestSession: Bool = true
     ) -> AIDiagnosticPromptResult {
-        let resolvedSession = session ?? recentDiagnosticSessions.first ?? diagnosticsStore.latestSession()
+        let resolvedSession: StoredDiagnosticSession? = session ?? (allowFallbackToLatestSession ? (recentDiagnosticSessions.first ?? diagnosticsStore.latestSession()) : nil)
         let resolvedGame: GameEntry? = game ?? resolvedSession.flatMap { s in
             games.first(where: { $0.id == s.manifest.gameID })
-        } ?? games.first
+        } ?? (allowFallbackToLatestSession ? games.first : nil)
         let preview = resolvedGame.map { previewLaunchSummary(for: $0) }
         let localRepo = settings.localSourceRepoPath.trimmingCharacters(in: .whitespacesAndNewlines)
         let ctx = AIDiagnosticContext(
@@ -1967,6 +2026,8 @@ public final class AppState {
             runtimesRootPath: saveManager.runtimesRootURL.path,
             savesRootPath: saveManager.savesRootURL.path,
             localSourceRepoPath: localRepo.isEmpty ? nil : localRepo,
+            userSymptoms: userSymptoms,
+            userDescription: userDescription,
             language: lang
         )
         return AIDiagnosticPromptBuilder.build(template: template, context: ctx)
@@ -1977,14 +2038,20 @@ public final class AppState {
         game: GameEntry? = nil,
         session: StoredDiagnosticSession? = nil,
         liveLogs: String? = nil,
-        filteredErrors: [String] = []
+        filteredErrors: [String] = [],
+        userSymptoms: [DiagnosticSymptom] = [],
+        userDescription: String = "",
+        allowFallbackToLatestSession: Bool = true
     ) {
         let result = buildAIDiagnosticPrompt(
             template: template,
             game: game,
             session: session,
             liveLogs: liveLogs,
-            filteredErrors: filteredErrors
+            filteredErrors: filteredErrors,
+            userSymptoms: userSymptoms,
+            userDescription: userDescription,
+            allowFallbackToLatestSession: allowFallbackToLatestSession
         )
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(result.prompt, forType: .string)
@@ -2002,7 +2069,10 @@ public final class AppState {
     public func exportDiagnosticBundle(
         game: GameEntry? = nil,
         session: StoredDiagnosticSession? = nil,
-        liveLogs: String? = nil
+        liveLogs: String? = nil,
+        userSymptoms: [DiagnosticSymptom] = [],
+        userDescription: String = "",
+        allowFallbackToLatestSession: Bool = true
     ) {
         let panel = NSSavePanel()
         panel.title = t("导出脱敏诊断包 (.zip)", "Export Redacted Diagnostic Bundle (.zip)")
@@ -2014,10 +2084,10 @@ public final class AppState {
             guard response == .OK, let url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let resolvedSession = session ?? self.recentDiagnosticSessions.first ?? self.diagnosticsStore.latestSession()
+                let resolvedSession = session ?? (allowFallbackToLatestSession ? (self.recentDiagnosticSessions.first ?? self.diagnosticsStore.latestSession()) : nil)
                 let resolvedGame: GameEntry? = game ?? resolvedSession.flatMap { s in
                     self.games.first(where: { $0.id == s.manifest.gameID })
-                } ?? self.games.first
+                } ?? (allowFallbackToLatestSession ? self.games.first : nil)
                 let preview = resolvedGame.map { self.previewLaunchSummary(for: $0) }
                 let localRepo = self.settings.localSourceRepoPath.trimmingCharacters(in: .whitespacesAndNewlines)
                 let ctx = AIDiagnosticContext(
@@ -2036,11 +2106,13 @@ public final class AppState {
                     runtimesRootPath: self.saveManager.runtimesRootURL.path,
                     savesRootPath: self.saveManager.savesRootURL.path,
                     localSourceRepoPath: localRepo.isEmpty ? nil : localRepo,
+                    userSymptoms: userSymptoms,
+                    userDescription: userDescription,
                     language: self.lang
                 )
                 do {
                     try AIDiagnosticPromptBuilder.exportDiagnosticBundle(context: ctx, store: self.diagnosticsStore, to: url)
-                    self.flashSettingsNotice(self.t("已导出诊断包：\(url.lastPathComponent)", "Exported bundle: \(url.lastPathComponent)"))
+                    self.showToast(self.t("已导出诊断包：\(url.lastPathComponent)", "Exported bundle: \(url.lastPathComponent)"))
                 } catch {
                     self.bannerError = error.localizedDescription
                 }

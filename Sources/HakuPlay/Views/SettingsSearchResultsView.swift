@@ -52,7 +52,6 @@ struct SettingsSearchResultsView: View {
 
     @ViewBuilder
     private func resultRow(for item: SettingsSearchDescriptor) -> some View {
-        let lockedByAdvancedToggle = false
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -81,20 +80,7 @@ struct SettingsSearchResultsView: View {
 
             Spacer(minLength: 10)
 
-            if lockedByAdvancedToggle {
-                Button(t("开启高级模式", "Enable Advanced")) {
-                    appState.recordSettingsChange(
-                        scope: .general,
-                        titleZh: "显示高级设置与开发者工具",
-                        titleEn: "Show Advanced & Developer Tools", notifyInline: true) {
-                        appState.settings.showAdvancedDeveloperTools = true
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            } else {
-                inlineControl(for: item.id)
-            }
+            inlineControl(for: item.id)
 
             Button {
                 jumpTo(item: item)
@@ -104,7 +90,7 @@ struct SettingsSearchResultsView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help(t("前往所在设置页", "Go to containing tab"))
+            .help(t("前往所在页面", "Go to containing view"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -525,7 +511,7 @@ struct SettingsSearchResultsView: View {
             HakuToggleSwitch(isOn: Binding(
                 get: { appState.settings.showAdvancedDeveloperTools },
                 set: { val in
-                    appState.recordSettingsChange(scope: .general, titleZh: "显示高级设置与开发者工具", titleEn: "Show Advanced & Developer Tools", notifyInline: true) {
+                    appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换单游戏开发者字段显示", titleEn: "Toggle Custom Env & UserJS", notifyInline: true) {
                         appState.settings.showAdvancedDeveloperTools = val
                     }
                 }
@@ -537,6 +523,23 @@ struct SettingsSearchResultsView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+
+        case .diagnosticLogRetention:
+            Menu {
+                ForEach([3, 5, 10, 20, 50], id: \.self) { count in
+                    let active = appState.settings.diagnosticLogMaxSessionsPerGame == count
+                    Button((active ? "✓  " : "    ") + t("每款游戏 \(count) 条", "\(count) per game")) {
+                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改每游戏日志保留条数", titleEn: "Change Per-Game Log Limit", notifyInline: true) {
+                            appState.settings.diagnosticLogMaxSessionsPerGame = count
+                        }
+                        appState.syncDiagnosticRetentionPolicy()
+                    }
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            } label: {
+                Text(t("\(appState.settings.diagnosticLogMaxSessionsPerGame) 条/游戏", "\(appState.settings.diagnosticLogMaxSessionsPerGame)/game"))
+            }
+            .fixedSize()
 
         case .webMissingImageGuard:
             HakuToggleSwitch(isOn: Binding(
@@ -629,15 +632,15 @@ struct SettingsSearchResultsView: View {
             ))
 
         case .aiPromptStudio:
-            Button(t("复制最新 Prompt", "Copy Latest Prompt")) {
-                appState.copyAIDiagnosticPrompt(template: .guideMe)
+            Button(t("打开 AI 排障助手", "Open Troubleshooter")) {
+                appState.openAIStudio(.diagnosticsLLM)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
 
         case .aiFixPatchImport:
-            Button(t("前往导入...", "Open Studio...")) {
-                jumpTo(item: SettingsSearchCatalog.allItems.first(where: { $0.id == .aiFixPatchImport }))
+            Button(t("前往导入...", "Open Troubleshooter...")) {
+                appState.openAIStudio(.diagnosticsLLM)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -658,6 +661,10 @@ struct SettingsSearchResultsView: View {
     private func jumpTo(item: SettingsSearchDescriptor?) {
         guard let item else { return }
         appState.settingsSearchQuery = ""
+        if item.id == .aiPromptStudio || item.id == .aiFixPatchImport {
+            appState.openAIStudio(.diagnosticsLLM)
+            return
+        }
         if let tab = SettingsTab(rawValue: item.targetSection) {
             let anchor = item.id.scrollAnchorID
             if tab == .advancedRuntimes && anchor.hasPrefix("engine-") {

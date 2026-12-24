@@ -49,6 +49,53 @@ public enum AIDiagnosticPromptTemplate: String, CaseIterable, Identifiable, Send
     }
 }
 
+public enum DiagnosticSymptom: String, CaseIterable, Identifiable, Codable, Sendable {
+    case cannotLaunchOrCrash
+    case blackScreenOrMissingVisual
+    case stutterOrLowFPS
+    case audioIssue
+    case garbledTextOrFont
+    case inputOrCursorIssue
+    case saveOrLoadIssue
+    case blurryOrScalingIssue
+
+    public var id: String { rawValue }
+
+    public func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .cannotLaunchOrCrash:
+            return L10n.t("打不开 / 秒闪退", "Won't Launch / Instant Crash", lang)
+        case .blackScreenOrMissingVisual:
+            return L10n.t("黑屏 / 白屏 / 画面缺失", "Black/White Screen / Missing Visuals", lang)
+        case .stutterOrLowFPS:
+            return L10n.t("卡顿 / 掉帧", "Stutter / Low FPS", lang)
+        case .audioIssue:
+            return L10n.t("无声音 / 音频异常", "No Audio / Sound Glitch", lang)
+        case .garbledTextOrFont:
+            return L10n.t("文字乱码 / 字体缺字", "Garbled Text / Missing Fonts", lang)
+        case .inputOrCursorIssue:
+            return L10n.t("鼠标 / 手柄不跟手", "Mouse / Controller Input Issue", lang)
+        case .saveOrLoadIssue:
+            return L10n.t("存档 / 读档异常", "Save / Load Failure", lang)
+        case .blurryOrScalingIssue:
+            return L10n.t("画面模糊 / 缩放异常", "Blurry / Scaling Issue", lang)
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .cannotLaunchOrCrash: "bolt.slash.fill"
+        case .blackScreenOrMissingVisual: "rectangle.slash.fill"
+        case .stutterOrLowFPS: "tortoise.fill"
+        case .audioIssue: "speaker.slash.fill"
+        case .garbledTextOrFont: "character.textbox"
+        case .inputOrCursorIssue: "cursorarrow.click.badge.clock"
+        case .saveOrLoadIssue: "externaldrive.badge.xmark"
+        case .blurryOrScalingIssue: "viewfinder.trianglebadge.exclamationmark"
+        }
+    }
+}
+
 public struct AIDiagnosticContext: Sendable {
     public var game: GameEntry?
     public var session: StoredDiagnosticSession?
@@ -65,6 +112,8 @@ public struct AIDiagnosticContext: Sendable {
     public var runtimesRootPath: String
     public var savesRootPath: String
     public var localSourceRepoPath: String?
+    public var userSymptoms: [DiagnosticSymptom]
+    public var userDescription: String
     public var language: AppLanguage
 
     public init(
@@ -83,6 +132,8 @@ public struct AIDiagnosticContext: Sendable {
         runtimesRootPath: String,
         savesRootPath: String,
         localSourceRepoPath: String? = nil,
+        userSymptoms: [DiagnosticSymptom] = [],
+        userDescription: String = "",
         language: AppLanguage = .zhHans
     ) {
         self.game = game
@@ -100,6 +151,8 @@ public struct AIDiagnosticContext: Sendable {
         self.runtimesRootPath = runtimesRootPath
         self.savesRootPath = savesRootPath
         self.localSourceRepoPath = localSourceRepoPath
+        self.userSymptoms = userSymptoms
+        self.userDescription = userDescription
         self.language = language
     }
 }
@@ -272,11 +325,33 @@ public enum AIDiagnosticPromptBuilder {
         let redactedErrors = rawErrors.prefix(25).map { SensitiveDataRedactor.redact($0) }
 
         let exitDesc: String = {
-            guard let m = manifest else { return "N/A" }
-            if let code = m.exitCode {
-                return m.wasTerminatedByUser ? "Exit \(code) (stopped by user)" : "Exit \(code)"
+            guard let session = context.session else { return L10n.t("未附带历史运行记录（仅凭当前配置排查）", "No run log attached (config-only)", lang) }
+            let outcome = session.outcome.localizedBadge(lang)
+            let time = session.formattedExactTimestamp()
+            let duration = session.formattedDuration(lang)
+            return "\(outcome) · \(time) · \(duration)"
+        }()
+
+        let userFeedbackBlock: String = {
+            let trimmedDesc = SensitiveDataRedactor.redact(context.userDescription.trimmingCharacters(in: .whitespacesAndNewlines))
+            let hasSymptoms = !context.userSymptoms.isEmpty
+            let hasDesc = !trimmedDesc.isEmpty
+            if !hasSymptoms && !hasDesc {
+                return L10n.t(
+                    "（用户未勾选现象标签或填写补充描述，请结合退出状态与日志排查。）",
+                    "(No symptom tags or custom description provided; diagnose from exit status and logs.)",
+                    lang
+                )
             }
-            return "Running / Unknown"
+            var lines: [String] = []
+            if hasSymptoms {
+                let tags = context.userSymptoms.map { $0.localizedTitle(lang) }.joined(separator: "、")
+                lines.append(L10n.t("- 已勾选现象：\(tags)", "- Reported Symptoms: \(tags)", lang))
+            }
+            if hasDesc {
+                lines.append(L10n.t("- 用户原话描述：\n  \(trimmedDesc.replacingOccurrences(of: "\n", with: "\n  "))", "- User Description:\n  \(trimmedDesc.replacingOccurrences(of: "\n", with: "\n  "))", lang))
+            }
+            return lines.joined(separator: "\n")
         }()
 
         let memoryGB = String(format: "%.1f GB", Double(ProcessInfo.processInfo.physicalMemory) / (1024.0 * 1024.0 * 1024.0))
@@ -334,6 +409,7 @@ public enum AIDiagnosticPromptBuilder {
                 rosetta: rosetta,
                 memoryGB: memoryGB,
                 exitDesc: exitDesc,
+                userFeedbackBlock: userFeedbackBlock,
                 configBlock: configBlock,
                 errorBlock: errorBlock,
                 logBlock: logBlock,
@@ -352,6 +428,7 @@ public enum AIDiagnosticPromptBuilder {
                 rosetta: rosetta,
                 memoryGB: memoryGB,
                 exitDesc: exitDesc,
+                userFeedbackBlock: userFeedbackBlock,
                 configBlock: configBlock,
                 errorBlock: errorBlock,
                 logBlock: logBlock,
@@ -368,6 +445,7 @@ public enum AIDiagnosticPromptBuilder {
                 rosetta: rosetta,
                 memoryGB: memoryGB,
                 exitDesc: exitDesc,
+                userFeedbackBlock: userFeedbackBlock,
                 configBlock: configBlock,
                 errorBlock: errorBlock,
                 logBlock: logBlock,
@@ -394,7 +472,7 @@ public enum AIDiagnosticPromptBuilder {
     }
 
     private nonisolated static func uiNavigationHint(for backend: RuntimeBackend?, lang: AppLanguage) -> String {
-        let base = "游戏库 → 游戏卡片 ⚙ 游戏配置 (Game Configuration) | 设置与弹窗 (⌘,) → 常规与生命周期 → 显示高级设置与开发者工具 → 高级引擎 (Advanced Engines)"
+        let base = "游戏库 → 游戏卡片 ⚙ 游戏配置 (Game Configuration) | 设置 (⌘,) → 高级 → 引擎高级默认 (Engine Defaults)"
         switch backend {
         case .wkWebView:
             return "\(base)\n- 可调项：切换后端 (WKWebView / NW.js)、缺失图片守卫 (enableMissingImageGuard)、音频兄弟回退 (enableAudioSiblingFallback)"
@@ -429,25 +507,31 @@ public enum AIDiagnosticPromptBuilder {
         rosetta: String,
         memoryGB: String,
         exitDesc: String,
+        userFeedbackBlock: String,
         configBlock: String,
         errorBlock: String,
         logBlock: String,
         uiPaths: String
     ) -> String {
         let gameIDStr = context.game?.id.uuidString ?? context.session?.manifest.gameID.uuidString ?? "<UUID>"
+        let logFileName = context.session?.manifest.runtimeLogFileName ?? "（无）"
         return """
-        你是 Playfolio（macOS 原生多引擎 Windows / 独立游戏启动器）的排障专家。请根据下方脱敏后的诊断信息，判断最可能的根因，并**用简体中文逐步指导我调整设置**。
+        你是 Playfolio（macOS 原生多引擎 Windows / 独立游戏启动器）的排障专家。请优先围绕我描述的现象，结合下方脱敏后的运行记录与配置，判断最可能的根因，并**用简体中文逐步指导我调整设置**。
+
+        ## 用户描述的问题现象（请优先针对此排查）
+        \(userFeedbackBlock)
 
         ## 环境与版本
         - 应用：\(PlayfolioBrand.name) v\(context.appVersion) (build \(context.appBuild)) · Commit `\(context.gitCommit)`
         - 系统与硬件：macOS \(context.hardware.osVersionString) · \(arch) · RAM \(memoryGB) · Rosetta 2: \(rosetta)
         - 开源仓库：\(context.gitRepoURL)
 
-        ## 目标游戏与结果
+        ## 目标游戏与本次运行记录
         - 游戏：\(gameTitle) (ID: `\(gameIDStr)`)
         - 引擎 / 当前后端：\(gameEngine) / `\(backendLabel)`
         - 游戏目录：`\(gameRootPath)`
-        - 退出状态：\(exitDesc)
+        - 所选日志：`\(logFileName)`
+        - 运行结果：\(exitDesc)
 
         ## 当前生效配置
         \(configBlock)
@@ -464,9 +548,9 @@ public enum AIDiagnosticPromptBuilder {
         \(uiPaths)
 
         ## 输出要求
-        1. 先用 2–3 句话说明最可能的根因（区分是游戏自身缺文件/插件、运行库兼容问题，还是 Playfolio 宿主问题）。
+        1. **先直接回应我反馈的问题现象**：用 2–3 句话说明最可能的根因（区分是游戏自身缺文件/插件、运行库兼容问题，还是 Playfolio 宿主问题）。
         2. 给出按优先级排序的操作步骤（先做可逆、风险最低的调整）。
-        3. 如果可以通过修改安全配置解决，请在回复末尾额外附带一个可直接粘贴到 Playfolio「设置 → 诊断与 AI 助手 → 粘贴 / 导入 AI 修复方案」中的 `playfolio-fix.json` 代码块（`schemaVersion` 必须为 `1`，**禁止**包含 `dllOverrides`、`customArguments`、`executablePath`、`customUserScript` 或任何 shell 命令）：
+        3. 如果可以通过修改安全配置解决，请在回复末尾额外附带一个可直接粘贴到 Playfolio「主窗口 → AI 与翻译工作台 → AI 排障助手 → 粘贴 / 导入 AI 修复方案」中的 `playfolio-fix.json` 代码块（`schemaVersion` 必须为 `1`，**禁止**包含 `dllOverrides`、`customArguments`、`executablePath`、`customUserScript` 或任何 shell 命令）：
 
         ```json
         {
@@ -495,6 +579,7 @@ public enum AIDiagnosticPromptBuilder {
         rosetta: String,
         memoryGB: String,
         exitDesc: String,
+        userFeedbackBlock: String,
         configBlock: String,
         errorBlock: String,
         logBlock: String,
@@ -515,6 +600,9 @@ public enum AIDiagnosticPromptBuilder {
 
         return """
         You are a local macOS / Swift / game-engine debugging agent inspecting a **Playfolio** game launch issue.
+
+        ## User-Reported Issue (Investigate This First)
+        \(userFeedbackBlock)
 
         ## Safety Constraints (STRICT)
         - Start in **read-only analysis mode**.
@@ -561,7 +649,7 @@ public enum AIDiagnosticPromptBuilder {
         ```
 
         ## Task
-        1. Inspect the manifest, runtime log, and relevant source files above.
+        1. Investigate the user-reported issue first, cross-checking the manifest, runtime log, and relevant source files above.
         2. Identify the root cause (game asset/plugin defect vs runtime config vs Playfolio host bug).
         3. Output either:
            - A safe `playfolio-fix.json` (`schemaVersion: 1`) validated by `--cli validate-patch`, OR
@@ -578,6 +666,7 @@ public enum AIDiagnosticPromptBuilder {
         rosetta: String,
         memoryGB: String,
         exitDesc: String,
+        userFeedbackBlock: String,
         configBlock: String,
         errorBlock: String,
         logBlock: String,
@@ -586,14 +675,17 @@ public enum AIDiagnosticPromptBuilder {
         let refs = sourceURLs.map { "- \($0)" }.joined(separator: "\n")
         return """
         ### Summary
-        Game launch / compatibility issue with **\(gameTitle)** on Playfolio v\(context.appVersion) (build \(context.appBuild)).
+        Issue with **\(gameTitle)** on Playfolio v\(context.appVersion) (build \(context.appBuild)).
+
+        ### User-Reported Symptoms
+        \(userFeedbackBlock)
 
         ### Environment
         - **App**: \(PlayfolioBrand.name) v\(context.appVersion) (build \(context.appBuild)) · commit `\(context.gitCommit)`
         - **OS**: macOS \(context.hardware.osVersionString)
         - **Hardware**: \(arch) · RAM \(memoryGB) · Rosetta 2: \(rosetta)
         - **Engine / Backend**: \(gameEngine) / `\(backendLabel)`
-        - **Exit Status**: \(exitDesc)
+        - **Run Result**: \(exitDesc)
 
         ### Effective Configuration (Redacted)
         \(configBlock)
@@ -608,7 +700,7 @@ public enum AIDiagnosticPromptBuilder {
 
         ### Reproduction Steps
         1. Import/launch **\(gameTitle)** using `\(backendLabel)`.
-        2. Observe the error above.
+        2. Observe the symptoms described above.
 
         ### Suspected Source References
         \(refs)

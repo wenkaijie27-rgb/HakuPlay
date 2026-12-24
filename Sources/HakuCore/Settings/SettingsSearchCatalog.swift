@@ -53,6 +53,7 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
     case nwjsIsolateProfile
     case nwjsDisableGPU
     case diagnosticsFolder
+    case diagnosticLogRetention
     case aiPromptStudio
     case aiFixPatchImport
     case localMCPServer
@@ -73,8 +74,9 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
         case .autoSnapshotBeforeTrainer: "section-snapshot-safety"
         case .sessionLayoutJump: "section-session-layout"
         case .wineGraphicsBackend, .winePrefixMode, .wineWindowsVersion, .wineMouseWarpOverride,
-             .wineEnableESync, .wineEnableRetinaMode, .easyRPGPauseOnFocusLost, .easyRPGVSync,
-             .mkxpZSmoothScaling, .mkxpZVSync, .mkxpZFixedAspectRatio: "section-runtime-defaults"
+             .wineEnableESync, .wineEnableRetinaMode: "engine-microWine"
+        case .easyRPGPauseOnFocusLost, .easyRPGVSync: "engine-easyRPG"
+        case .mkxpZSmoothScaling, .mkxpZVSync, .mkxpZFixedAspectRatio: "engine-mkxpZ"
         case .onlineTranslationEngine, .liveTranslationFallback, .translationPageJump: "section-translation"
         case .showAdvancedDeveloperTools: "section-advanced-toggle"
         case .webMissingImageGuard, .webAudioSiblingFallback: "engine-wkWebView"
@@ -83,7 +85,8 @@ public enum SettingsSearchItemID: String, CaseIterable, Identifiable, Sendable {
         case .kirikiriHighDPI: "engine-kirikiriSDL2"
         case .onscripterFontOutline: "engine-onscripterYuri"
         case .nwjsIsolateProfile, .nwjsDisableGPU: "engine-nwjs"
-        case .diagnosticsFolder, .aiPromptStudio, .aiFixPatchImport: "section-ai-studio"
+        case .diagnosticsFolder, .diagnosticLogRetention: "section-diagnostics-logs"
+        case .aiPromptStudio, .aiFixPatchImport: "section-ai-studio"
         case .localMCPServer: "section-local-mcp"
         }
     }
@@ -301,105 +304,105 @@ public enum SettingsSearchCatalog {
             keywords: ["session", "bar", "control", "layout", "控制条", "状态栏", "布局"],
             isAdvanced: false, targetSection: "gameplayDisplay"
         ),
-        // Runtime Defaults
+        // Runtime Defaults (single source of truth: Engine Defaults tab)
         SettingsSearchDescriptor(
             id: .wineGraphicsBackend,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · Micro-Wine", categoryEn: "Engine Defaults · Micro-Wine",
             titleZh: "Micro-Wine 默认图形后端", titleEn: "Micro-Wine Default Graphics Backend",
             subtitleZh: "Auto / DXMT (D3D11→Metal) / WineD3D",
             subtitleEn: "Auto / DXMT (D3D11→Metal) / WineD3D",
             keywords: ["wine", "dxmt", "wined3d", "metal", "d3d11", "graphics", "图形", "后端", "兼容层"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .winePrefixMode,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · Micro-Wine", categoryEn: "Engine Defaults · Micro-Wine",
             titleZh: "Micro-Wine 默认容器模式", titleEn: "Micro-Wine Default Container Mode",
             subtitleZh: "共享容器 / 每游戏独立隔离容器",
             subtitleEn: "Shared Prefix / Per-Game Isolated Prefix",
             keywords: ["wine", "prefix", "container", "isolated", "shared", "容器", "前缀", "隔离", "共享"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .wineWindowsVersion,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · Micro-Wine", categoryEn: "Engine Defaults · Micro-Wine",
             titleZh: "Micro-Wine 默认 Windows 版本", titleEn: "Micro-Wine Default Windows Version",
             subtitleZh: "Windows 10 / 7 / XP",
             subtitleEn: "Windows 10 / 7 / XP",
             keywords: ["wine", "windows", "win10", "win7", "winxp", "版本"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .wineMouseWarpOverride,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · Micro-Wine", categoryEn: "Engine Defaults · Micro-Wine",
             titleZh: "Micro-Wine 默认指针回中 (MouseWarp)", titleEn: "Micro-Wine Default Mouse Warp",
             subtitleZh: "禁用回中 / 强制锁窗",
             subtitleEn: "Disable / Force Warp",
             keywords: ["wine", "mouse", "warp", "dinput", "cursor", "鼠标", "指针", "回中"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .wineEnableESync,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · Micro-Wine", categoryEn: "Engine Defaults · Micro-Wine",
             titleZh: "Micro-Wine 默认 ESync", titleEn: "Micro-Wine Default ESync",
             subtitleZh: "提升多线程同步性能",
             subtitleEn: "Improves multithreaded synchronization performance",
             keywords: ["wine", "esync", "sync", "performance", "同步", "性能"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .wineEnableRetinaMode,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · Micro-Wine", categoryEn: "Engine Defaults · Micro-Wine",
             titleZh: "Micro-Wine 默认 Retina HiDPI", titleEn: "Micro-Wine Default Retina HiDPI",
             subtitleZh: "在 HiDPI 屏幕启用原生高分模式",
             subtitleEn: "Enable native high-DPI mode on Retina displays",
             keywords: ["wine", "retina", "hidpi", "dpi", "缩放", "高分"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .easyRPGPauseOnFocusLost,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · EasyRPG", categoryEn: "Engine Defaults · EasyRPG",
             titleZh: "EasyRPG 失焦自动暂停", titleEn: "EasyRPG Pause When Unfocused",
             subtitleZh: "切到其他窗口时自动暂停 RPG Maker 2000/2003",
             subtitleEn: "Pause RPG Maker 2000/2003 games when unfocused",
             keywords: ["easyrpg", "pause", "focus", "2000", "2003", "暂停", "失焦"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .easyRPGVSync,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · EasyRPG", categoryEn: "Engine Defaults · EasyRPG",
             titleZh: "EasyRPG VSync 垂直同步", titleEn: "EasyRPG VSync",
             subtitleZh: "避免画面撕裂",
             subtitleEn: "Prevent frame tearing in EasyRPG",
             keywords: ["easyrpg", "vsync", "sync", "tearing", "垂直同步"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .mkxpZSmoothScaling,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · mkxp-z", categoryEn: "Engine Defaults · mkxp-z",
             titleZh: "mkxp-z 平滑采样", titleEn: "mkxp-z Smooth Scaling",
             subtitleZh: "RGSS1/2/3 双线性平滑缩放",
             subtitleEn: "Bilinear smooth scaling for RGSS1/2/3",
             keywords: ["mkxp", "rgss", "smooth", "scaling", "采样", "缩放", "平滑"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .mkxpZVSync,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · mkxp-z", categoryEn: "Engine Defaults · mkxp-z",
             titleZh: "mkxp-z VSync 垂直同步", titleEn: "mkxp-z VSync",
             subtitleZh: "RGSS1/2/3 垂直同步",
             subtitleEn: "Vertical sync for RGSS1/2/3",
             keywords: ["mkxp", "rgss", "vsync", "垂直同步"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         SettingsSearchDescriptor(
             id: .mkxpZFixedAspectRatio,
-            categoryZh: "游玩与画质", categoryEn: "Gameplay & Display",
+            categoryZh: "引擎高级默认 · mkxp-z", categoryEn: "Engine Defaults · mkxp-z",
             titleZh: "mkxp-z 锁定纵横比", titleEn: "mkxp-z Fixed Aspect Ratio",
             subtitleZh: "缩放窗口时保持原始比例不拉伸",
             subtitleEn: "Preserve original aspect ratio when resizing",
             keywords: ["mkxp", "rgss", "aspect", "ratio", "比例", "拉伸"],
-            isAdvanced: false, targetSection: "gameplayDisplay"
+            isAdvanced: true, targetSection: "advancedRuntimes"
         ),
         // Translation & OCR
         SettingsSearchDescriptor(
@@ -432,12 +435,12 @@ public enum SettingsSearchCatalog {
         // Advanced & Developer Tools
         SettingsSearchDescriptor(
             id: .showAdvancedDeveloperTools,
-            categoryZh: "通用", categoryEn: "General",
-            titleZh: "显示额外底层技术参数", titleEn: "Show Extra Technical Details",
-            subtitleZh: "控制界面内额外的底层调试字段；高级与诊断分页常驻侧栏",
-            subtitleEn: "Shows extra low-level debug fields; Advanced & MCP tabs stay visible in sidebar",
-            keywords: ["advanced", "developer", "debug", "ai", "prompt", "mcp", "cli", "高级", "开发者", "调试", "日志", "诊断", "高级设置", "开发者工具", "本地mcp"],
-            isAdvanced: false, targetSection: "general"
+            categoryZh: "开发者与日志", categoryEn: "Developer & Logs",
+            titleZh: "在游戏配置中显示自定义环境变量与注入脚本", titleEn: "Show Custom Env & UserJS in Game Config",
+            subtitleZh: "仅在单游戏「游戏配置」弹窗中展开底层环境变量与 UserJS 编辑框",
+            subtitleEn: "Reveals custom environment variables and UserJS fields inside Game Configuration",
+            keywords: ["advanced", "developer", "debug", "env", "userjs", "script", "高级", "开发者", "调试", "环境变量", "脚本"],
+            isAdvanced: true, targetSection: "diagnosticsAI"
         ),
         SettingsSearchDescriptor(
             id: .webMissingImageGuard,
@@ -522,34 +525,43 @@ public enum SettingsSearchCatalog {
         ),
         SettingsSearchDescriptor(
             id: .diagnosticsFolder,
-            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
-            titleZh: "持久化诊断黑匣子目录", titleEn: "Persistent Diagnostics Black-Box Folder",
-            subtitleZh: "查看最近 30 次游戏会话的 manifest.json、runtime.log 与 errors.json",
-            subtitleEn: "Browse manifest.json, runtime.log & errors.json for the last 30 sessions",
+            categoryZh: "开发者与日志", categoryEn: "Developer & Logs",
+            titleZh: "诊断日志目录（按游戏分类存放）", titleEn: "Diagnostics Log Folder (Per-Game)",
+            subtitleZh: "按游戏子目录保存带时间戳日志，支持自动清理与手动删除",
+            subtitleEn: "Stores timestamped logs per game with auto-pruning and manual cleanup",
             keywords: ["diagnostics", "log", "crash", "manifest", "errors", "黑匣子", "诊断", "日志", "崩溃"],
             isAdvanced: true, targetSection: "diagnosticsAI"
         ),
         SettingsSearchDescriptor(
-            id: .aiPromptStudio,
-            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
-            titleZh: "AI 排障提示词工作台 (Prompt Studio)", titleEn: "AI Diagnostic Prompt Studio",
-            subtitleZh: "一键复制含真实路径、源码链接与脱敏日志的排障提示词",
-            subtitleEn: "Copy curated troubleshooting prompts with local paths, pinned source URLs & redacted logs",
-            keywords: ["ai", "prompt", "llm", "chatgpt", "gemini", "claude", "codex", "antigravity", "提示词", "排障", "大模型"],
+            id: .diagnosticLogRetention,
+            categoryZh: "开发者与日志", categoryEn: "Developer & Logs",
+            titleZh: "日志自动清理与保留策略", titleEn: "Log Retention & Auto-Cleanup Policy",
+            subtitleZh: "设置每款游戏保留条数（默认 10）、过期天数（默认 14 天）与单文件上限（默认 5 MB）",
+            subtitleEn: "Configure per-game log count (10), retention days (14), and max file size (5 MB)",
+            keywords: ["log", "retention", "clean", "prune", "expire", "size", "delete", "日志", "清理", "自动删除", "保留", "上限", "过期"],
             isAdvanced: true, targetSection: "diagnosticsAI"
+        ),
+        SettingsSearchDescriptor(
+            id: .aiPromptStudio,
+            categoryZh: "开发者与日志", categoryEn: "Developer & Logs",
+            titleZh: "AI 排障助手（主窗口）", titleEn: "AI Troubleshooter (Main Window)",
+            subtitleZh: "按游戏选择日志、勾选问题现象并自由描述，一键复制 Prompt 给大模型",
+            subtitleEn: "Pick a game & run log, check symptoms, describe the issue, and copy a curated prompt",
+            keywords: ["ai", "prompt", "llm", "chatgpt", "gemini", "claude", "codex", "antigravity", "提示词", "排障", "大模型", "黑屏", "卡顿", "闪退"],
+            isAdvanced: false, targetSection: "diagnosticsAI"
         ),
         SettingsSearchDescriptor(
             id: .aiFixPatchImport,
-            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
+            categoryZh: "开发者与日志", categoryEn: "Developer & Logs",
             titleZh: "导入 AI 修复方案 (playfolio-fix.json)", titleEn: "Import AI Fix Patch (playfolio-fix.json)",
-            subtitleZh: "自动提取 ```json 代码块、拦截危险字段并预览 Diff（可 ⌘Z 撤回）",
-            subtitleEn: "Extract ```json replies, block unsafe keys, preview Diff & undo with ⌘Z",
+            subtitleZh: "位于主窗口「AI 与翻译工作台 → AI 排障助手」，自动拦截危险字段并可 ⌘Z 撤回",
+            subtitleEn: "Located in AI & Translation Studio → AI Troubleshooter; blocks unsafe keys & supports ⌘Z",
             keywords: ["playfolio-fix", "fix", "patch", "json", "diff", "修复", "方案", "导入", "补丁"],
-            isAdvanced: true, targetSection: "diagnosticsAI"
+            isAdvanced: false, targetSection: "diagnosticsAI"
         ),
         SettingsSearchDescriptor(
             id: .localMCPServer,
-            categoryZh: "诊断与 AI 助手", categoryEn: "Diagnostics & AI",
+            categoryZh: "开发者与日志", categoryEn: "Developer & Logs",
             titleZh: "本地只读 MCP 调试服务（可选 · 默认关闭）", titleEn: "Local Read-Only MCP Server (Opt-In)",
             subtitleZh: "仅监听 127.0.0.1（Bearer 鉴权），只读诊断 + 提案审批队列",
             subtitleEn: "Binds 127.0.0.1 with Bearer auth; read-only tools + proposal approval queue",

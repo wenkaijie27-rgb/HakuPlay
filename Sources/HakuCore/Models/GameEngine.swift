@@ -107,6 +107,20 @@ public enum RuntimeBackend: String, Codable, CaseIterable, Identifiable, Sendabl
         case .microWine: return L10n.t("Micro-Wine (CrossOver 兼容层)", "Micro-Wine (CrossOver wine32on64)", lang)
         }
     }
+
+    public func localizedUserFacingName(_ lang: AppLanguage) -> String {
+        switch self {
+        case .wkWebView: return L10n.t("内置网页引擎", "Built-in Web Engine", lang)
+        case .nwjs: return L10n.t("NW.js 运行时", "NW.js Runtime", lang)
+        case .mkxpZ: return L10n.t("RGSS 原生引擎 (mkxp-z)", "RGSS Native Engine (mkxp-z)", lang)
+        case .easyRPG: return L10n.t("EasyRPG 原生引擎", "EasyRPG Native Engine", lang)
+        case .kirikiriSDL2: return L10n.t("KiriKiri 原生引擎", "KiriKiri Native Engine", lang)
+        case .onscripterYuri: return L10n.t("ONScripter 原生引擎", "ONScripter Native Engine", lang)
+        case .renpySDK: return L10n.t("Ren'Py 原生引擎", "Ren'Py Native Engine", lang)
+        case .ruffle: return L10n.t("Flash 原生引擎 (Ruffle)", "Flash Native Engine (Ruffle)", lang)
+        case .microWine: return L10n.t("Windows 兼容层 (Micro-Wine)", "Windows Compatibility Layer (Micro-Wine)", lang)
+        }
+    }
 }
 
 public enum GameEngine: String, Codable, CaseIterable, Identifiable, Sendable, Hashable {

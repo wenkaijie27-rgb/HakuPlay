@@ -236,7 +236,9 @@ struct Stage7FoundationAndUndoTests {
     func testSettingsSearchCatalogBilingualAndKeywordMatching() {
         #expect(SettingsSearchCatalog.search("签名", includeAdvanced: false).contains { $0.id == .persistentSigning })
         #expect(SettingsSearchCatalog.search("p12", includeAdvanced: false).contains { $0.id == .signingP12Transfer })
-        #expect(SettingsSearchCatalog.search("wine dxmt", includeAdvanced: false).contains { $0.id == .wineGraphicsBackend })
+        // Wine defaults moved exclusively to Engine Defaults (advancedRuntimes) in Phase 15C.1
+        #expect(!SettingsSearchCatalog.search("wine dxmt", includeAdvanced: false).contains { $0.id == .wineGraphicsBackend })
+        #expect(SettingsSearchCatalog.search("wine dxmt", includeAdvanced: true).contains { $0.id == .wineGraphicsBackend })
         #expect(SettingsSearchCatalog.search("reset", includeAdvanced: false).contains { $0.id == .restoreAllDefaults })
 
         let mcpHidden = SettingsSearchCatalog.search("mcp", includeAdvanced: false)

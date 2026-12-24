@@ -44,8 +44,7 @@ struct LogViewerSheet: View {
                         .transition(.opacity)
                 }
                 Button {
-                    let matchingSession = appState.diagnosticsStore.listRecentSessions(limit: 20)
-                        .first(where: { $0.manifest.gameID == session.game.id })
+                    let matchingSession = appState.diagnosticsStore.sessions(forGameID: session.game.id).first
                     let res = appState.buildAIDiagnosticPrompt(
                         template: .guideMe,
                         game: session.game,
@@ -57,6 +56,15 @@ struct LogViewerSheet: View {
                     notice.flash(appState.t("已复制给 AI (~\(res.estimatedTokens) tokens)", "Copied for AI (~\(res.estimatedTokens) tokens)"))
                 } label: {
                     Label(appState.t("复制给 AI 排障", "Copy for AI"), systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button {
+                    let matchingSession = appState.diagnosticsStore.sessions(forGameID: session.game.id).first
+                    dismiss()
+                    appState.openAITroubleshooter(gameID: session.game.id, sessionID: matchingSession?.id)
+                } label: {
+                    Label(appState.t("AI 排障助手", "Troubleshooter"), systemImage: "arrow.up.right.square")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

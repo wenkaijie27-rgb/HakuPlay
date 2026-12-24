@@ -122,7 +122,7 @@ struct AITranslationStudioView: View {
                     case .liveTranslation:
                         liveTranslationTabContent
                     case .diagnosticsLLM:
-                        DiagnosticsAIView()
+                        AITroubleshooterView()
                     case .nativeLocalization:
                         nativeLocalizationTabContent
                     }

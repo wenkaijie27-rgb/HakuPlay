@@ -47,6 +47,9 @@ public final class AppSettings {
         var showAdvancedDeveloperTools: Bool = false
         var localSourceRepoPath: String = ""
         var enableLocalMCPServer: Bool = false
+        var diagnosticLogMaxSessionsPerGame: Int = 10
+        var diagnosticLogMaxAgeDays: Int = 14
+        var diagnosticLogMaxSizeMB: Int = 5
 
         init() {}
 
@@ -91,6 +94,9 @@ public final class AppSettings {
             showAdvancedDeveloperTools = try c.decodeIfPresent(Bool.self, forKey: .showAdvancedDeveloperTools) ?? false
             localSourceRepoPath = try c.decodeIfPresent(String.self, forKey: .localSourceRepoPath) ?? ""
             enableLocalMCPServer = try c.decodeIfPresent(Bool.self, forKey: .enableLocalMCPServer) ?? false
+            diagnosticLogMaxSessionsPerGame = try c.decodeIfPresent(Int.self, forKey: .diagnosticLogMaxSessionsPerGame) ?? 10
+            diagnosticLogMaxAgeDays = try c.decodeIfPresent(Int.self, forKey: .diagnosticLogMaxAgeDays) ?? 14
+            diagnosticLogMaxSizeMB = try c.decodeIfPresent(Int.self, forKey: .diagnosticLogMaxSizeMB) ?? 5
         }
     }
 
@@ -270,6 +276,42 @@ public final class AppSettings {
         didSet { storedPayload.enableLocalMCPServer = enableLocalMCPServer; persistPayload() }
     }
 
+    public var diagnosticLogMaxSessionsPerGame: Int {
+        didSet {
+            let clamped = min(100, max(1, diagnosticLogMaxSessionsPerGame))
+            if diagnosticLogMaxSessionsPerGame != clamped {
+                diagnosticLogMaxSessionsPerGame = clamped
+                return
+            }
+            storedPayload.diagnosticLogMaxSessionsPerGame = clamped
+            persistPayload()
+        }
+    }
+
+    public var diagnosticLogMaxAgeDays: Int {
+        didSet {
+            let clamped = min(365, max(1, diagnosticLogMaxAgeDays))
+            if diagnosticLogMaxAgeDays != clamped {
+                diagnosticLogMaxAgeDays = clamped
+                return
+            }
+            storedPayload.diagnosticLogMaxAgeDays = clamped
+            persistPayload()
+        }
+    }
+
+    public var diagnosticLogMaxSizeMB: Int {
+        didSet {
+            let clamped = min(50, max(1, diagnosticLogMaxSizeMB))
+            if diagnosticLogMaxSizeMB != clamped {
+                diagnosticLogMaxSizeMB = clamped
+                return
+            }
+            storedPayload.diagnosticLogMaxSizeMB = clamped
+            persistPayload()
+        }
+    }
+
     public init(defaults: UserDefaults = .standard, persistenceDebounceSeconds: TimeInterval = 0) {
         self.defaults = defaults
         self.persistenceDebounceSeconds = max(0, persistenceDebounceSeconds)
@@ -286,6 +328,9 @@ public final class AppSettings {
         normalizedPayload.defaultGameVolume = Self.clampVolume(decodedPayload.defaultGameVolume)
         normalizedPayload.popoverWidgets = decodedPayload.popoverWidgets.isEmpty ? HakuPopoverLayoutPreset.fullLauncher.widgets : decodedPayload.popoverWidgets
         normalizedPayload.catalogSources = Self.mergePresets(with: decodedPayload.catalogSources)
+        normalizedPayload.diagnosticLogMaxSessionsPerGame = min(100, max(1, decodedPayload.diagnosticLogMaxSessionsPerGame))
+        normalizedPayload.diagnosticLogMaxAgeDays = min(365, max(1, decodedPayload.diagnosticLogMaxAgeDays))
+        normalizedPayload.diagnosticLogMaxSizeMB = min(50, max(1, decodedPayload.diagnosticLogMaxSizeMB))
         self.storedPayload = normalizedPayload
 
         self.isLoading = true
@@ -328,6 +373,9 @@ public final class AppSettings {
         self.showAdvancedDeveloperTools = normalizedPayload.showAdvancedDeveloperTools
         self.localSourceRepoPath = normalizedPayload.localSourceRepoPath
         self.enableLocalMCPServer = normalizedPayload.enableLocalMCPServer
+        self.diagnosticLogMaxSessionsPerGame = normalizedPayload.diagnosticLogMaxSessionsPerGame
+        self.diagnosticLogMaxAgeDays = normalizedPayload.diagnosticLogMaxAgeDays
+        self.diagnosticLogMaxSizeMB = normalizedPayload.diagnosticLogMaxSizeMB
         self.isLoading = false
     }
 
@@ -408,10 +456,19 @@ public final class AppSettings {
         buttonHoverStyle = .appleTVParallax
         keepResidentInMenuBar = true
         confirmQuitWithRunningGames = true
-        showAdvancedDeveloperTools = false
         if preservingOnboarding {
             hasCompletedOnboarding = prevOnboarding
         }
+        flushPersistence()
+    }
+
+    public func resetDeveloperAndLogsToDefaults() {
+        showAdvancedDeveloperTools = false
+        localSourceRepoPath = ""
+        enableLocalMCPServer = false
+        diagnosticLogMaxSessionsPerGame = 10
+        diagnosticLogMaxAgeDays = 14
+        diagnosticLogMaxSizeMB = 5
         flushPersistence()
     }
 
@@ -447,20 +504,6 @@ public final class AppSettings {
         showSessionBarAudio = true
         showSessionBarUpscale = true
         showSessionBarLogs = true
-        let base = GlobalRuntimeDefaults()
-        var nextRuntime = runtimeDefaults
-        nextRuntime.wineGraphicsBackend = base.wineGraphicsBackend
-        nextRuntime.winePrefixMode = base.winePrefixMode
-        nextRuntime.wineWindowsVersion = base.wineWindowsVersion
-        nextRuntime.wineMouseWarpOverride = base.wineMouseWarpOverride
-        nextRuntime.wineEnableESync = base.wineEnableESync
-        nextRuntime.wineEnableRetinaMode = base.wineEnableRetinaMode
-        nextRuntime.easyRPGPauseOnFocusLost = base.easyRPGPauseOnFocusLost
-        nextRuntime.easyRPGVSync = base.easyRPGVSync
-        nextRuntime.mkxpZSmoothScaling = base.mkxpZSmoothScaling
-        nextRuntime.mkxpZVSync = base.mkxpZVSync
-        nextRuntime.mkxpZFixedAspectRatio = base.mkxpZFixedAspectRatio
-        runtimeDefaults = nextRuntime
         flushPersistence()
     }
 
@@ -517,6 +560,7 @@ public final class AppSettings {
         resetGeneralToDefaults(preservingOnboarding: preservingOnboarding)
         resetAppearanceAndPopoverToDefaults()
         resetGameplayBoostToDefaults()
+        resetDeveloperAndLogsToDefaults()
         if preservingOnboarding {
             hasCompletedOnboarding = prevOnboarding
         }

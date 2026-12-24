@@ -76,8 +76,25 @@ struct Stage10SettingsRedesignTests {
         settings.resetGameplayDisplayOnlyToDefaults()
         #expect(settings.defaultGameSpeed == 1.0)
         #expect(settings.defaultStartMuted == false)
-        #expect(settings.runtimeDefaults.wineGraphicsBackend == GlobalRuntimeDefaults().wineGraphicsBackend)
+        // Runtime defaults moved exclusively to Engine Defaults (advancedRuntimes)
+        #expect(settings.runtimeDefaults.wineGraphicsBackend == .wined3d)
         #expect(settings.runtimeDefaults.mkxpZFrameSkip == true)
+        #expect(settings.appLanguage == .en)
+        #expect(settings.appAppearanceMode == .dark)
+
+        settings.showAdvancedDeveloperTools = true
+        settings.localSourceRepoPath = "/tmp/repo"
+        settings.enableLocalMCPServer = true
+        settings.diagnosticLogMaxSessionsPerGame = 50
+        settings.diagnosticLogMaxAgeDays = 90
+        settings.diagnosticLogMaxSizeMB = 20
+        settings.resetDeveloperAndLogsToDefaults()
+        #expect(settings.showAdvancedDeveloperTools == false)
+        #expect(settings.localSourceRepoPath == "")
+        #expect(settings.enableLocalMCPServer == false)
+        #expect(settings.diagnosticLogMaxSessionsPerGame == 10)
+        #expect(settings.diagnosticLogMaxAgeDays == 14)
+        #expect(settings.diagnosticLogMaxSizeMB == 5)
         #expect(settings.appLanguage == .en)
         #expect(settings.appAppearanceMode == .dark)
 

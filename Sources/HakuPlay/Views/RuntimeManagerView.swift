@@ -67,46 +67,20 @@ struct RuntimeManagerView: View {
                             .foregroundStyle(.tertiary)
 
                         switch appState.appUpdateManager.state {
-                        case .idle:
-                            Button(appState.t("检查主程序更新", "Check App Release")) {
-                                appState.checkForAppUpdate(userInitiated: true)
-                            }
-                            .buttonStyle(.link)
-                            .font(.caption2)
-                        case .checking:
-                            Text(appState.t("正在检测 GitHub Releases...", "Checking GitHub releases..."))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        case .upToDate(let current):
-                            Text("\(appState.t("已是最新版本", "Up to date")) (v\(current))")
-                                .font(.caption2)
-                                .foregroundStyle(.green)
                         case .available(let release):
-                            Button("\(appState.t("更新至", "Update to")) v\(release.version.formatted)") {
+                            Button("\(appState.t("发现新版", "Update Available")) v\(release.version.formatted)") {
                                 appState.openSettings(.updatesAndPermissions, scrollTo: "section-updates")
                             }
                             .buttonStyle(.link)
                             .font(.caption2.weight(.semibold))
-                        case .downloading(let release, let progress):
-                            Text("\(appState.t("正在下载更新", "Downloading")) v\(release.version.formatted) (\(Int((progress * 100).rounded()))%)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        case .preparingSignature:
-                            Text(appState.t("正在签名更新包...", "Signing update..."))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
                         case .readyToRestart(let release, _):
                             Button(appState.t("重启升级 v\(release.version.formatted)", "Restart to v\(release.version.formatted)")) {
                                 appState.installAndRelaunchAppUpdate()
                             }
                             .buttonStyle(.link)
                             .font(.caption2.weight(.semibold))
-                        case .failed:
-                            Button(appState.t("重试检查更新", "Retry App Update Check")) {
-                                appState.checkForAppUpdate(userInitiated: true)
-                            }
-                            .buttonStyle(.link)
-                            .font(.caption2)
+                        default:
+                            EmptyView()
                         }
                     }
                 }

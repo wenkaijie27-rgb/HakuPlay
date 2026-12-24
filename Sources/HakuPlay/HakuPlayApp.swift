@@ -247,6 +247,10 @@ struct PlayfolioApp: App {
                     appState.openAIStudio(.nativeLocalization)
                 }
 
+                Button(t("AI 排障助手...", "AI Troubleshooter...")) {
+                    appState.openAITroubleshooter()
+                }
+
                 Button(t("全部运行中游戏静音 / 恢复", "Mute / Unmute All Games")) {
                     appState.toggleMuteAllRunningSessions()
                 }

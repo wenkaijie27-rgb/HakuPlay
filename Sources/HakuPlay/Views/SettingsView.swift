@@ -298,35 +298,9 @@ struct SettingsView: View {
                 }
             }
         case .diagnosticsAI:
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text(t("大模型排障与 MCP 接口", "AI Diagnostics & MCP"))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Button {
-                                appState.openAIStudio(.diagnosticsLLM)
-                            } label: {
-                                Label(t("在主窗口打开 AI 与翻译工作台", "Open in AI & Translation Studio"), systemImage: "arrow.up.right.square")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        DiagnosticsAIView()
-                        Divider().opacity(0.3)
-                        paneResetFooterBar(for: .diagnosticsAI)
-                    }
-                    .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                }
-                .scrollEdgeEffectStyle(.soft, for: .all)
-                .onAppear { handlePendingScroll(with: proxy) }
-                .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
-                    handlePendingScroll(with: proxy)
-                }
+            groupedFormPane {
+                DeveloperAndLogsSettingsView()
+                paneResetSection(for: .diagnosticsAI)
             }
         }
     }
@@ -527,25 +501,6 @@ struct SettingsView: View {
                     hint: t("随时重看引擎分级、MTool 词典、OCR 与快捷键说明。", "Revisit the 4-step guide covering engines, MTool, OCR, and shortcuts.")
                 )
             }
-        }
-
-        Section(t("高级与诊断", "Advanced & Diagnostics")) {
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.showAdvancedDeveloperTools },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .general, titleZh: "切换底层技术参数显示", titleEn: "Toggle Extra Technical Details") {
-                            appState.settings.showAdvancedDeveloperTools = val
-                        }
-                    }
-                ))
-            } label: {
-                SettingRowLabel(
-                    t("显示额外底层技术参数", "Show Extra Technical Details"),
-                    hint: t("「引擎高级默认」与「开发者与 MCP」已常驻侧栏；此开关仅控制界面内额外的底层调试字段显示。", "Engine Defaults and Developer & MCP are always visible in the sidebar. This toggle only reveals extra low-level debug fields.")
-                )
-            }
-            .id("section-advanced-toggle")
         }
     }
 
@@ -1273,170 +1228,17 @@ struct SettingsView: View {
                 .id("section-session-layout")
         }
 
-        Section(t("运行组件默认兼容", "Runtime Component Defaults")) {
-            LabeledContent {
-                Picker("", selection: Binding(
-                    get: { appState.settings.runtimeDefaults.wineGraphicsBackend },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 图形后端", titleEn: "Change Default Wine Graphics") {
-                            appState.settings.runtimeDefaults.wineGraphicsBackend = val
-                        }
-                    }
-                )) {
-                    ForEach(WineGraphicsBackend.allCases) { opt in
-                        Text(opt.localizedDisplayName(lang)).tag(opt)
-                    }
+        Section(t("引擎底层默认", "Engine Defaults")) {
+            HStack {
+                Text(t("Micro-Wine、EasyRPG、mkxp-z 等 9 大运行时的底层默认参数统一在「引擎高级默认」中管理。", "Low-level defaults for Micro-Wine, EasyRPG, mkxp-z, and all 9 runtimes live in Engine Defaults."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(t("前往「引擎高级默认」", "Open Engine Defaults")) {
+                    appState.selectedSettingsTab = .advancedRuntimes
                 }
-                .labelsHidden()
-                .frame(minWidth: 140, maxWidth: 240)
-            } label: {
-                SettingRowLabel(
-                    t("Wine 图形后端", "Wine Graphics Backend"),
-                    hint: t("Auto 在安装 DXMT 时优先使用 D3D11→Metal；老 DirectDraw/GDI 游戏通常更适合 WineD3D。", "Auto prefers DXMT (D3D11→Metal) when installed; WineD3D fits older DirectDraw/GDI titles.")
-                )
-            }
-            .id("section-runtime-defaults")
-
-            LabeledContent(t("Wine 容器模式", "Wine Container Mode")) {
-                Picker("", selection: Binding(
-                    get: { appState.settings.runtimeDefaults.winePrefixMode },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Wine 容器模式", titleEn: "Change Default Wine Prefix") {
-                            appState.settings.runtimeDefaults.winePrefixMode = val
-                        }
-                    }
-                )) {
-                    ForEach(WinePrefixMode.allCases) { opt in
-                        Text(opt.localizedDisplayName(lang)).tag(opt)
-                    }
-                }
-                .labelsHidden()
-                .frame(minWidth: 140, maxWidth: 240)
-            }
-
-            LabeledContent(t("Wine Windows 版本", "Wine Windows Version")) {
-                Picker("", selection: Binding(
-                    get: { appState.settings.runtimeDefaults.wineWindowsVersion },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认 Windows 版本", titleEn: "Change Default Windows Version") {
-                            appState.settings.runtimeDefaults.wineWindowsVersion = val
-                        }
-                    }
-                )) {
-                    ForEach(WineWindowsVersion.allCases) { ver in
-                        Text(ver.localizedDisplayName(lang)).tag(ver)
-                    }
-                }
-                .labelsHidden()
-                .frame(minWidth: 140, maxWidth: 240)
-            }
-
-            LabeledContent(t("Wine 指针回中", "Wine Mouse Warp")) {
-                Picker("", selection: Binding(
-                    get: { appState.settings.runtimeDefaults.wineMouseWarpOverride },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "修改默认指针回中", titleEn: "Change Default Mouse Warp") {
-                            appState.settings.runtimeDefaults.wineMouseWarpOverride = val
-                        }
-                    }
-                )) {
-                    ForEach([WineMouseWarpOverride.disable, .force], id: \.self) { warp in
-                        Text(warp.localizedTitle(lang)).tag(warp)
-                    }
-                }
-                .labelsHidden()
-                .frame(minWidth: 140, maxWidth: 240)
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.wineEnableESync },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 ESync", titleEn: "Toggle Default ESync") {
-                            appState.settings.runtimeDefaults.wineEnableESync = val
-                        }
-                    }
-                ))
-            } label: {
-                Text(t("Wine ESync 同步", "Wine ESync"))
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.wineEnableRetinaMode },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换默认 Retina HiDPI", titleEn: "Toggle Default Retina") {
-                            appState.settings.runtimeDefaults.wineEnableRetinaMode = val
-                        }
-                    }
-                ))
-            } label: {
-                Text(t("Wine Retina HiDPI", "Wine Retina HiDPI"))
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG 失焦暂停", titleEn: "Toggle EasyRPG Pause") {
-                            appState.settings.runtimeDefaults.easyRPGPauseOnFocusLost = val
-                        }
-                    }
-                ))
-            } label: {
-                Text(t("EasyRPG 失焦暂停", "EasyRPG Pause Unfocused"))
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.easyRPGVSync },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 EasyRPG VSync", titleEn: "Toggle EasyRPG VSync") {
-                            appState.settings.runtimeDefaults.easyRPGVSync = val
-                        }
-                    }
-                ))
-            } label: {
-                Text("EasyRPG VSync")
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.mkxpZSmoothScaling },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 平滑采样", titleEn: "Toggle mkxp-z Smooth") {
-                            appState.settings.runtimeDefaults.mkxpZSmoothScaling = val
-                        }
-                    }
-                ))
-            } label: {
-                Text(t("mkxp-z 平滑采样", "mkxp-z Smooth Scaling"))
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.mkxpZVSync },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z VSync", titleEn: "Toggle mkxp-z VSync") {
-                            appState.settings.runtimeDefaults.mkxpZVSync = val
-                        }
-                    }
-                ))
-            } label: {
-                Text("mkxp-z VSync")
-            }
-
-            LabeledContent {
-                HakuToggleSwitch(isOn: Binding(
-                    get: { appState.settings.runtimeDefaults.mkxpZFixedAspectRatio },
-                    set: { val in
-                        appState.recordSettingsChange(scope: .advancedRuntime, titleZh: "切换 mkxp-z 锁比例", titleEn: "Toggle mkxp-z Aspect Ratio") {
-                            appState.settings.runtimeDefaults.mkxpZFixedAspectRatio = val
-                        }
-                    }
-                ))
-            } label: {
-                Text(t("mkxp-z 锁定纵横比", "mkxp-z Fixed Aspect Ratio"))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
     }
