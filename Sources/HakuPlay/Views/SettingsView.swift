@@ -681,7 +681,7 @@ struct SettingsView: View {
 
             permissionRow(
                 title: t("屏幕录制", "Screen Recording"),
-                hint: t("仅在使用可选的 Local OCR 悬浮取景框 (⇧⌘T) 截取对话框文字时需要。", "Only needed when using the optional floating Local OCR overlay (⇧⌘T)."),
+                hint: t("仅在使用可选的侧边实时翻译窗 (⇧⌘T) 读取目标窗口文字时需要。", "Only needed when using the optional side-by-side Live Translator (⇧⌘T)."),
                 badgeText: appState.permissionsManager.hasScreenRecording ? t("已授权 ✓", "Granted ✓") : t("按需开启", "Optional"),
                 badgeColor: appState.permissionsManager.hasScreenRecording ? .green : .secondary,
                 buttonTitle: t("申请 / 设置", "Grant / Open"),

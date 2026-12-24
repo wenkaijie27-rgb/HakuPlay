@@ -168,8 +168,8 @@ public enum SettingsSearchCatalog {
             id: .screenRecordingPermission,
             categoryZh: "更新与权限", categoryEn: "Updates & Access",
             titleZh: "屏幕录制权限", titleEn: "Screen Recording Permission",
-            subtitleZh: "仅用于可选的 Local OCR 悬浮取景框 (⇧⌘T)",
-            subtitleEn: "Only needed for optional floating Local OCR overlay (⇧⌘T)",
+            subtitleZh: "仅用于可选的侧边实时翻译窗 (⇧⌘T)",
+            subtitleEn: "Only needed for optional side-by-side Live Translator (⇧⌘T)",
             keywords: ["screen", "recording", "ocr", "tcc", "permission", "屏幕录制", "录屏", "权限"],
             isAdvanced: false, targetSection: "updatesAndPermissions"
         ),

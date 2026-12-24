@@ -542,7 +542,7 @@ struct TranslationSettingsView: View {
             defer { testModel.isTesting = false }
             do {
                 let orchestrator = UnifiedOnlineTranslator(settings: settings)
-                let result = try await orchestrator.translate(input, context: "Game dialogue")
+                let result = try await orchestrator.translate(input, context: "Game dialogue", bypassCooldown: true)
                 testModel.testOutput = result.text
                 let fallbackNote = result.usedGoogleFallback
                     ? L10n.t(" · 自动回退", " · Fallback", lang)
@@ -566,7 +566,7 @@ struct TranslationSettingsView: View {
             defer { testModel.isTesting = false }
             do {
                 let orchestrator = UnifiedOnlineTranslator(settings: fallbackSettings)
-                let result = try await orchestrator.translate(input, context: "Game dialogue")
+                let result = try await orchestrator.translate(input, context: "Game dialogue", bypassCooldown: true)
                 testModel.testOutput = result.text
                 testModel.testMeta = "\(OnlineTranslationEngine.googleTranslate.localizedShortBadge(lang)) · \(result.elapsedMs) ms" + L10n.t(" · 回退", " · Fallback", lang)
                 testModel.applePackHint = appState.t(

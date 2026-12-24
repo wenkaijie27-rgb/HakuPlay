@@ -27,7 +27,7 @@ public enum ScreenCaptureError: LocalizedError, Sendable {
         switch self {
         case .permissionDenied:
             return L10n.t(
-                "需要「屏幕录制」权限才能无感读取游戏窗口。请前往 设置 → 更新与权限 开启。",
+                "需要「屏幕录制」权限才能读取游戏窗口。请前往 设置 → 更新与权限 开启。",
                 "Screen Recording permission is required to capture the bound window. Enable it in Settings → Updates & Access.",
                 lang
             )
@@ -74,60 +74,62 @@ public struct CaptureTargetWindow: Identifiable, Hashable, Sendable {
     }
 }
 
-public enum CaptureRegionPreset: String, CaseIterable, Identifiable, Codable, Sendable {
-    case dialogueBottom
-    case lowerHalf
+/// Transparent capture scope for a bound window: either the entire window, or a user-drawn normalized rectangle (0...1, top-left origin).
+public enum WindowCaptureRegion: Equatable, Hashable, Sendable {
     case fullWindow
-    case upperHalf
+    case custom(CGRect)
 
-    public var id: String { rawValue }
-
-    /// Normalized rectangle in top-left image coordinate space (0...1).
     public var normalizedRect: CGRect {
         switch self {
-        case .dialogueBottom:
-            return CGRect(x: 0.03, y: 0.62, width: 0.94, height: 0.36)
-        case .lowerHalf:
-            return CGRect(x: 0.02, y: 0.48, width: 0.96, height: 0.50)
         case .fullWindow:
-            return CGRect(x: 0.01, y: 0.06, width: 0.98, height: 0.93)
-        case .upperHalf:
-            return CGRect(x: 0.02, y: 0.06, width: 0.96, height: 0.48)
+            return CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)
+        case .custom(let rect):
+            return rect
         }
     }
 
-    public func localizedTitle(_ lang: AppLanguage) -> String {
-        switch self {
-        case .dialogueBottom: return L10n.t("对白区 (底栏)", "Dialogue (Bottom)", lang)
-        case .lowerHalf: return L10n.t("下半屏", "Lower Half", lang)
-        case .fullWindow: return L10n.t("全画面", "Full Window", lang)
-        case .upperHalf: return L10n.t("上半屏", "Upper Half", lang)
-        }
-    }
-
-    public func shortLabel(_ lang: AppLanguage) -> String {
-        switch self {
-        case .dialogueBottom: return L10n.t("对白区", "Dialogue", lang)
-        case .lowerHalf: return L10n.t("下半屏", "Lower", lang)
-        case .fullWindow: return L10n.t("全画面", "Full", lang)
-        case .upperHalf: return L10n.t("上半屏", "Upper", lang)
-        }
-    }
-
-    /// Converts a normalized top-left rectangle into clamped pixel coordinates for CGImage cropping.
-    public static func cropPixelRect(imageWidth: Int, imageHeight: Int, normalizedRect: CGRect) -> CGRect {
+    /// Converts a capture region into clamped pixel coordinates for CGImage cropping.
+    public static func cropPixelRect(imageWidth: Int, imageHeight: Int, region: WindowCaptureRegion) -> CGRect {
         guard imageWidth > 0, imageHeight > 0 else { return .zero }
-        let clampedX = max(0.0, min(1.0, normalizedRect.origin.x))
-        let clampedY = max(0.0, min(1.0, normalizedRect.origin.y))
-        let maxW = max(0.0, 1.0 - clampedX)
-        let maxH = max(0.0, 1.0 - clampedY)
-        let clampedW = max(0.0, min(maxW, normalizedRect.size.width))
-        let clampedH = max(0.0, min(maxH, normalizedRect.size.height))
+        switch region {
+        case .fullWindow:
+            return CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight)
+        case .custom(let normalizedRect):
+            let clampedX = max(0.0, min(1.0, normalizedRect.origin.x))
+            let clampedY = max(0.0, min(1.0, normalizedRect.origin.y))
+            let maxW = max(0.0, 1.0 - clampedX)
+            let maxH = max(0.0, 1.0 - clampedY)
+            let clampedW = max(0.0, min(maxW, normalizedRect.size.width))
+            let clampedH = max(0.0, min(maxH, normalizedRect.size.height))
 
-        let x = floor(clampedX * Double(imageWidth))
-        let y = floor(clampedY * Double(imageHeight))
-        let w = max(1.0, min(Double(imageWidth) - x, round(clampedW * Double(imageWidth))))
-        let h = max(1.0, min(Double(imageHeight) - y, round(clampedH * Double(imageHeight))))
+            let x = floor(clampedX * Double(imageWidth))
+            let y = floor(clampedY * Double(imageHeight))
+            let w = max(1.0, min(Double(imageWidth) - x, round(clampedW * Double(imageWidth))))
+            let h = max(1.0, min(Double(imageHeight) - y, round(clampedH * Double(imageHeight))))
+            return CGRect(x: x, y: y, width: w, height: h)
+        }
+    }
+
+    /// Converts an AppKit bottom-left drag rectangle inside the game window into top-left normalized (0...1) coordinates.
+    public static func normalizedRect(fromAppKitDragRect dragRect: CGRect, insideWindowSize windowSize: CGSize) -> CGRect? {
+        guard windowSize.width >= 1, windowSize.height >= 1 else { return nil }
+        let std = dragRect.standardized
+        let clipped = std.intersection(CGRect(origin: .zero, size: windowSize))
+        guard !clipped.isNull, clipped.width >= 24, clipped.height >= 16 else { return nil }
+
+        let nx = max(0.0, min(1.0, clipped.minX / windowSize.width))
+        let ny = max(0.0, min(1.0, (windowSize.height - clipped.maxY) / windowSize.height))
+        let nw = max(0.0, min(1.0 - nx, clipped.width / windowSize.width))
+        let nh = max(0.0, min(1.0 - ny, clipped.height / windowSize.height))
+        return CGRect(x: nx, y: ny, width: nw, height: nh)
+    }
+
+    /// Converts a top-left normalized (0...1) rectangle into AppKit bottom-left coordinates inside a window of `windowSize`.
+    public static func appKitRect(fromNormalized rect: CGRect, insideWindowSize windowSize: CGSize) -> CGRect {
+        let x = rect.minX * windowSize.width
+        let w = rect.width * windowSize.width
+        let h = rect.height * windowSize.height
+        let y = (1.0 - rect.maxY) * windowSize.height
         return CGRect(x: x, y: y, width: w, height: h)
     }
 }
@@ -147,6 +149,22 @@ public struct ScreenRegionCapturer: Sendable {
     public func openSystemSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Brings the bound target window/application to the front immediately.
+    public static func focusWindow(ownerPID: pid_t, windowID: CGWindowID) {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        Task { @MainActor in
+            if ownerPID == ownPID {
+                if let target = NSApp.windows.first(where: { $0.windowNumber == Int(windowID) }) {
+                    if target.isMiniaturized { target.deminiaturize(nil) }
+                    target.makeKeyAndOrderFront(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            } else {
+                NSRunningApplication(processIdentifier: ownerPID)?.activate(options: [.activateAllWindows])
+            }
         }
     }
 
@@ -177,7 +195,6 @@ public struct ScreenRegionCapturer: Sendable {
             }
             let pid = win.owningApplication?.processID ?? 0
             let isWebGame = runningWebWindowNumbers.contains(Int(win.windowID))
-            // Exclude Playfolio's own main/settings windows unless it is an embedded game window.
             if pid == ownPID && !isWebGame {
                 continue
             }
@@ -202,10 +219,10 @@ public struct ScreenRegionCapturer: Sendable {
         return targets
     }
 
-    /// Captures the bound window independently via ScreenCaptureKit and applies normalized proportional cropping.
+    /// Captures the bound window independently via ScreenCaptureKit and applies optional user-selected proportional cropping.
     public func captureWindow(
         windowID: CGWindowID,
-        region: CaptureRegionPreset
+        region: WindowCaptureRegion
     ) async throws -> CGImage {
         guard CGPreflightScreenCaptureAccess() else {
             throw ScreenCaptureError.permissionDenied
@@ -232,10 +249,13 @@ public struct ScreenRegionCapturer: Sendable {
         config.scalesToFit = true
 
         let fullImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        let cropRect = CaptureRegionPreset.cropPixelRect(
+        if case .fullWindow = region {
+            return fullImage
+        }
+        let cropRect = WindowCaptureRegion.cropPixelRect(
             imageWidth: fullImage.width,
             imageHeight: fullImage.height,
-            normalizedRect: region.normalizedRect
+            region: region
         )
         guard cropRect.width >= 8, cropRect.height >= 8 else {
             throw ScreenCaptureError.emptyCaptureRect

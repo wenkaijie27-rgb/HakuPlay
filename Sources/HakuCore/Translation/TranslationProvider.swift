@@ -177,6 +177,7 @@ public struct TranslationSettings: Codable, Sendable, Hashable {
     public var autoFallbackToGoogleIfAppleUnavailable: Bool
     public var enableLiveOCRTranslation: Bool
     public var googleAPIKey: String
+    public var settingsSchemaVersion: Int
 
     public init(
         endpointURL: String = "http://127.0.0.1:11434/v1/chat/completions",
@@ -189,7 +190,8 @@ public struct TranslationSettings: Codable, Sendable, Hashable {
         targetLanguageCode: TranslationLanguageCode = .zhHans,
         autoFallbackToGoogleIfAppleUnavailable: Bool = false,
         enableLiveOCRTranslation: Bool = true,
-        googleAPIKey: String = ""
+        googleAPIKey: String = "",
+        settingsSchemaVersion: Int = 2
     ) {
         self.endpointURL = endpointURL
         self.apiKey = apiKey
@@ -202,6 +204,7 @@ public struct TranslationSettings: Codable, Sendable, Hashable {
         self.autoFallbackToGoogleIfAppleUnavailable = autoFallbackToGoogleIfAppleUnavailable
         self.enableLiveOCRTranslation = enableLiveOCRTranslation
         self.googleAPIKey = googleAPIKey
+        self.settingsSchemaVersion = settingsSchemaVersion
     }
 
     public init(from decoder: Decoder) throws {
@@ -214,7 +217,15 @@ public struct TranslationSettings: Codable, Sendable, Hashable {
         self.engine = try c.decodeIfPresent(OnlineTranslationEngine.self, forKey: .engine) ?? .appleNative
         self.sourceLanguage = try c.decodeIfPresent(TranslationLanguageCode.self, forKey: .sourceLanguage) ?? .auto
         self.targetLanguageCode = try c.decodeIfPresent(TranslationLanguageCode.self, forKey: .targetLanguageCode) ?? .zhHans
-        self.autoFallbackToGoogleIfAppleUnavailable = try c.decodeIfPresent(Bool.self, forKey: .autoFallbackToGoogleIfAppleUnavailable) ?? false
+        let schema = try c.decodeIfPresent(Int.self, forKey: .settingsSchemaVersion) ?? 1
+        if schema < 2 {
+            // Migrate away from legacy silent Google fallback default (build 30) so Apple Native stays pure.
+            self.autoFallbackToGoogleIfAppleUnavailable = false
+            self.settingsSchemaVersion = 2
+        } else {
+            self.autoFallbackToGoogleIfAppleUnavailable = try c.decodeIfPresent(Bool.self, forKey: .autoFallbackToGoogleIfAppleUnavailable) ?? false
+            self.settingsSchemaVersion = schema
+        }
         self.enableLiveOCRTranslation = try c.decodeIfPresent(Bool.self, forKey: .enableLiveOCRTranslation) ?? true
         self.googleAPIKey = try c.decodeIfPresent(String.self, forKey: .googleAPIKey) ?? ""
     }
@@ -298,6 +309,7 @@ public actor GoogleWebTranslator {
     private var apiKey: String
     private var cache: [String: String] = [:]
     private var cacheOrder: [String] = []
+    private var rateLimitedUntil: Date?
     private let maxCacheEntries = 512
 
     public init(apiKey: String = "", session: URLSession? = nil) {
@@ -317,13 +329,15 @@ public actor GoogleWebTranslator {
         let trimmed = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed != apiKey {
             apiKey = trimmed
+            rateLimitedUntil = nil
         }
     }
 
     public func translate(
         _ text: String,
         source: TranslationLanguageCode = .auto,
-        target: TranslationLanguageCode = .zhHans
+        target: TranslationLanguageCode = .zhHans,
+        bypassCooldown: Bool = false
     ) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
@@ -331,6 +345,10 @@ public actor GoogleWebTranslator {
         let key = "\(source.googleCode)|\(target.googleCode)|\(trimmed)"
         if let hit = cache[key] {
             return hit
+        }
+
+        if !bypassCooldown, let until = rateLimitedUntil, Date() < until {
+            throw TranslationError.rateLimited(provider: "Google Translate")
         }
 
         let trimmedAPIKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -341,8 +359,55 @@ public actor GoogleWebTranslator {
             result = try await translateGTX(trimmed, source: source, target: target)
         }
 
+        rateLimitedUntil = nil
         insertCache(key: key, value: result)
         return result
+    }
+
+    public static func makeGTXRequest(
+        text: String,
+        source: TranslationLanguageCode,
+        target: TranslationLanguageCode
+    ) throws -> URLRequest {
+        let usePOST = text.utf8.count > 180 || text.contains("\n")
+        var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
+        if usePOST {
+            components.queryItems = [
+                URLQueryItem(name: "client", value: "gtx"),
+                URLQueryItem(name: "sl", value: source.googleCode),
+                URLQueryItem(name: "tl", value: target.googleCode),
+                URLQueryItem(name: "dt", value: "t")
+            ]
+            guard let url = components.url else {
+                throw TranslationError.invalidEndpoint("https://translate.googleapis.com/translate_a/single")
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            var bodyAllowed = CharacterSet.urlQueryAllowed
+            bodyAllowed.remove(charactersIn: "&+=?")
+            let encoded = text.addingPercentEncoding(withAllowedCharacters: bodyAllowed) ?? text
+            request.httpBody = Data("q=\(encoded)".utf8)
+            return request
+        } else {
+            components.queryItems = [
+                URLQueryItem(name: "client", value: "gtx"),
+                URLQueryItem(name: "sl", value: source.googleCode),
+                URLQueryItem(name: "tl", value: target.googleCode),
+                URLQueryItem(name: "dt", value: "t"),
+                URLQueryItem(name: "q", value: text)
+            ]
+            guard let url = components.url else {
+                throw TranslationError.invalidEndpoint("https://translate.googleapis.com/translate_a/single")
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            return request
+        }
     }
 
     private func translateGTX(
@@ -350,22 +415,7 @@ public actor GoogleWebTranslator {
         source: TranslationLanguageCode,
         target: TranslationLanguageCode
     ) async throws -> String {
-        var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
-        components.queryItems = [
-            URLQueryItem(name: "client", value: "gtx"),
-            URLQueryItem(name: "sl", value: source.googleCode),
-            URLQueryItem(name: "tl", value: target.googleCode),
-            URLQueryItem(name: "dt", value: "t"),
-            URLQueryItem(name: "q", value: text)
-        ]
-        guard let url = components.url else {
-            throw TranslationError.invalidEndpoint("https://translate.googleapis.com/translate_a/single")
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let request = try Self.makeGTXRequest(text: text, source: source, target: target)
 
         let data: Data
         let response: URLResponse
@@ -378,12 +428,14 @@ public actor GoogleWebTranslator {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             let body = String(decoding: data, as: UTF8.self)
             if http.statusCode == 429 || TranslationError.looksLikeHTML(body) {
+                rateLimitedUntil = Date().addingTimeInterval(30)
                 throw TranslationError.rateLimited(provider: "Google Translate")
             }
             throw TranslationError.httpError(http.statusCode, body)
         }
         let bodyPreview = String(decoding: data.prefix(256), as: UTF8.self)
         if TranslationError.looksLikeHTML(bodyPreview) {
+            rateLimitedUntil = Date().addingTimeInterval(30)
             throw TranslationError.rateLimited(provider: "Google Translate")
         }
         return try Self.parseGTXResponse(data)
@@ -511,6 +563,59 @@ public actor AppleNativeTranslator {
         case .simplifiedChinese: return .zhHans
         case .traditionalChinese: return .zhHant
         default: return .japanese
+        }
+    }
+
+    /// Returns true when the text is predominantly already written in the target language (>= 4 meaningful chars, > 80%).
+    public static func isPredominantlyTargetLanguage(_ text: String, target: TranslationLanguageCode) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        var hanCount = 0
+        var kanaCount = 0
+        var hangulCount = 0
+        var latinCount = 0
+
+        for scalar in trimmed.unicodeScalars {
+            let v = scalar.value
+            if (0x3040...0x309F).contains(v) || (0x30A0...0x30FF).contains(v) || (0xFF66...0xFF9F).contains(v) {
+                kanaCount += 1
+            } else if (0xAC00...0xD7AF).contains(v) || (0x1100...0x11FF).contains(v) || (0x3130...0x318F).contains(v) {
+                hangulCount += 1
+            } else if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
+                hanCount += 1
+            } else if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
+                latinCount += 1
+            }
+        }
+
+        let total = hanCount + kanaCount + hangulCount + latinCount
+        guard total >= 4 else { return false }
+
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(trimmed)
+        let dominant = recognizer.dominantLanguage
+
+        switch target {
+        case .zhHans:
+            if kanaCount > 0 || hangulCount > 0 { return false }
+            let hanRatio = Double(hanCount) / Double(total)
+            return hanRatio > 0.80 && (dominant == nil || dominant == .simplifiedChinese)
+        case .zhHant:
+            if kanaCount > 0 || hangulCount > 0 { return false }
+            let hanRatio = Double(hanCount) / Double(total)
+            return hanRatio > 0.80 && dominant == .traditionalChinese
+        case .japanese:
+            let jpRatio = Double(hanCount + kanaCount) / Double(total)
+            return kanaCount > 0 && jpRatio > 0.80
+        case .korean:
+            let koRatio = Double(hangulCount) / Double(total)
+            return koRatio > 0.80
+        case .english:
+            let enRatio = Double(latinCount) / Double(total)
+            return enRatio > 0.80 && (dominant == nil || dominant == .english)
+        case .auto:
+            return false
         }
     }
 
@@ -718,7 +823,8 @@ public actor UnifiedOnlineTranslator {
     public func translate(
         _ text: String,
         sourceOverride: TranslationLanguageCode? = nil,
-        context: String? = nil
+        context: String? = nil,
+        bypassCooldown: Bool = false
     ) async throws -> OnlineTranslationResult {
         let start = CFAbsoluteTimeGetCurrent()
         let src = sourceOverride ?? settings.sourceLanguage
@@ -737,7 +843,7 @@ public actor UnifiedOnlineTranslator {
                 guard settings.autoFallbackToGoogleIfAppleUnavailable else {
                     throw TranslationError.appleLanguagePackNotInstalled(source: src.rawValue, target: dst.rawValue)
                 }
-                let fallback = try await googleTranslator.translate(text, source: src, target: dst)
+                let fallback = try await googleTranslator.translate(text, source: src, target: dst, bypassCooldown: bypassCooldown)
                 return OnlineTranslationResult(
                     text: fallback,
                     engineUsed: .googleTranslate,
@@ -748,7 +854,7 @@ public actor UnifiedOnlineTranslator {
             }
 
         case .googleTranslate:
-            let translated = try await googleTranslator.translate(text, source: src, target: dst)
+            let translated = try await googleTranslator.translate(text, source: src, target: dst, bypassCooldown: bypassCooldown)
             return OnlineTranslationResult(text: translated, engineUsed: .googleTranslate, elapsedMs: elapsed())
 
         case .customOpenAI:

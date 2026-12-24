@@ -120,8 +120,8 @@ struct AITranslationStudioView: View {
                             InfoHintButton(
                                 title: t("无感贴合窗口说明", "Window-Bound OCR"),
                                 message: t(
-                                    "直接绑定游戏窗口并按比例截取对白区，无需在游戏画面上拖放虚线框；移动、放大、缩小游戏窗口时自动同步。默认启用 Apple Vision 多语种自动识别，仅保留简洁的原文与译文双框。",
-                                    "Binds directly to the game window with normalized region cropping — no dashed overlay box to drag. Moving or resizing the game tracks automatically with clean Original + Translated boxes."
+                                    "无边框单层液态玻璃浮窗，绑定目标窗口后自动切焦并共进退。默认识别全窗口，也可点击「框选」直接在游戏窗口上拖动选取范围（随缩放等比同步）；提供刷新按钮与简洁原文/译文双框。",
+                                    "Borderless single-surface Liquid Glass panel that focuses and moves with your bound window. Defaults to full window with optional drag-to-select region (tracks resize), explicit Refresh button, and clean Original + Translated boxes."
                                 )
                             )
                         }

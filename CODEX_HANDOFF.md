@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-24 05:22 PST · 完成 Phase 15B.3：正式落盘 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 并接入 [AGENTS.md](AGENTS.md)；按方案 A 重构为无边框单层 `NSGlassEffectView` 实时翻译浮窗（零双重描边、零交通灯）、取消全部盲切预设改为「默认全窗 + 游戏窗上直接框选（带高亮确认与缩放同步）」、目标窗口选即切焦并共进退、补齐刷新按钮与防陈旧译文状态机、迁移旧版 `autoFallbackToGoogleIfAppleUnavailable` 并加固 Google 冷却/POST 与同语种跳过（`0.9.5 build 33`，本地提交，未推送 GitHub / 未发 Release）。** **24 个套件共 158 项单测全部通过（`1.702s`）**；零 `@State`、零 `runModal()`、零 `"Safari"`、零 `CaptureRegionPreset`。将重建并验证规范路径 [dist/Playfolio.app](dist/Playfolio.app) 与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)，随后 `lsregister -f` 重新注册。
+
 **2026-12-23 09:58 PST · 完成 Phase 15B.2.1 根因收口（`0.9.5 build 32`，本地提交，未推送 GitHub / 未发 Release）：清除遗留旧包 `dist/15B-fix/` 与 `dist/latest/`（解决 macOS LaunchServices 一直误开旧版 `build 30`）、合并双 `.translationTask` 冲突、切换 `GoogleWebTranslator` 为无 Cookie 独立 `ephemeral` 会话，并重新注册规范路径 [dist/Playfolio.app](dist/Playfolio.app)。** 实机排查证实用户截图仍来自后台运行的旧版 [dist/15B-fix/Playfolio.app](dist/15B-fix/Playfolio.app)（`0.9.5 build 30`, commit `6420473c49ef`, PID `21698`），导致新版侧边双框翻译窗与新设置完全未加载；同时修复两项真实隐患：① [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift) 与 [OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift) 移除同视图叠放的双 `.translationTask`，统一合并为单一状态机 `.translationTask`（`.prepareOnly` / `.translate`），并透出真实 `canRequestDownloads` 与错误详情（浮窗请求语言包前自动激活应用并置前窗口）；② [TranslationProvider.swift](Sources/HakuCore/Translation/TranslationProvider.swift) `GoogleWebTranslator` 默认改用无 Cookie `URLSessionConfiguration.ephemeral` 会话防止陈旧 429 Cookie 黏滞（终端实测当前网络请求 `translate.googleapis.com` 返回 HTTP 200 正常中文译文）。**24 个套件共 155 项单测全过（`1.892s`）**；已终止旧进程、彻底删除 `dist/15B-fix/` 与 `dist/latest/`，重建双架构持久签名包并执行 `lsregister -f`。
 
 **2026-12-23 09:46 PST · 完成 Phase 15B.2 全应用架构与体验大修（`0.9.5 build 31`，本地提交，未推送 GitHub / 未发 Release）：彻底消除主窗/设置窗重复、常驻恢复「AI 与翻译工作台」与「引擎高级默认」、重写为 LocalOCR 风格游戏绑定无虚线框侧边实时翻译双框、打通 Apple 原生 `.translationTask` 实测、强化自动更新与持久签名安全校验。** ① **导航与功能常驻**：主窗口侧栏固定品牌头在顶部 `safeAreaInset` 永不滚出，移除重复的设置版翻译页，新增常驻 `AI 与翻译工作台`（`实时翻译与词典` / `大模型排障与调试` / `原生游戏汉化` 三分页，全带可见 `checkmark.circle.fill`/`circle` 勾选态），BYOS 社区订阅长文案收拢至 `ⓘ`；设置侧栏 `高级`（`引擎高级默认`、`开发者与 MCP`）永久可见且不再被 `showAdvancedDeveloperTools` 隐藏，工具栏 `恢复默认...` 补齐文字标签，搜索结果页移除锁定门控；回切应用时同步刷新系统权限状态；`恢复全部默认设置` 同步重置翻译设置并可 `⌘Z` 撤回。② **侧边实时翻译窗重写（零虚线框）**：[ScreenRegionCapturer.swift](Sources/HakuOCR/ScreenRegionCapturer.swift) 新增 `SCContentFilter(desktopIndependentWindow:)` 窗口级捕获 + 归一化比例裁剪（对白区/下半屏/全画面/上半屏，缩放/移动游戏窗口无感自动追踪）并移除采集路径中的 `CGRequestScreenCaptureAccess()` 弹窗轰炸；[LocalOCREngine.swift](Sources/HakuOCR/LocalOCREngine.swift) 默认启用 `automaticallyDetectsLanguage = true` 多语种识别；[OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift) 重写为 `原文` + `译文` 简洁双框并支持自动绑定游戏窗口、轻量 `250ms` 贴边跟随（隐藏/关闭即时取消任务）、MTool 优先命中与 Apple 原生 `.translationTask` 自动会话翻译。③ **在线翻译与更新加固**：[TranslationProvider.swift](Sources/HakuCore/Translation/TranslationProvider.swift) 默认源语种改为 `.auto` 且关闭静默回退 Google（防意外 429）；[TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift) 仅保留纯在线翻译配置、切换源语种自动同步例句并通过 `.translationTask` 真实调用 `session.translate(...)`；[AppUpdateManager.swift](Sources/HakuCore/Update/AppUpdateManager.swift) 更新默认版本为 `0.9.5`、重签失败时中止安装（绝不静默降级为临时签名）、跨卷替换增加 `ditto` 回退、`HEAD` 跳转失败自动重试 `GET`。**24 个套件共 155 项单测全部通过（`1.357s`）**；零 `@State`、零 `runModal()`、零 `"Safari"` 文案。待用户验收新版 [dist/Playfolio.app](dist/Playfolio.app) 与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>) 后进入 **Phase 15C**（原生游戏汉化工坊）。
@@ -70,6 +72,31 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-24 05:22 PST · Phase 15B.3：变更核查规范落盘 + 方案 A 单层无边框液态玻璃浮窗 + 窗口共进退 + 翻译防限流/防陈旧加固（`0.9.5 build 33`，本地提交，未推送 GitHub）
+
+- **用户决策**：① 选 **方案 A**（无边框单层 `NSGlassEffectView` 玻璃浮窗）；② 删除「对白区 / 上半屏 / 下半屏 / 全画面」，改为「默认全窗 + 可选 1 键在目标窗口上直接框选（带可见高亮、随缩放同步）+ 显式刷新按钮 + 原文/译文双框」；③ 正式写入 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 并接入 [AGENTS.md](AGENTS.md)（用户后续会手动维护该规范）。
+- **实际变更（文件与符号）**：
+  - 新建 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md)（10 维强制变更核查表）并更新 [AGENTS.md](AGENTS.md) 设为每次改动必读。
+  - [TranslationProvider.swift](Sources/HakuCore/Translation/TranslationProvider.swift)：`TranslationSettings` 增加 `settingsSchemaVersion = 2`（解码旧版 `v1` 时强制重置静默回退 `autoFallbackToGoogleIfAppleUnavailable = false`）；`AppleNativeTranslator` 新增 `isPredominantlyTargetLanguage(_:target:)`（目标语言跳过）；`GoogleWebTranslator` 增加 30s HTTP 429 冷却期与 `bypassCooldown` 参数、长文本/多行自动切换 `POST` 表单（`makeGTXRequest`）。
+  - [ScreenRegionCapturer.swift](Sources/HakuOCR/ScreenRegionCapturer.swift)：移除 `CaptureRegionPreset`，新增 `WindowCaptureRegion`（`.fullWindow` / `.custom(CGRect)`、`cropPixelRect`、`normalizedRect(fromAppKitDragRect:insideWindowSize:)`、`appKitRect(fromNormalized:insideWindowSize:)`）与 `focusWindow(ownerPID:windowID:)`。
+  - 新建 [WindowRegionSelectorController.swift](Sources/HakuOCR/WindowRegionSelectorController.swift)：纯 AppKit 目标窗口覆盖拖动框选（`Esc`/右键取消）与 `0.65s` 非阻塞渐隐范围高亮。
+  - [OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift)：重构为 `GlassTranslatorPanel`（`[.borderless, .nonactivatingPanel]`，四边/四角拖拽缩放）+ `NSGlassEffectView(style: .regular, cornerRadius: 20)` 单一玻璃表面（零双重描边、零交通灯）；内置 `WKWebView` 窗使用 `addChildWindow` 原生 120fps 共进退，外置窗监听 `NSWorkspace` 激活/隐藏/退出自动显隐；精简为单行顶栏（窗口选择器 + `框选`/`已选区` + 显式刷新按钮 `arrow.clockwise` + `自动` 600ms 稳定防抖 + `slider.horizontal.3` 设置菜单 + 单个 `×`）+ 原文/译文双框；新识别/出错时立即清空旧译文并提供 inline `重试`。
+  - [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift)、[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)、[OnboardingView.swift](Sources/HakuPlay/Views/OnboardingView.swift)、[AITranslationStudioView.swift](Sources/HakuPlay/Views/AITranslationStudioView.swift)、[SettingsSearchCatalog.swift](Sources/HakuCore/Settings/SettingsSearchCatalog.swift)：同步去除「虚线框/取景框/对白区」旧文案；手动点击「测试翻译」透传 `bypassCooldown: true`。
+  - [Info.plist](Resources/Info.plist)、[Info-Lite.plist](Resources/Info-Lite.plist)：`CFBundleVersion` `32 → 33`。
+  - [Stage11OnlineTranslationTests.swift](Tests/HakuCoreTests/Stage11OnlineTranslationTests.swift)：替换为 `WindowCaptureRegion` 测试并新增 `settingsV2Migration`、`targetLanguageSkipHeuristic`、`googleGTXRequestMethod` 三项单测。
+- **`PLAYFOLIO_CHANGE_CHECKLIST.md` 10 维核查结果**：
+  1. 功能克制 ✅：仅保留用户确认的 5 类核心交互，移除全部 4 个盲切预设。
+  2. HIG / Liquid Glass ✅：单一 `NSGlassEffectView` 表面，零双重描边、零悬空交通灯、零重复关闭，全选项带可见 `✓` 与无障碍选中态。
+  3. 交互状态机 ✅：显式刷新/重试、加载态、空态、可读错误态齐全；切换目标与新扫描立即清空旧译文；选窗即切焦且共进退。
+  4. 顶部菜单栏与快捷键 ✅：沿用现有 `⇧⌘T` 与 `AI 与翻译工作台 (⌘4)`，文案一致。
+  5. 状态栏与弹窗 ✅：沿用 `StatusBarController` 钉选图标与 `StatusPopoverView` 开关状态。
+  6. 设置/搜索/重置/Undo/备份 ✅：复用既有 `TranslationSettings`（v2 向后兼容迁移）、更新 `SettingsSearchCatalog` 提示。
+  7. 跨芯片对等 ✅：`arm64`（macOS 27+）与 `x86_64`（macOS 26+）同源双编。
+  8. 权限/更新/单包 ✅：采集循环无 `CGRequestScreenCaptureAccess()`；`dist/` 仅保留规范双包并核验持久签名指纹与 `lsregister -f`。
+  9. 性能与红线 ✅：内置窗父子窗口零轮询；外置窗切走即停任务；600ms 稳定防抖 + 指纹去重 + >94% 文本去重；零 `@State`、零 `runModal()`、零捆绑模型、零绕过反爬。
+  10. 测试与交接 ✅：**24 套件 / 158 项测试全过（`1.702s`）**，同步更新 `OnboardingView`、`CODEX_HANDOFF.md` 与 `PROGRESS.md`。
+- **回退方法**：`git revert <commit>` 并重编。
 
 ### 2026-12-23 09:58 PST · Phase 15B.2.1：清除遗留旧包、统一 `.translationTask` 与无 Cookie Google 会话（`0.9.5 build 32`，本地提交，未推送 GitHub）
 

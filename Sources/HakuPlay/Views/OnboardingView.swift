@@ -261,7 +261,7 @@ struct OnboardingView: View {
                     badge: "⇧⌘T",
                     tint: Color.accentColor,
                     title: t("Apple Vision + ScreenCaptureKit 屏幕 OCR", "Apple Vision + ScreenCaptureKit Floating OCR"),
-                    detail: t("任何引擎游戏（包括 Wine .exe 窗口）只需把透明取景框移到对话框上方即可实时识字，并接入本地 Ollama / OpenAI 翻译。", "Hover the sharing-exempt viewfinder over any game dialogue box for instant local OCR and optional Ollama/OpenAI translation.")
+                    detail: t("绑定任意游戏窗口后自动切焦并共进退，默认识别全窗口且支持按需直接框选区域（随缩放同步），配合 Apple 原生 / Google / 自定义接口实时翻译。", "Bind any game window to focus and follow together. Defaults to full window with optional drag-select region, powered by Apple Native / Google / custom API.")
                 )
                 tierRow(
                     badge: "HD / 5x",

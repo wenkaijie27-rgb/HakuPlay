@@ -166,24 +166,69 @@ struct Stage11OnlineTranslationTests {
         #expect(!TranslationLanguageCode.auto.sampleSentence.isEmpty)
     }
 
-    @Test("CaptureRegionPreset scales proportionally across resized window resolutions")
+    @Test("WindowCaptureRegion supports full window, proportional custom scaling, and AppKit drag conversion")
     func captureRegionProportionalScaling() {
-        let norm = CaptureRegionPreset.dialogueBottom.normalizedRect
-        let r1 = CaptureRegionPreset.cropPixelRect(imageWidth: 1000, imageHeight: 800, normalizedRect: norm)
-        let r2 = CaptureRegionPreset.cropPixelRect(imageWidth: 2000, imageHeight: 1600, normalizedRect: norm)
-        #expect(r1.minX == 30 && r1.minY == 496 && r1.width == 940 && r1.height == 288)
+        let full = WindowCaptureRegion.cropPixelRect(imageWidth: 1280, imageHeight: 720, region: .fullWindow)
+        #expect(full == CGRect(x: 0, y: 0, width: 1280, height: 720))
+
+        let norm = CGRect(x: 0.1, y: 0.7, width: 0.8, height: 0.25)
+        let r1 = WindowCaptureRegion.cropPixelRect(imageWidth: 1000, imageHeight: 800, region: .custom(norm))
+        let r2 = WindowCaptureRegion.cropPixelRect(imageWidth: 2000, imageHeight: 1600, region: .custom(norm))
+        #expect(r1.minX == 100 && r1.minY == 560 && r1.width == 800 && r1.height == 200)
         #expect(r2.minX == r1.minX * 2)
         #expect(r2.minY == r1.minY * 2)
         #expect(r2.width == r1.width * 2)
         #expect(r2.height == r1.height * 2)
 
-        // Clamps out-of-bounds normalized input safely
-        let clamped = CaptureRegionPreset.cropPixelRect(
-            imageWidth: 500,
-            imageHeight: 400,
-            normalizedRect: CGRect(x: 0.9, y: 0.9, width: 0.5, height: 0.5)
+        // AppKit bottom-left drag rect converts cleanly to top-left normalized coordinates
+        let converted = WindowCaptureRegion.normalizedRect(
+            fromAppKitDragRect: CGRect(x: 100, y: 40, width: 800, height: 200),
+            insideWindowSize: CGSize(width: 1000, height: 800)
         )
-        #expect(clamped.maxX <= 500 && clamped.maxY <= 400 && clamped.width >= 1 && clamped.height >= 1)
+        #expect(converted != nil)
+        #expect(abs((converted?.minX ?? 0) - 0.1) < 0.001)
+        #expect(abs((converted?.minY ?? 0) - 0.7) < 0.001)
+        #expect(abs((converted?.width ?? 0) - 0.8) < 0.001)
+        #expect(abs((converted?.height ?? 0) - 0.25) < 0.001)
+
+        // Tiny accidental clicks are rejected
+        #expect(WindowCaptureRegion.normalizedRect(
+            fromAppKitDragRect: CGRect(x: 10, y: 10, width: 12, height: 8),
+            insideWindowSize: CGSize(width: 1000, height: 800)
+        ) == nil)
+    }
+
+    @Test("TranslationSettings migrates legacy v1 silent Google fallback to false while preserving v2")
+    func settingsV2Migration() throws {
+        let legacyV1 = #"{"engine":"appleNative","sourceLanguage":"english","targetLanguageCode":"zhHans","autoFallbackToGoogleIfAppleUnavailable":true}"#
+        let migrated = try JSONDecoder().decode(TranslationSettings.self, from: Data(legacyV1.utf8))
+        #expect(migrated.settingsSchemaVersion == 2)
+        #expect(migrated.autoFallbackToGoogleIfAppleUnavailable == false)
+
+        let explicitV2 = #"{"settingsSchemaVersion":2,"engine":"appleNative","sourceLanguage":"japanese","targetLanguageCode":"zhHans","autoFallbackToGoogleIfAppleUnavailable":true}"#
+        let kept = try JSONDecoder().decode(TranslationSettings.self, from: Data(explicitV2.utf8))
+        #expect(kept.settingsSchemaVersion == 2)
+        #expect(kept.autoFallbackToGoogleIfAppleUnavailable == true)
+    }
+
+    @Test("AppleNativeTranslator skips text already predominantly in target language")
+    func targetLanguageSkipHeuristic() {
+        #expect(AppleNativeTranslator.isPredominantlyTargetLanguage("这是一段简体中文测试文本，无需再发翻译请求。", target: .zhHans) == true)
+        #expect(AppleNativeTranslator.isPredominantlyTargetLanguage("ようこそ、冒険者さん！ここはテスト村です。", target: .zhHans) == false)
+        #expect(AppleNativeTranslator.isPredominantlyTargetLanguage("Welcome, adventurer! This is a test village.", target: .zhHans) == false)
+        #expect(AppleNativeTranslator.isPredominantlyTargetLanguage("Welcome, adventurer! This is a test village.", target: .english) == true)
+    }
+
+    @Test("GoogleWebTranslator uses GET for short single-line queries and POST form body for long/multiline text")
+    func googleGTXRequestMethod() throws {
+        let shortReq = try GoogleWebTranslator.makeGTXRequest(text: "こんにちは", source: .auto, target: .zhHans)
+        #expect(shortReq.httpMethod == "GET")
+
+        let multiReq = try GoogleWebTranslator.makeGTXRequest(text: "line one\nline two", source: .auto, target: .zhHans)
+        #expect(multiReq.httpMethod == "POST")
+        #expect(multiReq.httpBody != nil)
+        let body = String(decoding: multiReq.httpBody!, as: UTF8.self)
+        #expect(body.hasPrefix("q="))
     }
 
     @Test("OCRLanguagePreset defaults to multi-language auto mode")
