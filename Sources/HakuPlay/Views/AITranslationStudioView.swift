@@ -9,6 +9,7 @@ private final class NativeLocalizationViewModel: ObservableObject {
     @Published var targetLanguage: TranslationLanguageCode = .zhHans
     @Published var isScanning = false
     @Published var scanError = ""
+    @Published var scanErrorRecommendsLiveTranslator = false
     @Published var scannedPackage: LocalizationPackage?
     @Published var exportedChunks: [LocalizationMarkdownChunk] = []
     @Published var promptPreviewText = ""
@@ -29,6 +30,7 @@ private final class NativeLocalizationViewModel: ObservableObject {
 
     func clearForSelectionChange() {
         scanError = ""
+        scanErrorRecommendsLiveTranslator = false
         scannedPackage = nil
         exportedChunks = []
         promptPreviewText = ""
@@ -685,9 +687,20 @@ struct AITranslationStudioView: View {
                 }
 
                 if !locModel.scanError.isEmpty {
-                    Text(locModel.scanError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(locModel.scanError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                        if locModel.scanErrorRecommendsLiveTranslator {
+                            Button {
+                                appState.toggleOCROverlay()
+                            } label: {
+                                Label(t("打开侧边实时翻译窗 (⇧⌘T)", "Open Side-by-Side Live Translator (⇧⌘T)"), systemImage: "text.viewfinder")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
                 }
 
                 if let pkg = locModel.scannedPackage {
@@ -698,6 +711,18 @@ struct AITranslationStudioView: View {
                         statPill(label: t("术语", "Glossary"), value: "\(pkg.glossary.count)")
                         statPill(label: t("分卷", "Chunks"), value: "\(locModel.exportedChunks.count)")
                         Spacer()
+                    }
+                    if !pkg.warnings.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(pkg.warnings, id: \.self) { note in
+                                Label(note, systemImage: "info.circle")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
             }
@@ -1007,8 +1032,10 @@ struct AITranslationStudioView: View {
             } catch {
                 if let locErr = error as? NativeLocalizationError {
                     locModel.scanError = locErr.localizedMessage(uiLang)
+                    locModel.scanErrorRecommendsLiveTranslator = locErr.recommendsLiveTranslator
                 } else {
                     locModel.scanError = error.localizedDescription
+                    locModel.scanErrorRecommendsLiveTranslator = false
                 }
             }
         }
@@ -1133,7 +1160,7 @@ struct AITranslationStudioView: View {
         case .rpgMakerMV, .rpgMakerMZ, .renpy, .tyrano, .onscripter, .html5:
             return (t("支持无损提取与回导", "Supported (Non-Destructive)"), .green)
         case .rpgMakerRGSS, .rpgMaker2k, .kirikiri:
-            return (t("15D 计划支持（加密包需 OCR）", "Planned 15D (OCR if encrypted)"), .orange)
+            return (t("支持无损提取（加密包需实时翻译）", "Supported (Live Translator if encrypted)"), .teal)
         default:
             return (t("推荐使用侧边实时翻译窗", "Use Live Translator"), .secondary)
         }

@@ -9,6 +9,12 @@ public struct NativeLocalizationEngine: Sendable {
         switch engine {
         case .rpgMakerMV, .rpgMakerMZ:
             return .rpgMakerMVMZ
+        case .rpgMakerRGSS:
+            return .rpgMakerRGSS
+        case .rpgMaker2k:
+            return .easyRPG
+        case .kirikiri:
+            return .kirikiri
         case .renpy:
             return .renpy
         case .tyrano:
@@ -17,7 +23,7 @@ public struct NativeLocalizationEngine: Sendable {
             return .onscripter
         case .html5:
             return .html5JSON
-        case .rpgMakerRGSS, .rpgMaker2k, .kirikiri, .flash, .windowsNative:
+        case .flash, .windowsNative:
             return .unsupported
         }
     }
@@ -25,13 +31,19 @@ public struct NativeLocalizationEngine: Sendable {
     public func inspect(game: GameEntry) throws -> LocalizationSupportReport {
         let adapter = preferredAdapter(for: game.engine)
         guard adapter != .unsupported else {
+            let err: NativeLocalizationError
+            if let tech = Self.detectCompiledTechnology(at: game.rootURL, engine: game.engine) {
+                err = .compiledBinaryEngine(engine: game.engine, detectedTech: tech)
+            } else {
+                err = .unsupportedEngine(game.engine)
+            }
             return LocalizationSupportReport(
                 adapter: .unsupported,
                 isSupported: false,
                 detectedFiles: [],
                 estimatedSegments: 0,
                 detectedControlTokens: [],
-                warnings: [NativeLocalizationError.unsupportedEngine(game.engine).localizedMessage(.zhHans)]
+                warnings: [err.localizedMessage(.zhHans)]
             )
         }
         let pkg = try extractPackage(for: game, targetLanguage: .zhHans)
@@ -58,6 +70,12 @@ public struct NativeLocalizationEngine: Sendable {
         switch adapter {
         case .rpgMakerMVMZ:
             return try RPGMakerMVMZAdapter.extract(game: game, rootURL: rootURL, targetLanguage: targetLanguage)
+        case .rpgMakerRGSS:
+            return try RPGMakerRGSSAdapter.extract(game: game, rootURL: rootURL, targetLanguage: targetLanguage)
+        case .easyRPG:
+            return try EasyRPGAdapter.extract(game: game, rootURL: rootURL, targetLanguage: targetLanguage)
+        case .kirikiri:
+            return try KiriKiriAdapter.extract(game: game, rootURL: rootURL, targetLanguage: targetLanguage)
         case .renpy:
             return try RenPyAdapter.extract(game: game, rootURL: rootURL, targetLanguage: targetLanguage)
         case .tyranoScript:
@@ -67,8 +85,33 @@ public struct NativeLocalizationEngine: Sendable {
         case .html5JSON:
             return try HTML5LocaleAdapter.extract(game: game, rootURL: rootURL, targetLanguage: targetLanguage)
         case .unsupported:
+            if let tech = Self.detectCompiledTechnology(at: rootURL, engine: game.engine) {
+                throw NativeLocalizationError.compiledBinaryEngine(engine: game.engine, detectedTech: tech)
+            }
             throw NativeLocalizationError.unsupportedEngine(game.engine)
         }
+    }
+
+    static func detectCompiledTechnology(at rootURL: URL, engine: GameEngine) -> String? {
+        if engine == .flash { return "Adobe Flash (.swf)" }
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil))?.map { $0.lastPathComponent.lowercased() } ?? []
+        if items.contains("unityplayer.dll") || items.contains(where: { $0.hasSuffix("_data") }) {
+            return "Unity Engine"
+        }
+        if items.contains("data.wolf") || items.contains(where: { $0.hasSuffix(".wolf") }) {
+            return "Wolf RPG Editor"
+        }
+        if items.contains("scene.pck") || items.contains("siglusengine.exe") {
+            return "SiglusEngine"
+        }
+        if items.contains(where: { $0.hasSuffix(".pak") }) || fm.fileExists(atPath: rootURL.appendingPathComponent("Engine").path) {
+            return "Unreal Engine"
+        }
+        if items.contains(where: { $0.hasSuffix(".arc") }) {
+            return "BGI / Ethornell"
+        }
+        return nil
     }
 
     /// Creates a non-destructive clone (APFS CoW when available) and applies validated translations ONLY inside the clone.
@@ -102,6 +145,12 @@ public struct NativeLocalizationEngine: Sendable {
         switch package.adapter {
         case .rpgMakerMVMZ:
             patchResult = try RPGMakerMVMZAdapter.applyPatch(package: package, translations: validation.translationsByID, clonedRootURL: destURL)
+        case .rpgMakerRGSS:
+            patchResult = try RPGMakerRGSSAdapter.applyPatch(package: package, translations: validation.translationsByID, clonedRootURL: destURL)
+        case .easyRPG:
+            patchResult = try EasyRPGAdapter.applyPatch(package: package, translations: validation.translationsByID, clonedRootURL: destURL)
+        case .kirikiri:
+            patchResult = try KiriKiriAdapter.applyPatch(package: package, translations: validation.translationsByID, clonedRootURL: destURL)
         case .renpy:
             patchResult = try LineReplaceAdapter.applyPatch(package: package, translations: validation.translationsByID, clonedRootURL: destURL, escapeQuotes: true)
         case .tyranoScript:
@@ -178,6 +227,9 @@ public struct NativeLocalizationEngine: Sendable {
             let rel: String
             switch seg.locator {
             case .rpgMakerJSON(let path, _, _): rel = path
+            case .rubyMarshal(let path, _): rel = path
+            case .easyRPGPO(let poFileName, _, _): rel = "Language/\(poFileName)"
+            case .xp3EntryLineReplace(let arc, let internalPath, _, _, _): rel = "\(arc)::\(internalPath)"
             case .lineReplace(let path, _, _, _): rel = path
             case .jsonKeyPath(let path, _): rel = path
             }
@@ -191,9 +243,35 @@ public struct NativeLocalizationEngine: Sendable {
 
 // MARK: - Shared Text Encoding Helper
 
-private enum ScriptTextLoader {
+enum ScriptTextLoader {
+    static func decodeBytes(_ data: Data) -> String? {
+        if data.count >= 2 && data[0] == 0xFF && data[1] == 0xFE {
+            return String(data: data.dropFirst(2), encoding: .utf16LittleEndian)
+        }
+        if data.count >= 2 && data[0] == 0xFE && data[1] == 0xFF {
+            return String(data: data.dropFirst(2), encoding: .utf16BigEndian)
+        }
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        let sjis = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.shiftJIS.rawValue)))
+        if let s = String(data: data, encoding: sjis) {
+            return s
+        }
+        let gbk = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        return String(data: data, encoding: gbk)
+    }
+
     static func load(url: URL) -> (text: String, encoding: String.Encoding)? {
         guard let data = try? Data(contentsOf: url) else { return nil }
+        if data.count >= 2 && data[0] == 0xFF && data[1] == 0xFE,
+           let s = String(data: data.dropFirst(2), encoding: .utf16LittleEndian) {
+            return (s, .utf16LittleEndian)
+        }
+        if data.count >= 2 && data[0] == 0xFE && data[1] == 0xFF,
+           let s = String(data: data.dropFirst(2), encoding: .utf16BigEndian) {
+            return (s, .utf16BigEndian)
+        }
         if let utf8 = String(data: data, encoding: .utf8) {
             return (utf8, .utf8)
         }
@@ -582,7 +660,7 @@ private enum RPGMakerMVMZAdapter {
                 jsonEditsByFile[rel, default: []].append((path, cmdIndices, translated))
             case .jsonKeyPath(let rel, let keyPath):
                 dictEditsByFile[rel, default: []].append((keyPath, translated))
-            case .lineReplace:
+            case .lineReplace, .rubyMarshal, .easyRPGPO, .xp3EntryLineReplace:
                 break
             }
         }
@@ -1114,12 +1192,13 @@ private enum HTML5LocaleAdapter {
 
 // MARK: - Shared Line Replace Patcher (Ren'Py / TyranoScript / ONScripter)
 
-private enum LineReplaceAdapter {
+enum LineReplaceAdapter {
     static func applyPatch(
         package: LocalizationPackage,
         translations: [String: String],
         clonedRootURL: URL,
-        escapeQuotes: Bool
+        escapeQuotes: Bool,
+        forceUTF16LEForKS: Bool = false
     ) throws -> (applied: Int, files: Int) {
         var editsByFile: [String: [(lineIndex: Int, prefix: String, suffix: String, value: String)]] = [:]
         for seg in package.allSegments {
@@ -1148,7 +1227,15 @@ private enum LineReplaceAdapter {
             }
             if changed {
                 let joined = lines.joined(separator: usesCRLF ? "\r\n" : "\n")
-                try joined.write(to: fileURL, atomically: true, encoding: .utf8)
+                if forceUTF16LEForKS && fileURL.pathExtension.lowercased() == "ks" {
+                    var outData = Data([0xFF, 0xFE])
+                    if let body = joined.data(using: .utf16LittleEndian) {
+                        outData.append(body)
+                    }
+                    try outData.write(to: fileURL, options: .atomic)
+                } else {
+                    try joined.write(to: fileURL, atomically: true, encoding: .utf8)
+                }
                 patchedFiles += 1
             }
         }

@@ -2,6 +2,9 @@ import Foundation
 
 public enum LocalizationAdapterKind: String, Codable, Sendable, Hashable, CaseIterable {
     case rpgMakerMVMZ
+    case rpgMakerRGSS
+    case easyRPG
+    case kirikiri
     case renpy
     case tyranoScript
     case onscripter
@@ -11,6 +14,9 @@ public enum LocalizationAdapterKind: String, Codable, Sendable, Hashable, CaseIt
     public func localizedTitle(_ lang: AppLanguage) -> String {
         switch self {
         case .rpgMakerMVMZ: L10n.t("RPG Maker MV / MZ (JSON + 事件脚本)", "RPG Maker MV / MZ (JSON & Events)", lang)
+        case .rpgMakerRGSS: L10n.t("RPG Maker XP / VX / Ace (RGSS Ruby Marshal)", "RPG Maker XP / VX / Ace (RGSS Ruby Marshal)", lang)
+        case .easyRPG: L10n.t("RPG Maker 2000 / 2003 (EasyRPG .po)", "RPG Maker 2000 / 2003 (EasyRPG .po)", lang)
+        case .kirikiri: L10n.t("KiriKiri2 / KiriKiriZ (.ks / 未加密 .xp3)", "KiriKiri2 / KiriKiriZ (.ks / Unencrypted .xp3)", lang)
         case .renpy: L10n.t("Ren'Py (.rpy 脚本)", "Ren'Py (.rpy Scripts)", lang)
         case .tyranoScript: L10n.t("TyranoScript (.ks 剧本)", "TyranoScript (.ks Scenarios)", lang)
         case .onscripter: L10n.t("ONScripter (0.txt / nscript.txt)", "ONScripter (0.txt / nscript.txt)", lang)
@@ -62,6 +68,12 @@ public struct LocalizationGlossaryEntry: Codable, Sendable, Hashable, Identifiab
 public enum LocalizationSegmentLocator: Codable, Sendable, Hashable {
     /// Targets either a scalar string JSON leaf (when `commandIndices == nil`) or a merged RPG Maker event command list (`401`/`405`/`102`).
     case rpgMakerJSON(relativePath: String, jsonPath: [String], commandIndices: [Int]?)
+    /// Targets one or more string nodes inside a Ruby Marshal `.rxdata`/`.rvdata`/`.rvdata2` file (merged `401`/`405` lines share one segment).
+    case rubyMarshal(relativePath: String, nodePaths: [[Int]])
+    /// Targets a GNU Gettext `.po` entry under EasyRPG's `Language/<lang>/<poFileName>`.
+    case easyRPGPO(poFileName: String, msgctxt: String?, msgid: String)
+    /// Targets a single line inside an unencrypted `.xp3` archive entry; applied by writing `patch.xp3` in the clone.
+    case xp3EntryLineReplace(xp3ArchiveName: String, internalPath: String, lineIndex: Int, prefix: String, suffix: String)
     /// Replaces a single line inside a script file while keeping exact prefix (indent/speaker/quotes) and suffix (quotes/@/\/).
     case lineReplace(relativePath: String, lineIndex: Int, prefix: String, suffix: String)
     /// Targets a scalar string value at `keyPath` inside a JSON locale or ManualTransFile dictionary.
@@ -252,9 +264,20 @@ public struct LocalizationMarkdownChunk: Identifiable, Sendable, Equatable {
 
 public enum NativeLocalizationError: LocalizedError, Sendable {
     case unsupportedEngine(GameEngine)
+    case encryptedArchive(engine: GameEngine, archiveName: String, detailZh: String, detailEn: String)
+    case compiledBinaryEngine(engine: GameEngine, detectedTech: String)
     case noTranslatableTextFound
     case cloneFailed(String)
     case invalidSourceDirectory(String)
+
+    public var recommendsLiveTranslator: Bool {
+        switch self {
+        case .encryptedArchive, .compiledBinaryEngine, .unsupportedEngine:
+            return true
+        case .noTranslatableTextFound, .cloneFailed, .invalidSourceDirectory:
+            return false
+        }
+    }
 
     public var errorDescription: String? {
         localizedMessage(.en)
@@ -264,8 +287,20 @@ public enum NativeLocalizationError: LocalizedError, Sendable {
         switch self {
         case .unsupportedEngine(let engine):
             return L10n.t(
-                "引擎「\(engine.displayName)」属于 15D 计划或加密/编译型资源，暂无法无损解包，建议使用侧边实时翻译窗 (⇧⌘T)。",
-                "\(engine.displayName) is planned for Phase 15D or uses encrypted/compiled assets. Please use the Live Translator (⇧⌘T) for now.",
+                "引擎「\(engine.displayName)」使用编译或专有资源格式，无法无损解包汉化。建议使用侧边实时翻译窗 (⇧⌘T)。",
+                "\(engine.displayName) uses compiled or proprietary resource formats and cannot be losslessly unpacked. Please use the Live Translator (⇧⌘T).",
+                lang
+            )
+        case .encryptedArchive(let engine, let archiveName, let detailZh, let detailEn):
+            return L10n.t(
+                "检测到「\(engine.displayName)」加密封包（\(archiveName)）：\(detailZh) Playfolio 不提供破解/脱壳工具，请改用侧边实时翻译窗 (⇧⌘T)。",
+                "Detected encrypted \(engine.displayName) archive (\(archiveName)): \(detailEn) Playfolio does not crack encrypted packages — please use the Live Translator (⇧⌘T).",
+                lang
+            )
+        case .compiledBinaryEngine(let engine, let detectedTech):
+            return L10n.t(
+                "检测到「\(detectedTech)」（\(engine.displayName)）为编译/打包型资源，无法无损提取文本并安全回导。请改用侧边实时翻译窗 (⇧⌘T)。",
+                "Detected compiled/packaged \(detectedTech) (\(engine.displayName)), which cannot be safely unpacked for native patching. Please use the Live Translator (⇧⌘T).",
                 lang
             )
         case .noTranslatableTextFound:
@@ -284,6 +319,19 @@ public enum LocalizationControlTokenExtractor {
             #"\\[A-Za-z]+\[\d+\]"#,
             #"\\[\.!\|<>\{\}\$\^]"#,
             #"%\d+"#
+        ],
+        .rpgMakerRGSS: [
+            #"\\[A-Za-z]+\[\d+\]"#,
+            #"\\[\.!\|<>\{\}\$\^]"#,
+            #"%\d+\$[sd]|%[sd]"#
+        ],
+        .easyRPG: [
+            #"\\[A-Za-z]+\[\d+\]"#,
+            #"\\[\$\.\|!\^\\<>_]"#
+        ],
+        .kirikiri: [
+            #"\[[A-Za-z0-9_]+(?:\s+[^\]]*)?\]"#,
+            #"&[A-Za-z0-9_\.]+;"#
         ],
         .renpy: [
             #"\[[A-Za-z0-9_\.\(\)]+\]"#,

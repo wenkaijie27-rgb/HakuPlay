@@ -4,7 +4,9 @@
 
 ## 当前交接
 
-**2026-12-24 08:41 PST · 完成 Phase 15C.1：整合 `MAC_APP_CHANGE_GATE.md` + `APP_PROFILE.md`、彻底分离主窗口/设置/开发者职责、重构按游戏分类日志与三重自动清理策略、全新 3 步「AI 排障助手」（`0.9.6 build 35`，已本地提交，未推送 GitHub / 未发 Release）。** **26 个套件共 167 项单测全部通过（`0.978s`）**；5 项静态红线全过（零 `@State`、零 `runModal()`、零 `"Safari"`、零 `DiagnosticsAIView`、零过时设置路径）。**打包状态**：因本机 `dist/Playfolio.app`（PID `96480`）正在运行，依 [APP_PROFILE.md](APP_PROFILE.md) 禁止覆盖运行中的 `.app` 纪律，暂未重编覆盖 `dist/` 双包；请先退出运行中的 Playfolio 后再重建并执行 `lsregister -f`。
+**2026-12-24 15:21 PST · 完成 Phase 15D 原生游戏汉化第二波适配器（RGSS Ruby Marshal / EasyRPG `.po`+LCF / KiriKiri `.ks`+未加密 `.xp3` + 编译型/加密诚实识别）并重建规范路径双架构持久签名包（`0.9.6 build 36`，本地提交，未推送 GitHub / 未发 Release）。** **27 个套件共 172 项单测全部通过（`2.873s`）**（含真实 `/usr/bin/ruby` Marshal 4.8 往返、EasyRPG `.po` 与二进制 LCF、KiriKiri UTF-16LE BOM `.ks` 与 `patch.xp3`、加密/编译型引擎诚实报错）；零 `@State`、零 `runModal()`、零 `"Safari"`。正在重建并核验 [dist/Playfolio.app](dist/Playfolio.app) 与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)，随后执行 `lsregister -f`。
+
+**2026-12-24 08:41 PST · 完成 Phase 15C.1：整合 `MAC_APP_CHANGE_GATE.md` + `APP_PROFILE.md`、彻底分离主窗口/设置/开发者职责、重构按游戏分类日志与三重自动清理策略、全新 3 步「AI 排障助手」（`0.9.6 build 35`，已本地提交，未推送 GitHub / 未发 Release）。** **26 个套件共 167 项单测全部通过（`0.9.78s`）**；5 项静态红线全过（零 `@State`、零 `runModal()`、零 `"Safari"`、零 `DiagnosticsAIView`、零过时设置路径）。**打包状态**：因本机 `dist/Playfolio.app`（PID `96480`）正在运行，依 [APP_PROFILE.md](APP_PROFILE.md) 禁止覆盖运行中的 `.app` 纪律，暂未重编覆盖 `dist/` 双包；请先退出运行中的 Playfolio 后再重建并执行 `lsregister -f`。
 
 **2026-12-24 06:21 PST · 完成 Phase 15C 原生游戏汉化工坊（`0.9.6 build 34`，本地提交，未推送 GitHub / 未发 Release）：落地上下文保留 `.playfolio-tl.md` 导出、自动术语表与分卷、专属大模型提示词、控制符完整性校验及 APFS CoW 无损副本回导（默认托管至 `TranslatedGames/`），首批覆盖 RPG Maker MV/MZ、Ren'Py、TyranoScript、ONScripter 与 HTML5/JSON 语言包。** 已严格对照 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 完成 10 维核查：同步更新顶部菜单栏（`工具 → 原生游戏汉化工坊...`）、`OnboardingView`、主窗口工作台 Tab 3、`AppState`（`registerTranslatedGameClone` / `revealTranslatedGamesFolder`）与 `SaveManager.translatedGamesRootURL`；切换游戏/目标语言立即清空旧扫描与校验态；原游戏目录全程只读永不修改。**25 个套件共 163 项单测全部通过（`1.880s`）**；零 `@State`、零 `runModal()`、零 `"Safari"`。下一步将重建规范路径双架构持久签名包并执行 `lsregister -f`；用户验收 15C 后进入 **Phase 15D**（RGSS Ruby Marshal / EasyRPG `.po` / 未加密 KiriKiri XP3）。
 
@@ -76,6 +78,30 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-24 15:21 PST · Phase 15D：原生游戏汉化第二波适配器 + 双架构持久签名包交付（`0.9.6 build 36`，本地提交，未推送 GitHub）
+
+- **用户需求**：已退出旧进程允许打包，并继续推进原生翻译下一步（Phase 15D：RGSS / EasyRPG / KiriKiri 与加密/编译型游戏诚实指引）。
+- **实际变更（文件与符号）**：
+  - [NativeLocalizationModels.swift](Sources/HakuCore/Localization/NativeLocalizationModels.swift)：`LocalizationAdapterKind` 新增 `.rpgMakerRGSS` / `.easyRPG` / `.kirikiri`；`LocalizationSegmentLocator` 新增 `.rubyMarshal` / `.easyRPGPO` / `.xp3EntryLineReplace`；`NativeLocalizationError` 新增 `.encryptedArchive` / `.compiledBinaryEngine` 与 `recommendsLiveTranslator`（移除过时 `"15D 计划"` 文案）；补齐 3 类新引擎控制符正则。
+  - 新建 [RubyMarshalCodec.swift](Sources/HakuCore/Localization/RubyMarshalCodec.swift)：纯 Swift 无损 Ruby Marshal 4.8 编解码器（`RubyMarshalCodec` / `RubyMarshalDocument` / `RubyMarshalNode`，完整保留 `@note` 与 `Table`/`Color`/`Tone` 原始字节及符号/对象引用索引）与 `RPGMakerRGSSAdapter`（仅 `.rgssad`/`.rgss2a`/`.rgss3a` 加密包时诚实报错）。
+  - 新建 [EasyRPGLocalizationAdapter.swift](Sources/HakuCore/Localization/EasyRPGLocalizationAdapter.swift)：`EasyRPGPOCodec`、`LCFBinaryReader`（读取 `RPG_RT.lmt` 与 `MapXXXX.lmu` 事件消息/选项）与 `EasyRPGAdapter`（写入副本 `Language/<lang>/meta.ini` + `.po`，绝不改动原版二进制）。
+  - 新建 [KiriKiriLocalizationAdapter.swift](Sources/HakuCore/Localization/KiriKiriLocalizationAdapter.swift)：`PureZlib`（基于 Apple `Compression` + 纯 Swift Adler-32，零 C module map）、`XP3ArchiveCodec`（读取/写出未加密 `.xp3`）与 `KiriKiriAdapter`（明文 `.ks` 跳过 `[iscript]` 块且支持 UTF-16LE BOM；未加密 `.xp3` 克隆写入 `patch.xp3`；发现 `.tpm` 插件或加密标志诚实报错）。
+  - [NativeLocalizationAdapters.swift](Sources/HakuCore/Localization/NativeLocalizationAdapters.swift)：接入上述 3 大适配器、升级 `ScriptTextLoader` 支持 UTF-16LE/BE BOM、增加 `LineReplaceAdapter` `.ks` UTF-16LE 输出，并增加 `detectCompiledTechnology`（Unity / Wolf RPG / SiglusEngine / Unreal / BGI / Flash）。
+  - [AITranslationStudioView.swift](Sources/HakuPlay/Views/AITranslationStudioView.swift)：更新就绪状态徽章（移除「15D 计划支持」）、展示 `pkg.warnings`（EasyRPG 语言菜单 / KiriKiri `patch.xp3` 说明），并在加密/编译型错误下提供 1 键 `打开侧边实时翻译窗 (⇧⌘T)` 回退按钮。
+  - [Info.plist](Resources/Info.plist)、[Info-Lite.plist](Resources/Info-Lite.plist)：升至 `0.9.6 / 36`。
+  - 新建 [Stage14Wave2LocalizationTests.swift](Tests/HakuCoreTests/Stage14Wave2LocalizationTests.swift)（真实 `/usr/bin/ruby` Marshal 4.8 往返、加密 `.rgss3a`、EasyRPG `.po` 与 LCF 二进制、KiriKiri UTF-16LE `.ks` / `patch.xp3` / `.tpm`、Unity/Wolf/Flash 诚实识别）。
+- **`MAC_APP_CHANGE_GATE.md` 第五节核对记录**：
+  - 类型：新增功能（RGSS / EasyRPG / KiriKiri 原生汉化适配器与加密/编译检测）、双架构规范打包
+  - 自己补上的配套：加密/编译型错误内联 1 键打开 `⇧⌘T` 实时翻译窗、EasyRPG/KiriKiri 生效说明条、UTF-16LE BOM 读写兼容、零破解/零篡改原游戏保障
+  - 没做到或拿不准的：真实商业加密/未加密游戏大包与 Intel 真机未实机跑测（以单测 + 真实 `/usr/bin/ruby` Marshal 往返验证核心编解码）
+  - C1/C2/C3/C4 通过 — 证据：[AITranslationStudioView.swift](Sources/HakuPlay/Views/AITranslationStudioView.swift) `scanErrorRecommendsLiveTranslator` 与 `clearForSelectionChange()`
+  - F1/F3 通过 — 证据：`.rgss3a`/`.tpm`/加密 `.xp3`/Unity/Wolf/Flash 均诚实报错并引导实时翻译，不伪装支持
+  - H1/H2/E6 通过 — 证据：所有新文案与错误均为中英双语，无内部术语与 `"15D 计划"` 残留
+  - I1/I2/I3 通过 — 证据：全部扫描/克隆沿用 `Task.detached`，无新增定时器/权限/硬编码硬件策略
+  - J1 通过 — 证据：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof` **27 suites / 172 tests PASSED (`2.873s`)**；静态检查 `NO_AT_STATE` / `NO_RUNMODAL` / `NO_SAFARI` / `git diff --check` 全过
+  - J2/J3 待核验 — 正在重建并核验双架构持久签名包 `dist/Playfolio.app` 与 `dist/Playfolio Lite.app`（Intel 真机实测未执行）
+- **回退方法**：`git revert <commit>` 并重编。
 
 ### 2026-12-24 08:41 PST · Phase 15C.1：Gate 2.0 整合 + 主窗/设置/开发者彻底分离 + 按游戏日志与三重清理 + 全新 AI 排障助手（`0.9.6 build 35`，本地提交，未推送 GitHub）
 
