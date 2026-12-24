@@ -4,7 +4,9 @@
 
 ## 当前交接
 
-**2026-12-24 15:21 PST · 完成 Phase 15D 原生游戏汉化第二波适配器（RGSS Ruby Marshal / EasyRPG `.po`+LCF / KiriKiri `.ks`+未加密 `.xp3` + 编译型/加密诚实识别）并重建规范路径双架构持久签名包（`0.9.6 build 36`，本地提交，未推送 GitHub / 未发 Release）。** **27 个套件共 172 项单测全部通过（`2.873s`）**（含真实 `/usr/bin/ruby` Marshal 4.8 往返、EasyRPG `.po` 与二进制 LCF、KiriKiri UTF-16LE BOM `.ks` 与 `patch.xp3`、加密/编译型引擎诚实报错）；零 `@State`、零 `runModal()`、零 `"Safari"`。正在重建并核验 [dist/Playfolio.app](dist/Playfolio.app) 与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)，随后执行 `lsregister -f`。
+**2026-12-24 15:54 PST · 更新 `README.md` 与 `QA_COMPUTER_USE_PROMPT.md` 至 `v0.9.6 (build 36)`（本地提交，未推送 GitHub / 未发 Release）。** 补齐 Phase 15A–15D 全量特性说明、清除所有 `"Safari"` 与旧路径文案，并生成覆盖 9 大场景的 Gemini Computer Use 像素级验收 Prompt（含零重复架构审计、无边框单层玻璃翻译窗、3 步 AI 排障助手与 Wave-1/Wave-2 原生汉化工坊闭环）。待用户执行 Gemini QA 或明确授权推送并发布 `v0.9.6` GitHub Release。
+
+**2026-12-24 15:21 PST · 完成 Phase 15D 原生游戏汉化第二波适配器（RGSS Ruby Marshal / EasyRPG `.po`+LCF / KiriKiri `.ks`+未加密 `.xp3` + 编译型/加密诚实识别）并重建规范路径双架构持久签名包（`0.9.6 build 36`，本地提交，未推送 GitHub / 未发 Release）。** **27 个套件共 172 项单测全部通过（`2.873s`）**（含真实 `/usr/bin/ruby` Marshal 4.8 往返、EasyRPG `.po` 与二进制 LCF、KiriKiri UTF-16LE BOM `.ks` 与 `patch.xp3`、加密/编译型引擎诚实报错）；零 `@State`、零 `runModal()`、零 `"Safari"`。规范路径双包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, 26M）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, 26M）已构建、`codesign --strict` 持久签名校验通过并完成 `lsregister -f`（`PlayfolioGitCommit = bb0363ea1595`）。
 
 **2026-12-24 08:41 PST · 完成 Phase 15C.1：整合 `MAC_APP_CHANGE_GATE.md` + `APP_PROFILE.md`、彻底分离主窗口/设置/开发者职责、重构按游戏分类日志与三重自动清理策略、全新 3 步「AI 排障助手」（`0.9.6 build 35`，已本地提交，未推送 GitHub / 未发 Release）。** **26 个套件共 167 项单测全部通过（`0.9.78s`）**；5 项静态红线全过（零 `@State`、零 `runModal()`、零 `"Safari"`、零 `DiagnosticsAIView`、零过时设置路径）。**打包状态**：因本机 `dist/Playfolio.app`（PID `96480`）正在运行，依 [APP_PROFILE.md](APP_PROFILE.md) 禁止覆盖运行中的 `.app` 纪律，暂未重编覆盖 `dist/` 双包；请先退出运行中的 Playfolio 后再重建并执行 `lsregister -f`。
 
@@ -78,6 +80,19 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-24 15:54 PST · 文档与 `v0.9.6` Gemini Computer Use 像素级验收 Prompt 更新（本地提交，未推送 GitHub）
+
+- **用户需求**：进入下一步（生成 Gemini Computer Use 像素级验收 Prompt 或推送发布 GitHub Release 等）。按 [APP_PROFILE.md](APP_PROFILE.md) 纪律，未获明确授权前不执行 `git push` / 创建 GitHub Release，优先完成 `v0.9.6` 文档与 QA Prompt 刷新，推荐先跑 Gemini QA 验收后再正式发布 `v0.9.6`。
+- **实际变更**：
+  - [README.md](README.md)：更新下载版本表与核心特性说明至 `v0.9.6`（涵盖 Phase 15A–15D），清除全部 `"Safari"` 与过时路径文案。
+  - [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md)：全面重写为 `Playfolio v0.9.6 (build 36)` 9 大像素级实测场景（含「零重复」架构审计、独立侧栏设置与分页面重置、无边框单层玻璃 `⇧⌘T` 翻译窗、3 步 AI 排障助手与 `playfolio-fix.json` 安全拦截、Wave-1/Wave-2 原生汉化工坊闭环、Demo RPG、运行时管理与双语菜单栏）。
+- **`MAC_APP_CHANGE_GATE.md` 核对记录**：
+  - 类型：文档与测试清单更新（只改 `.md`，无源码/构建变更）
+  - J4 通过 — 证据：[README.md](README.md)、[QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 已同步至 `0.9.6 (36)`；静态检查 `NO_SAFARI_IN_DOCS` / `NO_STALE_PATHS_IN_README` / `git diff --check` 全过
+  - J5 通过 — 证据：[CODEX_HANDOFF.md](CODEX_HANDOFF.md) 已按 `2026-12-24 15:54 PST` 更新
+  - 未执行项：`git push` 与 GitHub Release（等待用户明确授权确认）
+- **回退方法**：`git revert <commit>`。
 
 ### 2026-12-24 15:21 PST · Phase 15D：原生游戏汉化第二波适配器 + 双架构持久签名包交付（`0.9.6 build 36`，本地提交，未推送 GitHub）
 
