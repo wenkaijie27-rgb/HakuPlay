@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-24 06:21 PST · 完成 Phase 15C 原生游戏汉化工坊（`0.9.6 build 34`，本地提交，未推送 GitHub / 未发 Release）：落地上下文保留 `.playfolio-tl.md` 导出、自动术语表与分卷、专属大模型提示词、控制符完整性校验及 APFS CoW 无损副本回导（默认托管至 `TranslatedGames/`），首批覆盖 RPG Maker MV/MZ、Ren'Py、TyranoScript、ONScripter 与 HTML5/JSON 语言包。** 已严格对照 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 完成 10 维核查：同步更新顶部菜单栏（`工具 → 原生游戏汉化工坊...`）、`OnboardingView`、主窗口工作台 Tab 3、`AppState`（`registerTranslatedGameClone` / `revealTranslatedGamesFolder`）与 `SaveManager.translatedGamesRootURL`；切换游戏/目标语言立即清空旧扫描与校验态；原游戏目录全程只读永不修改。**25 个套件共 163 项单测全部通过（`1.880s`）**；零 `@State`、零 `runModal()`、零 `"Safari"`。下一步将重建规范路径双架构持久签名包并执行 `lsregister -f`；用户验收 15C 后进入 **Phase 15D**（RGSS Ruby Marshal / EasyRPG `.po` / 未加密 KiriKiri XP3）。
+
 **2026-12-24 05:22 PST · 完成 Phase 15B.3：正式落盘 [PLAYFOLIO_CHANGE_CHECKLIST.md](PLAYFOLIO_CHANGE_CHECKLIST.md) 并接入 [AGENTS.md](AGENTS.md)；按方案 A 重构为无边框单层 `NSGlassEffectView` 实时翻译浮窗（零双重描边、零交通灯）、取消全部盲切预设改为「默认全窗 + 游戏窗上直接框选（带高亮确认与缩放同步）」、目标窗口选即切焦并共进退、补齐刷新按钮与防陈旧译文状态机、迁移旧版 `autoFallbackToGoogleIfAppleUnavailable` 并加固 Google 冷却/POST 与同语种跳过（`0.9.5 build 33`，本地提交，未推送 GitHub / 未发 Release）。** **24 个套件共 158 项单测全部通过（`1.702s`）**；零 `@State`、零 `runModal()`、零 `"Safari"`、零 `CaptureRegionPreset`。将重建并验证规范路径 [dist/Playfolio.app](dist/Playfolio.app) 与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)，随后 `lsregister -f` 重新注册。
 
 **2026-12-23 09:58 PST · 完成 Phase 15B.2.1 根因收口（`0.9.5 build 32`，本地提交，未推送 GitHub / 未发 Release）：清除遗留旧包 `dist/15B-fix/` 与 `dist/latest/`（解决 macOS LaunchServices 一直误开旧版 `build 30`）、合并双 `.translationTask` 冲突、切换 `GoogleWebTranslator` 为无 Cookie 独立 `ephemeral` 会话，并重新注册规范路径 [dist/Playfolio.app](dist/Playfolio.app)。** 实机排查证实用户截图仍来自后台运行的旧版 [dist/15B-fix/Playfolio.app](dist/15B-fix/Playfolio.app)（`0.9.5 build 30`, commit `6420473c49ef`, PID `21698`），导致新版侧边双框翻译窗与新设置完全未加载；同时修复两项真实隐患：① [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift) 与 [OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift) 移除同视图叠放的双 `.translationTask`，统一合并为单一状态机 `.translationTask`（`.prepareOnly` / `.translate`），并透出真实 `canRequestDownloads` 与错误详情（浮窗请求语言包前自动激活应用并置前窗口）；② [TranslationProvider.swift](Sources/HakuCore/Translation/TranslationProvider.swift) `GoogleWebTranslator` 默认改用无 Cookie `URLSessionConfiguration.ephemeral` 会话防止陈旧 429 Cookie 黏滞（终端实测当前网络请求 `translate.googleapis.com` 返回 HTTP 200 正常中文译文）。**24 个套件共 155 项单测全过（`1.892s`）**；已终止旧进程、彻底删除 `dist/15B-fix/` 与 `dist/latest/`，重建双架构持久签名包并执行 `lsregister -f`。
@@ -72,6 +74,32 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-24 06:21 PST · Phase 15C：原生游戏汉化工坊（`0.9.6 build 34`，本地提交，未推送 GitHub）
+
+- **用户需求**：实时翻译窗方案 A 与 `PLAYFOLIO_CHANGE_CHECKLIST.md` 验收可用（Google 在线因共享网络仍触发 HTTP 429，保留友好提示并建议使用 Apple 原生离线或个人 Key），指示进入 **Phase 15C 原生游戏汉化**。
+- **实际变更（文件与符号）**：
+  - [SaveManager.swift](Sources/HakuCore/Library/SaveManager.swift)：新增 `translatedGamesRootURL`（`~/Library/Application Support/HakuPlay/TranslatedGames/`）。
+  - 新建 [NativeLocalizationModels.swift](Sources/HakuCore/Localization/NativeLocalizationModels.swift)：`LocalizationAdapterKind`、`LocalizationSupportReport`、`LocalizationGlossaryEntry`、`LocalizationSegmentLocator`、`LocalizationSegment`、`LocalizationSection`、`LocalizationPackage`、`LocalizationImportValidation`、`LocalizationCloneResult`、`LocalizationMarkdownChunk`、`NativeLocalizationError`、`LocalizationControlTokenExtractor`。
+  - 新建 [NativeLocalizationMarkdownCodec.swift](Sources/HakuCore/Localization/NativeLocalizationMarkdownCodec.swift)：`exportMarkdownChunks`（按章节智能分卷、每卷重复术语表、防三反引号冲突）、`parseTranslatedMarkdown`（容忍大模型前后寒暄文字）、`validateImport`（控制符缺失校验）、`buildLLMPrompt`（带真实控制符清单与格式约束的双语 Prompt）。
+  - 新建 [NativeLocalizationAdapters.swift](Sources/HakuCore/Localization/NativeLocalizationAdapters.swift)：`NativeLocalizationEngine`（`/bin/cp -c -R` APFS CoW 无损克隆 + 回退完整拷贝 + `.playfolio_translation_meta.json`），以及 5 个首批适配器（`RPGMakerMVMZAdapter` 保留 `note` 不动/合并多行 `401`/`101` 说话人/`102` 选项/自动构建术语表/兼容 Demo `ManualTransFile.json`、`RenPyAdapter`、`TyranoScriptAdapter`、`ONScripterAdapter` 含 UTF-8/Shift-JIS/GBK 嗅探与保留尾符 `@`/`\`/`/`、`HTML5LocaleAdapter`）。
+  - [AppState.swift](Sources/HakuPlay/AppState.swift)：新增 `nativeLocalizationEngine`、`revealTranslatedGamesFolder()` 与 `registerTranslatedGameClone(from:clonedURL:targetLanguage:)`（完整继承后端/`wineConfig`/`engineOverrides`）。
+  - [AITranslationStudioView.swift](Sources/HakuPlay/Views/AITranslationStudioView.swift)：替换 Tab 3 占位为完整 3 步工作台（`NativeLocalizationViewModel`，零 `@State`；含导出 `.playfolio-tl.md` / 多卷文件夹、复制提示词、一键复制提示词+原文、导入多文件、粘贴大模型回复弹窗、控制符校验明细、自定义输出目录、生成副本并一键前往游戏库）。
+  - [HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift)、[OnboardingView.swift](Sources/HakuPlay/Views/OnboardingView.swift)：顶部 `工具` 菜单新增 `原生游戏汉化工坊...`；引导向导同步更新。
+  - [Info.plist](Resources/Info.plist)、[Info-Lite.plist](Resources/Info-Lite.plist)：升至 **`0.9.6 / 34`**。
+  - 新建 [Stage12NativeLocalizationTests.swift](Tests/HakuCoreTests/Stage12NativeLocalizationTests.swift)（5 项端到端测试覆盖全部 5 适配器、Demo RPG、控制符校验、多卷术语表重复与不支持引擎诚实提示）。
+- **`PLAYFOLIO_CHANGE_CHECKLIST.md` 10 维核查结果**：
+  1. 功能克制 ✅：仅实现用户已确认的 3 步原生汉化流程（扫描/导出 → 回导校验 → APFS 无损副本），零多余档位。
+  2. HIG / Liquid Glass ✅：遵循既有分组卡片与 `InfoHintButton`，所有下拉菜单项均带可见 `✓` 与 `.accessibilityAddTraits(.isSelected)`。
+  3. 交互状态机 ✅：扫描/克隆均有加载态、空态、可读错误态；切换游戏或目标语言立即清空旧扫描/导入/校验结果。
+  4. 顶部菜单栏与快捷键 ✅：`工具` 菜单新增 `原生游戏汉化工坊...`。
+  5. 状态栏与弹窗 ✅：不侵占高频菜单栏空间，主窗口常驻生命周期完好。
+  6. 设置/搜索/重置/Undo/备份 ✅：未新增持久化设置项；原游戏与存档永不被修改。
+  7. 跨芯片对等 ✅：`arm64`（macOS 27+）与 `x86_64`（macOS 26+）同源双编。
+  8. 权限/更新/单包 ✅：零新增系统权限；`dist/` 仅保留规范双包并校验持久签名指纹与 `lsregister -f`。
+  9. 性能与红线 ✅：全部文件扫描/解析/APFS 克隆均在 `Task.detached` 执行；零 `@State`、零 `runModal()`、零捆绑模型、零绕过反爬。
+  10. 测试与交接 ✅：**25 套件 / 163 项测试全过（`1.880s`）**，同步更新 `OnboardingView`、`CODEX_HANDOFF.md` 与 `PROGRESS.md`。
+- **回退方法**：`git revert <commit>` 并重编。
 
 ### 2026-12-24 05:22 PST · Phase 15B.3：变更核查规范落盘 + 方案 A 单层无边框液态玻璃浮窗 + 窗口共进退 + 翻译防限流/防陈旧加固（`0.9.5 build 33`，本地提交，未推送 GitHub）
 

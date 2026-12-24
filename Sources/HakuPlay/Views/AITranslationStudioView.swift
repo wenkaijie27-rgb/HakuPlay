@@ -1,5 +1,45 @@
+import AppKit
 import HakuCore
 import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+private final class NativeLocalizationViewModel: ObservableObject {
+    @Published var selectedGameID: UUID?
+    @Published var targetLanguage: TranslationLanguageCode = .zhHans
+    @Published var isScanning = false
+    @Published var scanError = ""
+    @Published var scannedPackage: LocalizationPackage?
+    @Published var exportedChunks: [LocalizationMarkdownChunk] = []
+    @Published var promptPreviewText = ""
+    @Published var showPreviewDisclosure = false
+    @Published var statusNotice = ""
+
+    @Published var showingPasteSheet = false
+    @Published var pastedReplyText = ""
+    @Published var importedTranslations: [String: String] = [:]
+    @Published var validation: LocalizationImportValidation?
+    @Published var showControlIssues = false
+
+    @Published var customDestinationRoot: URL?
+    @Published var isCloning = false
+    @Published var cloneError = ""
+    @Published var lastCloneResult: LocalizationCloneResult?
+    @Published var lastClonedGameTitle = ""
+
+    func clearForSelectionChange() {
+        scanError = ""
+        scannedPackage = nil
+        exportedChunks = []
+        promptPreviewText = ""
+        statusNotice = ""
+        importedTranslations = [:]
+        validation = nil
+        cloneError = ""
+        lastCloneResult = nil
+        lastClonedGameTitle = ""
+    }
+}
 
 @MainActor
 private final class StudioCommunityFeedViewModel: ObservableObject {
@@ -20,6 +60,7 @@ private final class StudioCommunityFeedViewModel: ObservableObject {
 struct AITranslationStudioView: View {
     @Environment(AppState.self) private var appState
     @StateObject private var feedModel = StudioCommunityFeedViewModel()
+    @StateObject private var locModel = NativeLocalizationViewModel()
 
     private var lang: AppLanguage { appState.settings.appLanguage }
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
@@ -527,84 +568,136 @@ struct AITranslationStudioView: View {
         )
     }
 
-    // MARK: - Tab 3: Native Game Localization (Phase 15C Ready)
+    // MARK: - Tab 3: Native Game Localization Studio (Phase 15C)
+
+    private var activeLocalizationGame: GameEntry? {
+        if let id = locModel.selectedGameID,
+           let matched = appState.games.first(where: { $0.id == id }) {
+            return matched
+        }
+        return appState.games.first
+    }
 
     private var nativeLocalizationTabContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let selectedGame = activeLocalizationGame
+        let destRoot = locModel.customDestinationRoot ?? appState.saveManager.translatedGamesRootURL
+
+        return VStack(alignment: .leading, spacing: 14) {
+            // Step 1: Game & Target Language Selection + Scan
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(t("原生游戏汉化工坊", "Native Game Localization Studio"))
-                                .font(.headline)
-                            Text("Phase 15C")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.16), in: Capsule())
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        Text(t(
-                            "将在当前 15B.2 验收后接入，生成完全独立的 APFS CoW 无损汉化副本（原游戏绝不受影响）。",
-                            "Launching in Phase 15C right after 15B.2 verification — produces non-destructive APFS CoW translated game clones."
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 6) {
+                    Label(t("1. 选择游戏并扫描文本", "1. Select Game & Scan Text"), systemImage: "doc.text.magnifyingglass")
+                        .font(.headline)
+                    InfoHintButton(
+                        title: t("无损汉化原理", "Non-Destructive Localization"),
+                        message: t(
+                            "仅读取原游戏目录内的明文语言包或脚本（绝不修改原游戏），导出带章节上下文、说话人与术语表的 .playfolio-tl.md 与专属提示词，交由任意大模型翻译后生成独立 APFS CoW 副本。",
+                            "Scans plaintext locales/scripts read-only (never touches your original game), exports context-preserving .playfolio-tl.md + LLM prompt, and builds an isolated APFS CoW translated clone."
+                        )
+                    )
+                    Spacer()
                 }
-
-                Divider().opacity(0.3)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    workflowStepRow(num: "1", title: t("自动扫描游戏语言包与对话脚本", "Scan game language packs & dialogue scripts"))
-                    workflowStepRow(num: "2", title: t("导出带上下文与术语表的 .playfolio-tl.md + LLM Prompt", "Export context-preserving .playfolio-tl.md + LLM Prompt"))
-                    workflowStepRow(num: "3", title: t("复制粘贴至任意大模型完成信达雅翻译", "Translate with any LLM preserving character tone & context"))
-                    workflowStepRow(num: "4", title: t("校验控制符并一键生成无损汉化副本至 TranslatedGames/", "Validate control codes & clone into TranslatedGames/"))
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text(t("当前游戏库引擎支持情况", "Library Localization Readiness"))
-                    .font(.callout.weight(.semibold))
 
                 if appState.games.isEmpty {
-                    Text(t("尚未导入游戏。", "No games imported yet."))
+                    Text(t("尚未导入游戏。请先在「游戏库」导入游戏或点击「体验内置 Demo」。", "No games imported yet. Import a game or try the built-in Demo RPG first."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(appState.games) { game in
-                        let readiness = localizationReadiness(for: game.engine)
-                        HStack(spacing: 10) {
-                            Image(systemName: game.engine.symbolName)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 20)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(game.displayTitle)
+                    HStack(spacing: 10) {
+                        Menu {
+                            ForEach(appState.games) { game in
+                                let active = selectedGame?.id == game.id
+                                Button((active ? "✓  " : "    ") + "\(game.displayTitle) (\(game.engine.shortBadge))") {
+                                    if locModel.selectedGameID != game.id {
+                                        locModel.selectedGameID = game.id
+                                        locModel.clearForSelectionChange()
+                                    }
+                                }
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: selectedGame?.engine.symbolName ?? "gamecontroller")
+                                    .font(.caption)
+                                Text(selectedGame?.displayTitle ?? t("选择游戏", "Select Game"))
                                     .font(.callout.weight(.medium))
                                     .lineLimit(1)
-                                Text(game.engine.displayName)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
                             }
-                            Spacer()
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+
+                        Image(systemName: "arrow.right")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+
+                        Menu {
+                            ForEach(TranslationLanguageCode.targetCases) { code in
+                                let active = locModel.targetLanguage == code
+                                Button((active ? "✓  " : "    ") + code.localizedName(lang)) {
+                                    if locModel.targetLanguage != code {
+                                        locModel.targetLanguage = code
+                                        locModel.clearForSelectionChange()
+                                    }
+                                }
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                        } label: {
+                            Text(locModel.targetLanguage.localizedName(lang))
+                                .font(.callout.weight(.medium))
+                        }
+                        .fixedSize()
+
+                        Spacer()
+
+                        Button {
+                            if let selectedGame {
+                                runLocalizationScan(for: selectedGame)
+                            }
+                        } label: {
+                            if locModel.isScanning {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.mini)
+                                    Text(t("扫描中...", "Scanning..."))
+                                }
+                            } else {
+                                Label(t("扫描文本", "Scan Text"), systemImage: "magnifyingglass")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(locModel.isScanning || selectedGame == nil)
+                    }
+
+                    if let selectedGame {
+                        let readiness = localizationReadiness(for: selectedGame.engine)
+                        HStack(spacing: 8) {
+                            Text(selectedGame.engine.displayName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                             Text(readiness.label)
                                 .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
                                 .background(readiness.color.opacity(0.16), in: Capsule())
                                 .foregroundStyle(readiness.color)
+                            Spacer()
                         }
-                        .padding(.vertical, 4)
+                    }
+                }
+
+                if !locModel.scanError.isEmpty {
+                    Text(locModel.scanError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                if let pkg = locModel.scannedPackage {
+                    HStack(spacing: 12) {
+                        statPill(label: t("格式", "Adapter"), value: pkg.adapter.localizedTitle(lang))
+                        statPill(label: t("文本段", "Segments"), value: "\(pkg.totalSegmentCount)")
+                        statPill(label: t("章节", "Sections"), value: "\(pkg.sections.count)")
+                        statPill(label: t("术语", "Glossary"), value: "\(pkg.glossary.count)")
+                        statPill(label: t("分卷", "Chunks"), value: "\(locModel.exportedChunks.count)")
+                        Spacer()
                     }
                 }
             }
@@ -615,30 +708,434 @@ struct AITranslationStudioView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
+
+            // Step 2: Export Context Markdown & Prompt
+            if let pkg = locModel.scannedPackage, !locModel.exportedChunks.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(t("2. 导出上下文 Markdown 与提示词", "2. Export Context Markdown & Prompt"), systemImage: "square.and.arrow.up")
+                        .font(.headline)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            exportLocalizationChunks(pkg: pkg)
+                        } label: {
+                            Label(
+                                locModel.exportedChunks.count == 1
+                                    ? t("导出 .playfolio-tl.md...", "Export .playfolio-tl.md...")
+                                    : t("导出全部 \(locModel.exportedChunks.count) 卷至文件夹...", "Export \(locModel.exportedChunks.count) Chunks..."),
+                                systemImage: "doc.badge.arrow.up"
+                            )
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(locModel.promptPreviewText, forType: .string)
+                            locModel.statusNotice = t("已复制专属翻译提示词", "Copied tailored LLM prompt")
+                        } label: {
+                            Label(t("复制提示词", "Copy Prompt"), systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
+
+                        if locModel.exportedChunks.count == 1 {
+                            Button {
+                                let combined = locModel.promptPreviewText + "\n\n" + locModel.exportedChunks[0].markdown
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(combined, forType: .string)
+                                locModel.statusNotice = t("已复制提示词 + 完整译包（可直接粘贴给任意大模型）", "Copied prompt + full package")
+                            } label: {
+                                Label(t("一键复制提示词 + 原文", "Copy Prompt + Text"), systemImage: "sparkles")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+
+                    if !locModel.statusNotice.isEmpty {
+                        Label(locModel.statusNotice, systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
+
+                    DisclosureGroup(isExpanded: $locModel.showPreviewDisclosure) {
+                        ScrollView {
+                            Text(locModel.promptPreviewText + "\n\n---\n\n" + String(locModel.exportedChunks[0].markdown.prefix(2200)))
+                                .font(.system(size: 11, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                        }
+                        .frame(maxHeight: 200)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.top, 6)
+                    } label: {
+                        Text(t("预览提示词与导出格式", "Preview prompt & Markdown format"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+
+                // Step 3: Import Translated Markdown & Clone Game Non-Destructively
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(t("3. 导入译文并生成无损汉化副本", "3. Import Translation & Create Non-Destructive Clone"), systemImage: "square.and.arrow.down")
+                        .font(.headline)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            importTranslatedFiles(for: pkg)
+                        } label: {
+                            Label(t("导入译文 .md 文件...", "Import Translated .md..."), systemImage: "folder")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            locModel.pastedReplyText = ""
+                            locModel.showingPasteSheet = true
+                        } label: {
+                            Label(t("粘贴大模型回复...", "Paste LLM Reply..."), systemImage: "text.bubble")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let val = locModel.validation {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 10) {
+                                statPill(label: t("已匹配", "Matched"), value: "\(val.matchedCount)/\(val.totalSegments)")
+                                statPill(label: t("已翻译改动", "Translated"), value: "\(val.changedCount)")
+                                statPill(label: t("未变动", "Unchanged"), value: "\(val.untranslatedCount)")
+                                if val.controlCodeIssues.isEmpty {
+                                    Label(t("控制符全部完整 ✓", "Control codes intact ✓"), systemImage: "checkmark.shield.fill")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.green)
+                                } else {
+                                    Button {
+                                        locModel.showControlIssues.toggle()
+                                    } label: {
+                                        Label(t("\(val.controlCodeIssues.count) 条控制符缺失", "\(val.controlCodeIssues.count) control code issue(s)"), systemImage: "exclamationmark.triangle.fill")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            if locModel.showControlIssues && !val.controlCodeIssues.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(val.controlCodeIssues.prefix(10)) { issue in
+                                        Text("• \(issue.id): \(t("缺少", "missing")) \(issue.missingTokens.joined(separator: ", "))")
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                                .padding(8)
+                                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                        .padding(10)
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    HStack(spacing: 8) {
+                        Text(t("副本存放目录：", "Clone destination:"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(destRoot.path)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button(t("更改...", "Change...")) {
+                            let panel = NSOpenPanel()
+                            panel.title = t("选择汉化副本存放目录", "Choose Translated Games Folder")
+                            panel.canChooseFiles = false
+                            panel.canChooseDirectories = true
+                            panel.allowsMultipleSelection = false
+                            FilePanelPresenter.presentOpen(panel) { response, urls in
+                                if response == .OK, let url = urls.first {
+                                    locModel.customDestinationRoot = url
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            if let selectedGame, let val = locModel.validation {
+                                runCloneAndApply(game: selectedGame, pkg: pkg, validation: val, destRoot: destRoot)
+                            }
+                        } label: {
+                            if locModel.isCloning {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.mini)
+                                    Text(t("正在生成副本...", "Creating Clone..."))
+                                }
+                            } else {
+                                Label(t("生成无损汉化副本并加入游戏库", "Create Translated Clone & Add to Library"), systemImage: "checkmark.seal.fill")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(locModel.isCloning || locModel.validation == nil || (locModel.validation?.changedCount ?? 0) == 0)
+                    }
+
+                    if !locModel.cloneError.isEmpty {
+                        Text(locModel.cloneError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    if let done = locModel.lastCloneResult {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t("已生成无损汉化副本：\(locModel.lastClonedGameTitle)", "Translated clone ready: \(locModel.lastClonedGameTitle)"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.green)
+                                Text(t(
+                                    "写入 \(done.appliedSegmentsCount) 条译文 · 更新 \(done.patchedFilesCount) 个文件 · \(done.usedAPFSCoW ? "APFS 写时复制（零冗余占用）" : "独立完整副本")",
+                                    "Applied \(done.appliedSegmentsCount) segments across \(done.patchedFilesCount) file(s) · \(done.usedAPFSCoW ? "APFS CoW" : "Full Copy")"
+                                ))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(t("在 Finder 显示", "Reveal")) {
+                                NSWorkspace.shared.activateFileViewerSelecting([done.clonedGameURL])
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            Button(t("前往游戏库", "Go to Library")) {
+                                appState.selectedSidebar = .allGames
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(11)
+                        .background(Color.green.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+            }
+        }
+        .sheet(isPresented: $locModel.showingPasteSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(t("粘贴大模型返回的译文", "Paste Translated LLM Reply"))
+                    .font(.headline)
+                Text(t("直接粘贴完整回复即可，自动提取 `### [ID: ...]` 下的 `tl` 代码块，忽略前后寒暄文字。", "Paste the full reply verbatim — extracts every `tl` block under `### [ID: ...]` and ignores surrounding prose."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $locModel.pastedReplyText)
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(minHeight: 260)
+                    .border(Color.primary.opacity(0.15))
+                HStack {
+                    Spacer()
+                    Button(t("取消", "Cancel")) {
+                        locModel.showingPasteSheet = false
+                    }
+                    .buttonStyle(.bordered)
+                    Button(t("解析并校验", "Parse & Validate")) {
+                        if let pkg = locModel.scannedPackage {
+                            mergeTranslatedText(locModel.pastedReplyText, against: pkg)
+                        }
+                        locModel.showingPasteSheet = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(locModel.pastedReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 600, height: 420)
+            .preferredColorScheme(appState.settings.appAppearanceMode.colorScheme)
         }
     }
 
-    private func workflowStepRow(num: String, title: String) -> some View {
-        HStack(spacing: 10) {
-            Text(num)
-                .font(.caption2.bold().monospaced())
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 20, height: 20)
-                .background(Color.accentColor.opacity(0.15), in: Circle())
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.primary)
+    private func statPill(label: String, value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.caption2.weight(.semibold))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.primary.opacity(0.07), in: Capsule())
+    }
+
+    private func runLocalizationScan(for game: GameEntry) {
+        locModel.clearForSelectionChange()
+        locModel.isScanning = true
+        let engine = appState.nativeLocalizationEngine
+        let targetLang = locModel.targetLanguage
+        let uiLang = lang
+
+        Task {
+            defer { locModel.isScanning = false }
+            do {
+                let (pkg, chunks) = try await Task.detached(priority: .userInitiated) {
+                    let extracted = try engine.extractPackage(for: game, targetLanguage: targetLang)
+                    guard extracted.totalSegmentCount > 0 else {
+                        throw NativeLocalizationError.noTranslatableTextFound
+                    }
+                    let split = NativeLocalizationMarkdownCodec.exportMarkdownChunks(package: extracted)
+                    return (extracted, split)
+                }.value
+                locModel.scannedPackage = pkg
+                locModel.exportedChunks = chunks
+                locModel.promptPreviewText = NativeLocalizationMarkdownCodec.buildLLMPrompt(
+                    for: pkg,
+                    chunkIndex: 1,
+                    totalChunks: chunks.count,
+                    language: uiLang
+                )
+            } catch {
+                if let locErr = error as? NativeLocalizationError {
+                    locModel.scanError = locErr.localizedMessage(uiLang)
+                } else {
+                    locModel.scanError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func exportLocalizationChunks(pkg: LocalizationPackage) {
+        let chunks = locModel.exportedChunks
+        guard !chunks.isEmpty else { return }
+
+        if chunks.count == 1 {
+            let panel = NSSavePanel()
+            panel.title = t("导出上下文翻译包 (.playfolio-tl.md)", "Export Localization Package (.playfolio-tl.md)")
+            panel.nameFieldStringValue = chunks[0].suggestedFileName
+            panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+            FilePanelPresenter.presentSave(panel) { response, url in
+                guard response == .OK, let url else { return }
+                do {
+                    try chunks[0].markdown.write(to: url, atomically: true, encoding: .utf8)
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                    locModel.statusNotice = t("已导出 \(url.lastPathComponent)", "Exported \(url.lastPathComponent)")
+                } catch {
+                    locModel.scanError = error.localizedDescription
+                }
+            }
+        } else {
+            let panel = NSOpenPanel()
+            panel.title = t("选择存放全部 \(chunks.count) 卷翻译包的文件夹", "Choose Folder for \(chunks.count) Chunks")
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            FilePanelPresenter.presentOpen(panel) { response, urls in
+                guard response == .OK, let folder = urls.first else { return }
+                do {
+                    var written: [URL] = []
+                    for chunk in chunks {
+                        let out = folder.appendingPathComponent(chunk.suggestedFileName)
+                        try chunk.markdown.write(to: out, atomically: true, encoding: .utf8)
+                        written.append(out)
+                    }
+                    NSWorkspace.shared.activateFileViewerSelecting(written)
+                    locModel.statusNotice = t("已导出全部 \(chunks.count) 卷翻译包", "Exported \(chunks.count) chunk files")
+                } catch {
+                    locModel.scanError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func importTranslatedFiles(for pkg: LocalizationPackage) {
+        let panel = NSOpenPanel()
+        panel.title = t("导入已翻译的 .playfolio-tl.md 文件（支持多选）", "Import Translated .md File(s)")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText, .plainText]
+        FilePanelPresenter.presentOpen(panel) { response, urls in
+            guard response == .OK, !urls.isEmpty else { return }
+            var combined = ""
+            for url in urls {
+                if let text = try? String(contentsOf: url, encoding: .utf8) {
+                    combined.append(text)
+                    combined.append("\n")
+                }
+            }
+            mergeTranslatedText(combined, against: pkg)
+        }
+    }
+
+    private func mergeTranslatedText(_ raw: String, against pkg: LocalizationPackage) {
+        let parsed = NativeLocalizationMarkdownCodec.parseTranslatedMarkdown(raw)
+        for (k, v) in parsed {
+            locModel.importedTranslations[k] = v
+        }
+        locModel.validation = NativeLocalizationMarkdownCodec.validateImport(
+            translationsByID: locModel.importedTranslations,
+            against: pkg
+        )
+        locModel.cloneError = ""
+    }
+
+    private func runCloneAndApply(
+        game: GameEntry,
+        pkg: LocalizationPackage,
+        validation: LocalizationImportValidation,
+        destRoot: URL
+    ) {
+        locModel.isCloning = true
+        locModel.cloneError = ""
+        let engine = appState.nativeLocalizationEngine
+        let uiLang = lang
+
+        Task {
+            defer { locModel.isCloning = false }
+            do {
+                let res = try await Task.detached(priority: .userInitiated) {
+                    try engine.cloneAndApply(
+                        package: pkg,
+                        validation: validation,
+                        sourceGame: game,
+                        destinationRootURL: destRoot
+                    )
+                }.value
+                let newEntry = await appState.registerTranslatedGameClone(
+                    from: game,
+                    clonedURL: res.clonedGameURL,
+                    targetLanguage: pkg.targetLanguage
+                )
+                locModel.lastCloneResult = res
+                locModel.lastClonedGameTitle = newEntry?.displayTitle ?? res.clonedGameURL.lastPathComponent
+            } catch {
+                if let locErr = error as? NativeLocalizationError {
+                    locModel.cloneError = locErr.localizedMessage(uiLang)
+                } else {
+                    locModel.cloneError = error.localizedDescription
+                }
+            }
         }
     }
 
     private func localizationReadiness(for engine: GameEngine) -> (label: String, color: Color) {
         switch engine {
         case .rpgMakerMV, .rpgMakerMZ, .renpy, .tyrano, .onscripter, .html5:
-            return (t("15C 首批支持", "15C Wave 1"), .green)
+            return (t("支持无损提取与回导", "Supported (Non-Destructive)"), .green)
         case .rpgMakerRGSS, .rpgMaker2k, .kirikiri:
-            return (t("15D 支持（加密包需 OCR）", "15D (OCR if encrypted)"), .orange)
+            return (t("15D 计划支持（加密包需 OCR）", "Planned 15D (OCR if encrypted)"), .orange)
         default:
-            return (t("推荐侧边实时 OCR", "Use Live OCR"), .secondary)
+            return (t("推荐使用侧边实时翻译窗", "Use Live Translator"), .secondary)
         }
     }
 

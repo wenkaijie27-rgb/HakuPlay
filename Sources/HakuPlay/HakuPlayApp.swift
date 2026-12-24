@@ -243,6 +243,10 @@ struct PlayfolioApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
 
+                Button(t("原生游戏汉化工坊...", "Native Localization Studio...")) {
+                    appState.openAIStudio(.nativeLocalization)
+                }
+
                 Button(t("全部运行中游戏静音 / 恢复", "Mute / Unmute All Games")) {
                     appState.toggleMuteAllRunningSessions()
                 }

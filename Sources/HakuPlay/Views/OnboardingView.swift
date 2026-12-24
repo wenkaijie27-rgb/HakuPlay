@@ -254,8 +254,8 @@ struct OnboardingView: View {
                 tierRow(
                     badge: "MTool",
                     tint: .blue,
-                    title: t("内嵌与补丁词典实时翻译", "Live MTool JSON Translation & Patch Merge"),
-                    detail: t("支持导入游戏自带 ManualTransFile.json，并可在「AI 与翻译工作台」增量合并社区翻译补丁、导出未翻词条。", "Auto-loads game ManualTransFile.json or merges community patch files incrementally in AI & Translation Studio.")
+                    title: t("MTool 词典与原生游戏汉化工坊", "MTool Dictionaries & Native Localization Studio"),
+                    detail: t("支持导入游戏自带 ManualTransFile.json，或在「AI 与翻译工作台」导出上下文 Markdown + 提示词并一键生成无损汉化副本。", "Auto-load ManualTransFile.json or export context-preserving Markdown + LLM prompts to build non-destructive translated clones.")
                 )
                 tierRow(
                     badge: "⇧⌘T",

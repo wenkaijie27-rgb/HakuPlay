@@ -45,6 +45,10 @@ public struct SaveManager: Sendable {
         baseDirectoryURL.appendingPathComponent("Backups", isDirectory: true)
     }
 
+    public var translatedGamesRootURL: URL {
+        baseDirectoryURL.appendingPathComponent("TranslatedGames", isDirectory: true)
+    }
+
     public func saveDirectory(for gameID: UUID) throws -> URL {
         let dir = savesRootURL.appendingPathComponent(gameID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

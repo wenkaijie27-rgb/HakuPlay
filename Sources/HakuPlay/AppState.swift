@@ -252,6 +252,7 @@ public final class AppState {
     public let saveSnapshotManager = SaveSnapshotManager()
     public let saveArchiveCodec = SaveArchiveCodec()
     public let communityFeedManager = CommunityFeedManager()
+    public let nativeLocalizationEngine = NativeLocalizationEngine()
     public let hardwareProfile = HardwareProfile.current()
     public let libraryStore = GameLibraryStore()
     public let saveManager = SaveManager()
@@ -1842,6 +1843,58 @@ public final class AppState {
     public func revealDiagnosticsFolderInFinder() {
         try? FileManager.default.createDirectory(at: diagnosticsStore.rootURL, withIntermediateDirectories: true)
         NSWorkspace.shared.open(diagnosticsStore.rootURL)
+    }
+
+    public func revealTranslatedGamesFolder() {
+        try? FileManager.default.createDirectory(at: saveManager.translatedGamesRootURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(saveManager.translatedGamesRootURL)
+    }
+
+    @discardableResult
+    public func registerTranslatedGameClone(
+        from sourceGame: GameEntry,
+        clonedURL: URL,
+        targetLanguage: TranslationLanguageCode
+    ) async -> GameEntry? {
+        var cloned = GameEntry(
+            title: "\(sourceGame.displayTitle) [\(targetLanguage.localizedName(lang))]",
+            rootPath: clonedURL.path,
+            engine: sourceGame.engine,
+            subEngineDetail: sourceGame.subEngineDetail,
+            preferredBackend: sourceGame.preferredBackend,
+            entryRelativePath: sourceGame.entryRelativePath,
+            iconRelativePath: sourceGame.iconRelativePath,
+            localePreset: sourceGame.localePreset,
+            encodingPreference: sourceGame.encodingPreference,
+            customArguments: sourceGame.customArguments,
+            customEnvironment: sourceGame.customEnvironment,
+            mtoolDictionaryPath: sourceGame.mtoolDictionaryPath.map { _ in
+                let dictURL = clonedURL.appendingPathComponent("ManualTransFile.json")
+                return FileManager.default.fileExists(atPath: dictURL.path) ? dictURL.path : ""
+            }.flatMap { $0.isEmpty ? nil : $0 },
+            warnings: [],
+            wineConfig: sourceGame.wineConfig,
+            defaultSpeed: sourceGame.defaultSpeed,
+            defaultVolume: sourceGame.defaultVolume,
+            startMuted: sourceGame.startMuted,
+            enhancementModeOverride: sourceGame.enhancementModeOverride,
+            enhancementLimitOverride: sourceGame.enhancementLimitOverride,
+            engineOverrides: sourceGame.engineOverrides,
+            isFavorite: false
+        )
+        let manualURL = clonedURL.appendingPathComponent("ManualTransFile.json")
+        if cloned.mtoolDictionaryPath == nil && FileManager.default.fileExists(atPath: manualURL.path) {
+            cloned.mtoolDictionaryPath = manualURL.path
+        }
+        do {
+            try await libraryStore.addOrUpdate(cloned)
+            await reloadLibrary()
+            showToast(t("已生成无损汉化副本并加入游戏库：\(cloned.displayTitle)", "Created translated clone in Library: \(cloned.displayTitle)"))
+            return cloned
+        } catch {
+            bannerError = error.localizedDescription
+            return nil
+        }
     }
 
     // MARK: - Phase 14D: Diagnostics, AI Prompt Studio, Fix Patches & Local MCP
