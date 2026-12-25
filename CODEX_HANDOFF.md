@@ -4,7 +4,9 @@
 
 ## 当前交接
 
-**2026-12-24 20:50 PST · 完成 `v0.9.6` Gemini Computer Use QA 全部 4 项 P1 与 4 项 P2 整改（`0.9.6 build 37`），已通过全部 28 个测试套件 / 177 项单测（`1.019s`），待提交、打包并发布 GitHub Release `v0.9.6`。** 修复：侧栏激活态黄底黄勾隐身、宽屏设置页统一居中轴线（`maxWidth: 740`）、AI 排障助手游戏下拉去重（`TroubleshooterGameGroup`）、`playfolio-fix.json` 应用后失焦与 Toast 内联 `撤回`、幂等脱敏消除 `[REDACTED]]`、设置搜索结果失焦、自有 WebRuntime 全窗 OCR 自动排除顶部标题栏+工具栏并加宽浮窗至 `412pt`、以及 5 处双勾/中文报错/卡片副标题/设置窗口标题/顶部标准菜单栏双语同步。
+**2026-12-24 20:58 PST · `Playfolio v0.9.6 (build 37)` 已正式发布至 GitHub Releases（标签 `v0.9.6` 固定于 `8d69602`）。** Release 链接：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.6 （含双架构 `.dmg` / `.zip` 与 `SHA256SUMS.txt`）。本机规范包 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, 26M, `0.9.6 build 37`, `PlayfolioGitCommit = 8d69602422e3`, `Authority=HakuPlay Local Dev`, `lsregister -f` 完成）已更新；本机 [dist/Playfolio.app](dist/Playfolio.app) 因 PID `83964` 运行中按 [APP_PROFILE.md](APP_PROFILE.md) 纪律未覆盖，退出旧进程后可本地重编或直接从 Release 更新。
+
+**2026-12-24 20:50 PST · 完成 `v0.9.6` Gemini Computer Use QA 全部 4 项 P1 与 4 项 P2 整改（`0.9.6 build 37`，提交 `8d69602`），已通过全部 28 个测试套件 / 177 项单测（`1.019s`）。** 修复：侧栏激活态黄底黄勾隐身、宽屏设置页统一居中轴线（`maxWidth: 740`）、AI 排障助手游戏下拉去重（`TroubleshooterGameGroup`）、`playfolio-fix.json` 应用后失焦与 Toast 内联 `撤回`、幂等脱敏消除 `[REDACTED]]`、设置搜索结果失焦、自有 WebRuntime 全窗 OCR 自动排除顶部标题栏+工具栏并加宽浮窗至 `412pt`、以及 5 处双勾/中文报错/卡片副标题/设置窗口标题/顶部标准菜单栏双语同步。
 
 **2026-12-24 15:54 PST · 更新 `README.md` 与 `QA_COMPUTER_USE_PROMPT.md` 至 `v0.9.6 (build 36)`（本地提交，未推送 GitHub / 未发 Release）。** 补齐 Phase 15A–15D 全量特性说明、清除所有 `"Safari"` 与旧路径文案，并生成覆盖 9 大场景的 Gemini Computer Use 像素级验收 Prompt（含零重复架构审计、无边框单层玻璃翻译窗、3 步 AI 排障助手与 Wave-1/Wave-2 原生汉化工坊闭环）。待用户执行 Gemini QA 或明确授权推送并发布 `v0.9.6` GitHub Release。
 
@@ -105,9 +107,15 @@
   - H1/H2 通过 — 证据：`HakuPlayApp.swift:63` `syncStandardMainMenuTitles`、`SettingsWindowController.swift:71`、`AIFixPatchError.localizedMessage`
   - J1 通过 — 证据：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof`：**28 个套件共 177 项测试全部通过（`1.019s`）**（注：此前一次并行负载下 `Stage1CompanionTests` 两个毫秒级耗时断言抖动，紧接重跑全过）
   - J2 未验证 — 原因：本轮未重新启动桌面 Computer Use GUI 复测 `build 37`；请在退出旧进程、更新 `dist/Playfolio.app` 后复核
-  - J3 通过 — 证据：双端同源 `arm64` / `x86_64` 编译与打包验证（详见后续 Release 记录）
+  - J3 通过 — 证据：双端同源 `arm64` / `x86_64` 编译与打包验证（`./scripts/package-release.sh --version 0.9.6` 产齐 5 个 Release 产物并上传至 https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.6 ）
+  - I5 通过 — 证据：`dist/Playfolio Lite.app` 持久签名校验通过（`Authority=HakuPlay Local Dev`, `codesign --verify --deep --strict`, 通用 `libHakuCompanion.dylib: x86_64 arm64`, `lsregister -f` 完成）；公开 Release 含 `SHA256SUMS.txt`：
+    - `cb599d599b8b0452e6b9fcc7607b30a2cb26c6577c053c1916156171df09f96f  Playfolio-0.9.6-arm64-macOS27.dmg` (9,028,410 bytes)
+    - `f62d45d1997edce2cc86a6cc41e8e659d1cb1828bc8e18acd8db31fd0fa0235e  Playfolio-0.9.6-arm64-macOS27.zip` (7,987,263 bytes)
+    - `13f2fc3955d2a4e652e7ea411a0278a63cbc8f5c564f07803f2b4656ee84b225  Playfolio-Lite-0.9.6-x86_64-macOS26.dmg` (9,498,161 bytes)
+    - `257a426513464bdd85446f13b909c36fbaa1c32266948f56fcab7ba71b03168a  Playfolio-Lite-0.9.6-x86_64-macOS26.zip` (8,357,789 bytes)
   - J4/J5 通过 — 证据：`Info.plist`/`Info-Lite.plist` 升至 `0.9.6 (37)`，`QA_COMPUTER_USE_PROMPT.md`、`PROGRESS.md`、`CODEX_HANDOFF.md` 已同步
-- **回退方法**：`git revert <commit>`。
+- **发布信息（2026-12-24 20:58 PST）**：`main` 已推送至 `8d69602`，附注标签 `v0.9.6` 固定于 `8d69602`，GitHub Release 已发布：https://github.com/wenkaijie27-rgb/HakuPlay/releases/tag/v0.9.6 。
+- **回退方法**：`git revert 8d69602`（本地代码）；若需撤回 Release 可用 `gh release delete v0.9.6`。
 
 ### 2026-12-24 15:54 PST · 文档与 `v0.9.6` Gemini Computer Use 像素级验收 Prompt 更新（本地提交，未推送 GitHub）
 
