@@ -48,6 +48,7 @@ public struct CaptureTargetWindow: Identifiable, Hashable, Sendable {
     public let title: String
     public let frame: CGRect
     public let isGameSession: Bool
+    public let isPlayfolioWebWindow: Bool
 
     public init(
         id: CGWindowID,
@@ -55,7 +56,8 @@ public struct CaptureTargetWindow: Identifiable, Hashable, Sendable {
         ownerName: String,
         title: String,
         frame: CGRect,
-        isGameSession: Bool
+        isGameSession: Bool,
+        isPlayfolioWebWindow: Bool = false
     ) {
         self.id = id
         self.ownerPID = ownerPID
@@ -63,6 +65,15 @@ public struct CaptureTargetWindow: Identifiable, Hashable, Sendable {
         self.title = title
         self.frame = frame
         self.isGameSession = isGameSession
+        self.isPlayfolioWebWindow = isPlayfolioWebWindow
+    }
+
+    public var shortLabel: String {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanTitle.isEmpty {
+            return isGameSession ? cleanTitle : "\(ownerName) — \(cleanTitle)"
+        }
+        return ownerName
     }
 
     public var displayLabel: String {
@@ -131,6 +142,14 @@ public enum WindowCaptureRegion: Equatable, Hashable, Sendable {
         let h = rect.height * windowSize.height
         let y = (1.0 - rect.maxY) * windowSize.height
         return CGRect(x: x, y: y, width: w, height: h)
+    }
+
+    /// Excludes Playfolio's own WebRuntime titlebar and HUD toolbar from default full-window OCR captures.
+    public static func excludingTopChrome(topChromePoints: CGFloat, windowHeightPoints: CGFloat) -> WindowCaptureRegion {
+        guard windowHeightPoints > 1, topChromePoints > 0 else { return .fullWindow }
+        let topNorm = min(0.35, max(0.0, topChromePoints / windowHeightPoints))
+        guard topNorm > 0.001 else { return .fullWindow }
+        return .custom(CGRect(x: 0.0, y: topNorm, width: 1.0, height: 1.0 - topNorm))
     }
 }
 
@@ -206,7 +225,8 @@ public struct ScreenRegionCapturer: Sendable {
                 ownerName: appName,
                 title: win.title ?? "",
                 frame: win.frame,
-                isGameSession: isGame
+                isGameSession: isGame,
+                isPlayfolioWebWindow: isWebGame
             ))
         }
 

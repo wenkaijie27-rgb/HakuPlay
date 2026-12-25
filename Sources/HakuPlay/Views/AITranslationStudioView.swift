@@ -835,7 +835,7 @@ struct AITranslationStudioView: View {
                                 statPill(label: t("已翻译改动", "Translated"), value: "\(val.changedCount)")
                                 statPill(label: t("未变动", "Unchanged"), value: "\(val.untranslatedCount)")
                                 if val.controlCodeIssues.isEmpty {
-                                    Label(t("控制符全部完整 ✓", "Control codes intact ✓"), systemImage: "checkmark.shield.fill")
+                                    Label(t("控制符全部完整", "Control codes intact"), systemImage: "checkmark.shield.fill")
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(.green)
                                 } else {

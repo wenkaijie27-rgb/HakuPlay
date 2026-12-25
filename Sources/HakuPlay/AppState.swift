@@ -221,6 +221,8 @@ public final class AppState {
     public var busyMessage: String = ""
     public var bannerError: String?
     public var toastMessage: String?
+    public var toastActionTitle: String?
+    public var toastAction: (@MainActor () -> Void)?
     public var settingsInlineNotice: String?
     public var isOCROverlayVisible: Bool = false
     public var translationAvailabilityRefreshTick: Int = 0
@@ -1700,6 +1702,11 @@ public final class AppState {
         )
         if notifyInline && before != after {
             flashSettingsNotice(t("已更新：\(titleZh) · 可按 ⌘Z 撤回", "Updated: \(titleEn) · Undo with ⌘Z"))
+            if !settingsSearchQuery.isEmpty {
+                DispatchQueue.main.async {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                }
+            }
         }
     }
 
@@ -2164,7 +2171,18 @@ public final class AppState {
             pendingMCPFixProposal = nil
         }
         syncMCPReadSnapshot()
-        flashSettingsNotice(t("已应用 \(preview.diffs.count) 项安全修复 · 可按 ⌘Z 撤回", "Applied \(preview.diffs.count) safe fix(es) · Undo with ⌘Z"))
+        let fixMessage = t(
+            "已应用 \(preview.diffs.count) 项安全修复 · 可按 ⌘Z 撤回",
+            "Applied \(preview.diffs.count) safe fix(es) · Undo with ⌘Z"
+        )
+        flashSettingsNotice(fixMessage)
+        showToast(
+            fixMessage,
+            duration: 6.5,
+            actionTitle: t("撤回", "Undo")
+        ) { [weak self] in
+            self?.undoConfigurationChange()
+        }
     }
 
     public func revealBackupsFolderInFinder() {
@@ -2328,14 +2346,29 @@ public final class AppState {
         }
     }
 
-    public func showToast(_ message: String) {
+    public func showToast(
+        _ message: String,
+        duration: Double = 3.5,
+        actionTitle: String? = nil,
+        action: (@MainActor () -> Void)? = nil
+    ) {
         toastMessage = message
+        toastActionTitle = actionTitle
+        toastAction = action
         Task {
-            try? await Task.sleep(for: .seconds(3.5))
+            try? await Task.sleep(for: .seconds(duration))
             if toastMessage == message {
                 toastMessage = nil
+                toastActionTitle = nil
+                toastAction = nil
             }
         }
+    }
+
+    public func dismissToast() {
+        toastMessage = nil
+        toastActionTitle = nil
+        toastAction = nil
     }
 
     // MARK: - Live Gameplay Boost & Save Snapshots

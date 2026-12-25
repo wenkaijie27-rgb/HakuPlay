@@ -16,7 +16,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = L10n.t("\(PlayfolioBrand.name) 设置", "\(PlayfolioBrand.name) Settings", appState.settings.appLanguage)
+        window.title = Self.resolvedTitle(for: appState)
         window.toolbarStyle = .unified
         window.titlebarAppearsTransparent = false
         window.isReleasedWhenClosed = false
@@ -69,7 +69,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func syncLanguage() {
-        window?.title = L10n.t("\(PlayfolioBrand.name) 设置", "\(PlayfolioBrand.name) Settings", appState.settings.appLanguage)
+        window?.title = Self.resolvedTitle(for: appState)
+    }
+
+    private static func resolvedTitle(for appState: AppState) -> String {
+        let lang = appState.settings.appLanguage
+        let searching = !appState.settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return searching
+            ? L10n.t("搜索结果", "Search Results", lang)
+            : appState.selectedSettingsTab.localizedTitle(lang)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

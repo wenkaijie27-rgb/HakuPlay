@@ -100,9 +100,10 @@ struct TranslationSettingsView: View {
                                 Text(eng.localizedSubtitle(lang))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .padding(10)
                             .background(
                                 selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05),

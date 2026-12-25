@@ -9,7 +9,7 @@ public enum SensitiveDataRedactor {
         pattern: #"\bsk-[A-Za-z0-9_\-]{12,}\b"#
     )
     private nonisolated static let kvSecretRegex = try? NSRegularExpression(
-        pattern: #"(?i)(["']?(?:api[_-]?key|access[_-]?token|auth[_-]?token|authorization|password|passwd|client[_-]?secret|secret[_-]?key|token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)"#
+        pattern: #"(?i)(["']?(?:api[_-]?key|access[_-]?token|auth[_-]?token|authorization|password|passwd|client[_-]?secret|secret[_-]?key|token)["']?\s*[:=]\s*)(?:\[REDACTED\]|"[^"]*"|'[^']*'|[^\s,;}\]]+)"#
     )
     private nonisolated static let sensitiveEnvSubstrings: [String] = [
         "KEY", "TOKEN", "SECRET", "PASS", "AUTH", "CREDENTIAL", "COOKIE", "SESSION"
@@ -988,5 +988,128 @@ public final class SessionDiagnosticsStore: @unchecked Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
+    }
+}
+
+/// Deduplicated game selector row for the AI Troubleshooter.
+/// Merges orphaned historical `gameID` logs back into matching library games
+/// (by standardized root path or normalized title), and groups truly removed games by title.
+public struct TroubleshooterGameGroup: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let title: String
+    public let matchedGameIDs: Set<UUID>
+    public let runCount: Int
+    public let hasRecentCrash: Bool
+    public let isInLibrary: Bool
+
+    public init(
+        id: UUID,
+        title: String,
+        matchedGameIDs: Set<UUID>,
+        runCount: Int,
+        hasRecentCrash: Bool,
+        isInLibrary: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.matchedGameIDs = matchedGameIDs
+        self.runCount = runCount
+        self.hasRecentCrash = hasRecentCrash
+        self.isInLibrary = isInLibrary
+    }
+
+    private nonisolated static func normalizedTitle(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private nonisolated static func normalizedPath(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return URL(fileURLWithPath: trimmed).standardizedFileURL.path
+    }
+
+    public nonisolated static func build(
+        games: [GameEntry],
+        sessions: [StoredDiagnosticSession]
+    ) -> [TroubleshooterGameGroup] {
+        let groupedByID = Dictionary(grouping: sessions, by: { $0.manifest.gameID })
+        var libraryBuckets: [(game: GameEntry, ids: Set<UUID>, runs: [StoredDiagnosticSession])] = games.map { game in
+            (game: game, ids: [game.id], runs: groupedByID[game.id] ?? [])
+        }
+        let libraryIDs = Set(games.map(\.id))
+
+        var removedByTitle: [String: (primaryID: UUID, title: String, ids: Set<UUID>, runs: [StoredDiagnosticSession])] = [:]
+
+        // Deterministic traversal (newest session first for primaryID selection).
+        let orphaned = groupedByID
+            .filter { !libraryIDs.contains($0.key) }
+            .sorted { lhs, rhs in
+                let ld = lhs.value.map(\.manifest.startedAt).max() ?? .distantPast
+                let rd = rhs.value.map(\.manifest.startedAt).max() ?? .distantPast
+                return ld > rd
+            }
+
+        for (gid, runs) in orphaned {
+            guard let newest = runs.max(by: { $0.manifest.startedAt < $1.manifest.startedAt }) else { continue }
+            let runPath = normalizedPath(newest.manifest.gameRootPath)
+            let runTitleKey = normalizedTitle(newest.manifest.gameTitle)
+
+            // Prefer matching an active library game by standardized root path, then normalized title.
+            if let matchIdx = libraryBuckets.firstIndex(where: { bucket in
+                let libPath = normalizedPath(bucket.game.rootPath)
+                return !runPath.isEmpty && !libPath.isEmpty && libPath == runPath
+            }) ?? libraryBuckets.firstIndex(where: { bucket in
+                let libDisplay = normalizedTitle(bucket.game.displayTitle)
+                let libTitle = normalizedTitle(bucket.game.title)
+                return !runTitleKey.isEmpty && (libDisplay == runTitleKey || libTitle == runTitleKey)
+            }) {
+                libraryBuckets[matchIdx].ids.insert(gid)
+                libraryBuckets[matchIdx].runs.append(contentsOf: runs)
+            } else {
+                let bucketKey = runTitleKey.isEmpty ? gid.uuidString : runTitleKey
+                if var existing = removedByTitle[bucketKey] {
+                    existing.ids.insert(gid)
+                    existing.runs.append(contentsOf: runs)
+                    removedByTitle[bucketKey] = existing
+                } else {
+                    removedByTitle[bucketKey] = (
+                        primaryID: gid,
+                        title: newest.manifest.gameTitle,
+                        ids: [gid],
+                        runs: runs
+                    )
+                }
+            }
+        }
+
+        var result: [TroubleshooterGameGroup] = libraryBuckets.map { bucket in
+            let sortedRuns = bucket.runs.sorted { $0.manifest.startedAt > $1.manifest.startedAt }
+            return TroubleshooterGameGroup(
+                id: bucket.game.id,
+                title: bucket.game.displayTitle,
+                matchedGameIDs: bucket.ids,
+                runCount: sortedRuns.count,
+                hasRecentCrash: sortedRuns.first?.outcome.isAbnormal ?? false,
+                isInLibrary: true
+            )
+        }
+
+        let removedGroups = removedByTitle.values.map { entry -> (group: TroubleshooterGameGroup, newestDate: Date) in
+            let sortedRuns = entry.runs.sorted { $0.manifest.startedAt > $1.manifest.startedAt }
+            let group = TroubleshooterGameGroup(
+                id: entry.primaryID,
+                title: entry.title,
+                matchedGameIDs: entry.ids,
+                runCount: sortedRuns.count,
+                hasRecentCrash: sortedRuns.first?.outcome.isAbnormal ?? false,
+                isInLibrary: false
+            )
+            return (group, sortedRuns.first?.manifest.startedAt ?? .distantPast)
+        }
+        .sorted { $0.newestDate > $1.newestDate }
+        .map(\.group)
+
+        result.append(contentsOf: removedGroups)
+        return result
     }
 }

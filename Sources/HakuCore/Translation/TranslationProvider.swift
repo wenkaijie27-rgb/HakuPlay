@@ -40,7 +40,7 @@ public enum OnlineTranslationEngine: String, Codable, CaseIterable, Identifiable
         case .googleTranslate:
             return L10n.t("0 MB 本地占用 · 开箱即用", "0 MB local footprint · Zero config", lang)
         case .customOpenAI:
-            return L10n.t("Ollama / LM Studio / DeepSeek / OpenAI", "Ollama / LM Studio / DeepSeek / OpenAI", lang)
+            return L10n.t("Ollama / DeepSeek / OpenAI 兼容", "Ollama / DeepSeek / OpenAI API", lang)
         }
     }
 

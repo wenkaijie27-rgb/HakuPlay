@@ -1,13 +1,13 @@
 # Playfolio v0.9.6 Computer-Use 像素级 QA 验收 Prompt
 
-你可以把下方代码块完整复制给具备 Computer Use（桌面操控与视觉审阅）能力的 Gemini，对最新签名版 **Playfolio `0.9.6 (build 36)`**（`/Users/wenkaijie/HY/dist/Playfolio.app`，commit `bb0363ea1595`）执行全链路像素级端到端验收。
+你可以把下方代码块完整复制给具备 Computer Use（桌面操控与视觉审阅）能力的 Gemini，对最新签名版 **Playfolio `0.9.6 (build 37)`**（`/Users/wenkaijie/HY/dist/Playfolio.app`）执行全链路像素级端到端验收。
 
 > **安全边界提示**：请仅在内置 Demo、临时 `.md`/`.json`/`.zip` 文件与新建测试配置上执行写操作；不要删除、改写或移动用户已有真实游戏目录、正式存档或默认 Wine 前缀。
 
 ---
 
 ```markdown
-你现在是一名资深 macOS 产品体验设计师兼 QA 测试工程师，拥有当前 Mac 桌面的 Computer Use 操作权限。请对本地应用 **Playfolio v0.9.6 (build 36)**（位于 `/Users/wenkaijie/HY/dist/Playfolio.app`，Commit `bb0363ea1595`）进行一次全面、真实、像素级严格的端到端桌面实测与视觉体验审阅。
+你现在是一名资深 macOS 产品体验设计师兼 QA 测试工程师，拥有当前 Mac 桌面的 Computer Use 操作权限。请对本地应用 **Playfolio v0.9.6 (build 37)**（位于 `/Users/wenkaijie/HY/dist/Playfolio.app`）进行一次全面、真实、像素级严格的端到端桌面实测与视觉体验审阅。
 
 请严格按以下 9 个场景逐步操作、截图并记录实测证据（不要跳过，不要脑补；若沙盒禁止点击顶部 macOS 系统菜单栏，请在报告中明确注明边界）：
 

@@ -33,11 +33,15 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
         appState.onMenuBarPinsChanged = { [weak controller] in
             controller?.syncPinnedMenuBarItems()
         }
-        appState.onLanguageChanged = { [weak controller, weak settingsController] in
+        appState.onLanguageChanged = { [weak self, weak controller, weak settingsController] in
             controller?.updateBadge()
             controller?.applyLayoutFromSettings()
             controller?.syncPinnedMenuBarItems()
             settingsController?.syncLanguage()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.syncStandardMainMenuTitles(for: self.appState.lang)
+            }
         }
         appState.onAppearanceChanged = { [weak controller, weak settingsController] in
             controller?.syncAppearance()
@@ -50,6 +54,33 @@ final class HakuAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.syncStandardMainMenuTitles(for: self.appState.lang)
+        }
+    }
+
+    private func syncStandardMainMenuTitles(for lang: AppLanguage) {
+        guard let items = NSApp.mainMenu?.items, items.count > 1 else { return }
+        let isZh = L10n.t("zh", "en", lang) == "zh"
+        let mappings: [(en: String, zh: String)] = [
+            ("File", "文件"),
+            ("Edit", "编辑"),
+            ("View", "显示"),
+            ("Window", "窗口"),
+            ("Help", "帮助")
+        ]
+        for item in items.dropFirst() {
+            let current = item.title
+            for pair in mappings {
+                if current == pair.en || current == pair.zh {
+                    let target = isZh ? pair.zh : pair.en
+                    item.title = target
+                    item.submenu?.title = target
+                    break
+                }
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

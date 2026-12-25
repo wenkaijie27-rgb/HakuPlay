@@ -54,7 +54,7 @@ private final class GlassTranslatorPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    let minPanelSize = NSSize(width: 300, height: 280)
+    let minPanelSize = NSSize(width: 336, height: 280)
     let maxPanelSize = NSSize(width: 680, height: 860)
     private var isResizing = false
     private var activeCursorPushed = false
@@ -243,7 +243,7 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
         self.activeGameWindowHintsProvider = activeGameWindowHintsProvider
         self.translator = UnifiedOnlineTranslator(settings: translationSettings)
 
-        let initialRect = NSRect(x: 240, y: 180, width: 356, height: 420)
+        let initialRect = NSRect(x: 240, y: 180, width: 412, height: 420)
         let panel = GlassTranslatorPanel(
             contentRect: initialRect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -893,8 +893,29 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
         defer { state.isScanning = false }
         let generation = activeScanGeneration
 
+        let effectiveRegion: WindowCaptureRegion = {
+            if case .fullWindow = state.captureRegion,
+               let target = state.selectedWindow,
+               target.isPlayfolioWebWindow {
+                if let win = NSApp.windows.first(where: { $0.windowNumber == Int(windowID) }),
+                   win.frame.height > 1 {
+                    let titlebarHeight = max(0, win.frame.height - win.contentLayoutRect.height)
+                    let hudBarHeight: CGFloat = 42.0
+                    return WindowCaptureRegion.excludingTopChrome(
+                        topChromePoints: titlebarHeight + hudBarHeight,
+                        windowHeightPoints: win.frame.height
+                    )
+                }
+                return WindowCaptureRegion.excludingTopChrome(
+                    topChromePoints: 70.0,
+                    windowHeightPoints: target.frame.height
+                )
+            }
+            return state.captureRegion
+        }()
+
         do {
-            let image = try await capturer.captureWindow(windowID: windowID, region: state.captureRegion)
+            let image = try await capturer.captureWindow(windowID: windowID, region: effectiveRegion)
             guard generation == activeScanGeneration else { return }
 
             let frameFingerprint = Self.computeImageFingerprint(image)
@@ -907,7 +928,7 @@ public final class OCROverlayWindowController: NSWindowController, NSWindowDeleg
                     pendingStableFingerprint = frameFingerprint
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled, generation == activeScanGeneration else { return }
-                    let confirmImage = try await capturer.captureWindow(windowID: windowID, region: state.captureRegion)
+                    let confirmImage = try await capturer.captureWindow(windowID: windowID, region: effectiveRegion)
                     let confirmFP = Self.computeImageFingerprint(confirmImage)
                     if confirmFP != frameFingerprint {
                         pendingStableFingerprint = confirmFP
@@ -1126,13 +1147,15 @@ private struct SideBySideTranslatorView: View {
                         onRefreshWindows()
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: state.selectedWindow?.isGameSession == true ? "gamecontroller.fill" : "macwindow")
                             .font(.system(size: 10))
                             .foregroundStyle(state.selectedWindow?.isGameSession == true ? Color.green : Color.secondary)
-                        Text(state.selectedWindow?.displayLabel ?? t("选择窗口", "Window"))
+                        Text(state.selectedWindow?.shortLabel ?? t("选择窗口", "Window"))
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

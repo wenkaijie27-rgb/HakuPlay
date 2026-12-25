@@ -238,15 +238,26 @@ struct ContentView: View {
             }
             .overlay(alignment: .bottom) {
                 if let toast = appState.toastMessage {
-                    Text(toast)
-                        .font(.callout.weight(.medium))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-                        .padding(.bottom, appState.activeSessions.isEmpty ? 16 : 62)
-                        .allowsHitTesting(false)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    HStack(spacing: 10) {
+                        Text(toast)
+                            .font(.callout.weight(.medium))
+                        if let actionTitle = appState.toastActionTitle,
+                           let action = appState.toastAction {
+                            Button(actionTitle) {
+                                action()
+                                appState.dismissToast()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+                    .padding(.bottom, appState.activeSessions.isEmpty ? 16 : 62)
+                    .allowsHitTesting(appState.toastAction != nil)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }
@@ -314,15 +325,15 @@ struct ContentView: View {
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 1.5)
                     .background(
-                        badgeAccent ? Color.orange.opacity(0.24) : Color.primary.opacity(0.10),
+                        badgeAccent ? Color.orange.opacity(0.24) : Color.primary.opacity(isSelected ? 0.14 : 0.10),
                         in: Capsule()
                     )
-                    .foregroundStyle(badgeAccent ? .orange : .secondary)
+                    .foregroundStyle(badgeAccent ? .orange : (isSelected ? .primary : .secondary))
             }
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.primary)
             }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])

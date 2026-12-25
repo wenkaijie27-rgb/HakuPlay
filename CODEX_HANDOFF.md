@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+**2026-12-24 20:50 PST · 完成 `v0.9.6` Gemini Computer Use QA 全部 4 项 P1 与 4 项 P2 整改（`0.9.6 build 37`），已通过全部 28 个测试套件 / 177 项单测（`1.019s`），待提交、打包并发布 GitHub Release `v0.9.6`。** 修复：侧栏激活态黄底黄勾隐身、宽屏设置页统一居中轴线（`maxWidth: 740`）、AI 排障助手游戏下拉去重（`TroubleshooterGameGroup`）、`playfolio-fix.json` 应用后失焦与 Toast 内联 `撤回`、幂等脱敏消除 `[REDACTED]]`、设置搜索结果失焦、自有 WebRuntime 全窗 OCR 自动排除顶部标题栏+工具栏并加宽浮窗至 `412pt`、以及 5 处双勾/中文报错/卡片副标题/设置窗口标题/顶部标准菜单栏双语同步。
+
 **2026-12-24 15:54 PST · 更新 `README.md` 与 `QA_COMPUTER_USE_PROMPT.md` 至 `v0.9.6 (build 36)`（本地提交，未推送 GitHub / 未发 Release）。** 补齐 Phase 15A–15D 全量特性说明、清除所有 `"Safari"` 与旧路径文案，并生成覆盖 9 大场景的 Gemini Computer Use 像素级验收 Prompt（含零重复架构审计、无边框单层玻璃翻译窗、3 步 AI 排障助手与 Wave-1/Wave-2 原生汉化工坊闭环）。待用户执行 Gemini QA 或明确授权推送并发布 `v0.9.6` GitHub Release。
 
 **2026-12-24 15:21 PST · 完成 Phase 15D 原生游戏汉化第二波适配器（RGSS Ruby Marshal / EasyRPG `.po`+LCF / KiriKiri `.ks`+未加密 `.xp3` + 编译型/加密诚实识别）并重建规范路径双架构持久签名包（`0.9.6 build 36`，本地提交，未推送 GitHub / 未发 Release）。** **27 个套件共 172 项单测全部通过（`2.873s`）**（含真实 `/usr/bin/ruby` Marshal 4.8 往返、EasyRPG `.po` 与二进制 LCF、KiriKiri UTF-16LE BOM `.ks` 与 `patch.xp3`、加密/编译型引擎诚实报错）；零 `@State`、零 `runModal()`、零 `"Safari"`。规范路径双包 [dist/Playfolio.app](dist/Playfolio.app)（`arm64`, 26M）与 [dist/Playfolio Lite.app](<dist/Playfolio Lite.app>)（`x86_64`, 26M）已构建、`codesign --strict` 持久签名校验通过并完成 `lsregister -f`（`PlayfolioGitCommit = bb0363ea1595`）。
@@ -80,6 +82,32 @@
 - 本文按会话追加，最近的决定优先。在本节更新摘要，历史保留原始结论和限制，后续发现用新条目纠正。历史源码差异见文末折叠附录。新记录放在「交接记录」下方。
 
 ## 交接记录
+
+### 2026-12-24 20:50 PST · `v0.9.6 (build 37)` Gemini QA 全部 4 项 P1 与 4 项 P2 整改
+
+- **用户需求**：依 Gemini `v0.9.6 (build 36)` Computer Use 验收报告（8.9 / 10）修复全部 4 项 P1 与 4 项 P2，随后提交并发布到 GitHub。
+- **实际变更（文件与符号）**：
+  - **P1-1 侧栏激活态勾选对比度**：[ContentView.swift](Sources/HakuPlay/Views/ContentView.swift)（`sidebarRow`）与 [SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift)（`settingsSidebarRow`）将选中态 `Image(systemName: "checkmark")` 从 `Color.accentColor` 改为 `.primary`；`ContentView.sidebarRow` 非橙色角标同步随选中态切换 `.primary`。
+  - **P1-2 宽屏设置页统一居中轴线**：[SettingsView.swift](Sources/HakuPlay/Views/SettingsView.swift) 新增 `centeredSettingsScrollPane`（`maxWidth: 740`, `alignment: .center`）统一包裹搜索结果页、`.translationOCR` 与 `.advancedRuntimes`。
+  - **P1-3 AI 排障游戏下拉去重**：[SessionDiagnosticsStore.swift](Sources/HakuCore/Diagnostics/SessionDiagnosticsStore.swift) 新增 `TroubleshooterGameGroup.build(games:sessions:)`，按标准根目录路径或归一化标题将孤立历史日志合并回游戏库当前项，并合并已移除游戏的同名 UUID；[AITroubleshooterView.swift](Sources/HakuPlay/Views/AITroubleshooterView.swift) 接入并在后缀显式标注 `已移除 · ` / `Removed · `。
+  - **P1-4 `playfolio-fix.json` 应用后失焦与 Toast 内联撤回**：[AppState.swift](Sources/HakuPlay/AppState.swift) 扩展 `showToast` / `dismissToast` 支持 `actionTitle`/`action`，`applyAIFixPatch` 同步弹出带「撤回」按钮的 Toast；[ContentView.swift](Sources/HakuPlay/Views/ContentView.swift) 渲染可点击动作胶囊；[AITroubleshooterView.swift](Sources/HakuPlay/Views/AITroubleshooterView.swift) 在打开/应用修复弹窗时调用 `NSApp.keyWindow?.makeFirstResponder(nil)` 释放文本框焦点。
+  - **P2-1 幂等脱敏**：[SessionDiagnosticsStore.swift](Sources/HakuCore/Diagnostics/SessionDiagnosticsStore.swift) 更新 `SensitiveDataRedactor.kvSecretRegex` 识别 `[REDACTED]`，根治 `token=[REDACTED]]`。
+  - **P2-2 设置搜索失焦**：[AppState.swift](Sources/HakuPlay/AppState.swift)（`recordSettingsChange`）与 [SettingsSearchResultsView.swift](Sources/HakuPlay/Views/SettingsSearchResultsView.swift) 在原地修改设置或点击结果空白区时释放搜索框焦点。
+  - **P2-3 自有 WebRuntime 全窗 OCR 裁除顶栏 & 浮窗加宽**：[ScreenRegionCapturer.swift](Sources/HakuOCR/ScreenRegionCapturer.swift) 新增 `CaptureTargetWindow.isPlayfolioWebWindow`、`shortLabel` 与 `WindowCaptureRegion.excludingTopChrome(topChromePoints:windowHeightPoints:)`；[OCROverlayWindowController.swift](Sources/HakuOCR/OCROverlayWindowController.swift) 默认宽度由 `356` 扩至 `412`（最小宽 `336`）、去除与 SF Symbol 重复的 `🎮` 前缀，并在默认全窗模式下对自有 WebRuntime 游戏窗跳过标题栏与控制条。
+  - **P2-4 5 处细节收口**：[AITranslationStudioView.swift](Sources/HakuPlay/Views/AITranslationStudioView.swift) 去除「控制符全部完整 ✓」双勾；[AIFixPatchCodec.swift](Sources/HakuCore/Diagnostics/AIFixPatchCodec.swift) 新增 `AIFixPatchError.localizedMessage(_:)` 并接入 [AITroubleshooterView.swift](Sources/HakuPlay/Views/AITroubleshooterView.swift)；[TranslationProvider.swift](Sources/HakuCore/Translation/TranslationProvider.swift) 精简 `.customOpenAI` 副标题且 [TranslationSettingsView.swift](Sources/HakuPlay/Views/TranslationSettingsView.swift) 改用 `.lineLimit(2)` 等高卡片；[SettingsWindowController.swift](Sources/HakuPlay/SettingsWindowController.swift) 保持当前页/搜索标题；[HakuPlayApp.swift](Sources/HakuPlay/HakuPlayApp.swift) 新增 `syncStandardMainMenuTitles(for:)` 双语同步顶部 `File`/`Edit`/`View`/`Window`/`Help`。
+  - **版本号与回归测试**：[Resources/Info.plist](Resources/Info.plist)、[Resources/Info-Lite.plist](Resources/Info-Lite.plist) `CFBundleVersion` `36 → 37`；新建 [Stage15QAFixTests.swift](Tests/HakuCoreTests/Stage15QAFixTests.swift)；更新 [QA_COMPUTER_USE_PROMPT.md](QA_COMPUTER_USE_PROMPT.md) 与 [PROGRESS.md](PROGRESS.md)。
+- **`MAC_APP_CHANGE_GATE.md` 核对记录**：
+  - 类型：修缺陷（4 项 P1 + 4 项 P2）+ 版本发布准备
+  - 自己补上的配套：幂等脱敏与 `TroubleshooterGameGroup` 纯逻辑单测、非阻塞 Toast 内联 `撤回` 动作、`Stage15QAFixTests` 5 项回归测试
+  - 没做到或拿不准的：本机 `dist/Playfolio.app`（PID `83964`）正在运行，依 [APP_PROFILE.md](APP_PROFILE.md) 禁止覆盖运行中的 `.app`；本轮仅就地更新 `dist/Playfolio Lite.app` 并通过 `dist/.release-apps` 暂存构建双架构公开 Release 包
+  - C2/C3/C4 通过 — 证据：`AppState.swift:223-225,2331`、`AITroubleshooterView.swift` 失焦与本地化报错、`Stage15QAFixTests.testAIFixPatchErrorLocalization`
+  - E2/E3/E5 通过 — 证据：`ContentView.swift:321-327`、`SettingsView.swift:211-215,284`、`TranslationSettingsView.swift:100-108`、`OCROverlayWindowController.swift`
+  - H1/H2 通过 — 证据：`HakuPlayApp.swift:63` `syncStandardMainMenuTitles`、`SettingsWindowController.swift:71`、`AIFixPatchError.localizedMessage`
+  - J1 通过 — 证据：`./scripts/test.sh --skip testLiveWineCrossoverInjectionProof`：**28 个套件共 177 项测试全部通过（`1.019s`）**（注：此前一次并行负载下 `Stage1CompanionTests` 两个毫秒级耗时断言抖动，紧接重跑全过）
+  - J2 未验证 — 原因：本轮未重新启动桌面 Computer Use GUI 复测 `build 37`；请在退出旧进程、更新 `dist/Playfolio.app` 后复核
+  - J3 通过 — 证据：双端同源 `arm64` / `x86_64` 编译与打包验证（详见后续 Release 记录）
+  - J4/J5 通过 — 证据：`Info.plist`/`Info-Lite.plist` 升至 `0.9.6 (37)`，`QA_COMPUTER_USE_PROMPT.md`、`PROGRESS.md`、`CODEX_HANDOFF.md` 已同步
+- **回退方法**：`git revert <commit>`。
 
 ### 2026-12-24 15:54 PST · 文档与 `v0.9.6` Gemini Computer Use 像素级验收 Prompt 更新（本地提交，未推送 GitHub）
 

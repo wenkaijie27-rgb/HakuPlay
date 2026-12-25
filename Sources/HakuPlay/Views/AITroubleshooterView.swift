@@ -3,14 +3,6 @@ import HakuCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct TroubleshooterGameChoice: Identifiable, Hashable {
-    let id: UUID
-    let title: String
-    let runCount: Int
-    let hasRecentCrash: Bool
-    let isInLibrary: Bool
-}
-
 @MainActor
 private final class AITroubleshooterViewModel: ObservableObject {
     @Published var selectedGameID: UUID?
@@ -36,40 +28,14 @@ struct AITroubleshooterView: View {
     private var lang: AppLanguage { appState.settings.appLanguage }
     private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, lang) }
 
-    private var gameChoices: [TroubleshooterGameChoice] {
-        let grouped = Dictionary(grouping: appState.recentDiagnosticSessions, by: { $0.manifest.gameID })
-        var seen: Set<UUID> = []
-        var result: [TroubleshooterGameChoice] = []
-
-        for game in appState.games {
-            seen.insert(game.id)
-            let runs = grouped[game.id] ?? []
-            result.append(TroubleshooterGameChoice(
-                id: game.id,
-                title: game.displayTitle,
-                runCount: runs.count,
-                hasRecentCrash: runs.first?.outcome.isAbnormal ?? false,
-                isInLibrary: true
-            ))
-        }
-
-        // Include archived logs for games removed from library, deduplicated by gameID.
-        for (gid, runs) in grouped where !seen.contains(gid) {
-            if let newest = runs.first {
-                result.append(TroubleshooterGameChoice(
-                    id: gid,
-                    title: newest.manifest.gameTitle,
-                    runCount: runs.count,
-                    hasRecentCrash: newest.outcome.isAbnormal,
-                    isInLibrary: false
-                ))
-            }
-        }
-
-        return result
+    private var gameChoices: [TroubleshooterGameGroup] {
+        TroubleshooterGameGroup.build(
+            games: appState.games,
+            sessions: appState.recentDiagnosticSessions
+        )
     }
 
-    private var activeGameChoice: TroubleshooterGameChoice? {
+    private var activeGameChoice: TroubleshooterGameGroup? {
         if let id = vm.selectedGameID,
            let matched = gameChoices.first(where: { $0.id == id }) {
             return matched
@@ -83,9 +49,9 @@ struct AITroubleshooterView: View {
     }
 
     private var sessionsForSelectedGame: [StoredDiagnosticSession] {
-        guard let gid = activeGameChoice?.id else { return [] }
+        guard let choice = activeGameChoice else { return [] }
         return appState.recentDiagnosticSessions
-            .filter { $0.manifest.gameID == gid }
+            .filter { choice.matchedGameIDs.contains($0.manifest.gameID) }
             .sorted { $0.manifest.startedAt > $1.manifest.startedAt }
     }
 
@@ -627,6 +593,7 @@ struct AITroubleshooterView: View {
                 .controlSize(.small)
 
                 Button {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
                     vm.patchError = nil
                     vm.patchPreview = nil
                     vm.showingPatchSheet = true
@@ -671,6 +638,7 @@ struct AITroubleshooterView: View {
             }
             Spacer()
             Button(t("审查变更...", "Review Diff...")) {
+                NSApp.keyWindow?.makeFirstResponder(nil)
                 vm.patchPreview = proposal
                 vm.patchError = nil
                 vm.showingPatchSheet = true
@@ -771,7 +739,11 @@ struct AITroubleshooterView: View {
                             vm.patchError = nil
                             vm.patchPreview = preview
                         } catch {
-                            vm.patchError = error.localizedDescription
+                            if let patchErr = error as? AIFixPatchError {
+                                vm.patchError = patchErr.localizedMessage(lang)
+                            } else {
+                                vm.patchError = error.localizedDescription
+                            }
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -866,6 +838,10 @@ struct AITroubleshooterView: View {
                             vm.patchPreview = nil
                             vm.rawPatchText = ""
                             vm.showingPatchSheet = false
+                            NSApp.keyWindow?.makeFirstResponder(nil)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                NSApp.keyWindow?.makeFirstResponder(nil)
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(preview.diffs.isEmpty)
@@ -882,7 +858,8 @@ struct AITroubleshooterView: View {
 
     private func consumePendingJumpTarget() {
         if let gid = appState.pendingTroubleshooterGameID {
-            vm.selectedGameID = gid
+            let resolvedID = gameChoices.first(where: { $0.matchedGameIDs.contains(gid) })?.id ?? gid
+            vm.selectedGameID = resolvedID
             vm.includeLog = true
             vm.selectedSessionID = appState.pendingTroubleshooterSessionID
             appState.pendingTroubleshooterGameID = nil
@@ -890,14 +867,16 @@ struct AITroubleshooterView: View {
         }
     }
 
-    private func gameChoiceSummarySuffix(_ choice: TroubleshooterGameChoice) -> String {
+    private func gameChoiceSummarySuffix(_ choice: TroubleshooterGameGroup) -> String {
+        let removedPrefixZh = choice.isInLibrary ? "" : "已移除 · "
+        let removedPrefixEn = choice.isInLibrary ? "" : "Removed · "
         if choice.runCount == 0 {
-            return t("（暂无日志）", " (no logs)")
+            return t("（\(removedPrefixZh)暂无日志）", " (\(removedPrefixEn)no logs)")
         }
         if choice.hasRecentCrash {
-            return t("（\(choice.runCount) 条 · 最近异常）", " (\(choice.runCount) · crashed)")
+            return t("（\(removedPrefixZh)\(choice.runCount) 条 · 最近异常）", " (\(removedPrefixEn)\(choice.runCount) · crashed)")
         }
-        return t("（\(choice.runCount) 条日志）", " (\(choice.runCount) logs)")
+        return t("（\(removedPrefixZh)\(choice.runCount) 条日志）", " (\(removedPrefixEn)\(choice.runCount) logs)")
     }
 
     private func runMenuLabel(for session: StoredDiagnosticSession) -> String {

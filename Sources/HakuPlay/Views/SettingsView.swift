@@ -82,7 +82,7 @@ struct SettingsView: View {
         } detail: {
             Group {
                 if isSearching {
-                    ScrollView {
+                    centeredSettingsScrollPane {
                         SettingsSearchResultsView(
                             query: appState.settingsSearchQuery,
                             onRequestResetAll: { noticeModel.showingResetChoiceSheet = true },
@@ -95,11 +95,7 @@ struct SettingsView: View {
                                 noticeModel.p12SheetMode = .importCert
                             }
                         )
-                        .frame(maxWidth: 820, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
                     }
-                    .scrollEdgeEffectStyle(.soft, for: .all)
                 } else {
                     detailPane(for: appState.selectedSettingsTab)
                 }
@@ -210,7 +206,7 @@ struct SettingsView: View {
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.primary)
             }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -256,22 +252,12 @@ struct SettingsView: View {
                 paneResetSection(for: .gameplayDisplay)
             }
         case .translationOCR:
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        TranslationSettingsView(embeddedInSettings: true)
-                            .id("section-translation")
-                        Divider().opacity(0.3)
-                        paneResetFooterBar(for: .translationOCR)
-                    }
-                    .frame(maxWidth: 860, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                }
-                .scrollEdgeEffectStyle(.soft, for: .all)
-                .onAppear { handlePendingScroll(with: proxy) }
-                .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
-                    handlePendingScroll(with: proxy)
+            centeredSettingsScrollPane {
+                VStack(alignment: .leading, spacing: 14) {
+                    TranslationSettingsView(embeddedInSettings: true)
+                        .id("section-translation")
+                    Divider().opacity(0.3)
+                    paneResetFooterBar(for: .translationOCR)
                 }
             }
         case .backupReset:
@@ -280,27 +266,34 @@ struct SettingsView: View {
                 paneResetSection(for: .backupReset)
             }
         case .advancedRuntimes:
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        AdvancedRuntimeSettingsView()
-                        Divider().opacity(0.3)
-                        paneResetFooterBar(for: .advancedRuntimes)
-                    }
-                    .frame(minWidth: 0, maxWidth: 860, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                }
-                .scrollEdgeEffectStyle(.soft, for: .all)
-                .onAppear { handlePendingScroll(with: proxy) }
-                .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
-                    handlePendingScroll(with: proxy)
+            centeredSettingsScrollPane {
+                VStack(alignment: .leading, spacing: 14) {
+                    AdvancedRuntimeSettingsView()
+                    Divider().opacity(0.3)
+                    paneResetFooterBar(for: .advancedRuntimes)
                 }
             }
         case .diagnosticsAI:
             groupedFormPane {
                 DeveloperAndLogsSettingsView()
                 paneResetSection(for: .diagnosticsAI)
+            }
+        }
+    }
+
+    private func centeredSettingsScrollPane<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let bodyContent = content()
+        return ScrollViewReader { proxy in
+            ScrollView {
+                bodyContent
+                    .frame(maxWidth: 740, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(20)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .onAppear { handlePendingScroll(with: proxy) }
+            .onChange(of: appState.pendingSettingsScrollTarget) { _, _ in
+                handlePendingScroll(with: proxy)
             }
         }
     }

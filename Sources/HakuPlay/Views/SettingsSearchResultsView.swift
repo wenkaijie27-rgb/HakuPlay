@@ -48,6 +48,13 @@ struct SettingsSearchResultsView: View {
                 }
             }
         }
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                }
+        )
     }
 
     @ViewBuilder

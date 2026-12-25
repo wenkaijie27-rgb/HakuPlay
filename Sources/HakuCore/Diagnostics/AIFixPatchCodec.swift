@@ -159,17 +159,47 @@ public struct AIFixPatchPreview: Identifiable, Sendable, Equatable {
 
 public enum AIFixPatchError: LocalizedError, Sendable {
     case invalidJSON(String)
+    case missingSchemaVersion
+    case unparseableJSONObject
     case unsupportedSchemaVersion(Int)
     case targetGameNotFound(String)
 
     public var errorDescription: String? {
+        localizedMessage(.en)
+    }
+
+    public func localizedMessage(_ lang: AppLanguage) -> String {
         switch self {
+        case .unparseableJSONObject:
+            return L10n.t(
+                "无法解析 playfolio-fix.json：输入内容中没有有效的 JSON 对象。",
+                "Invalid playfolio-fix.json: Could not parse a JSON object from input.",
+                lang
+            )
+        case .missingSchemaVersion:
+            return L10n.t(
+                "无效的 playfolio-fix.json：缺少整数类型的 schemaVersion 字段（应为 1）。",
+                "Invalid playfolio-fix.json: Missing integer field 'schemaVersion'.",
+                lang
+            )
         case .invalidJSON(let detail):
-            return "Invalid playfolio-fix.json: \(detail)"
+            return L10n.t(
+                "无效的 playfolio-fix.json：\(detail)",
+                "Invalid playfolio-fix.json: \(detail)",
+                lang
+            )
         case .unsupportedSchemaVersion(let version):
-            return "Unsupported schemaVersion \(version) (expected 1)."
+            return L10n.t(
+                "不支持的 schemaVersion：\(version)（仅支持 1）。",
+                "Unsupported schemaVersion \(version) (expected 1).",
+                lang
+            )
         case .targetGameNotFound(let desc):
-            return "Could not match target game: \(desc)"
+            return L10n.t(
+                "未能在游戏库中匹配目标游戏：\(desc)",
+                "Could not match target game: \(desc)",
+                lang
+            )
         }
     }
 }
@@ -245,11 +275,11 @@ public enum AIFixPatchCodec {
         guard let data = extracted.data(using: .utf8),
               let rawObject = try? JSONSerialization.jsonObject(with: data, options: []),
               var dict = rawObject as? [String: Any] else {
-            throw AIFixPatchError.invalidJSON("Could not parse a JSON object from input.")
+            throw AIFixPatchError.unparseableJSONObject
         }
 
         guard let schemaVersion = dict["schemaVersion"] as? Int else {
-            throw AIFixPatchError.invalidJSON("Missing integer field 'schemaVersion'.")
+            throw AIFixPatchError.missingSchemaVersion
         }
         guard schemaVersion == 1 else {
             throw AIFixPatchError.unsupportedSchemaVersion(schemaVersion)
